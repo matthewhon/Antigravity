@@ -69,7 +69,7 @@ import { startServicesReminderScheduler, runServicesReminderScanner } from './ba
 import { workflowEnrollList, workflowEnrollPreview, workflowForceScan, getWorkflowStepCounts, workflowReSyncHandler } from './backend/workflowEnrollEndpoint';
 import { handleGrowDailyEmail, setupGrowIntegration, requestGrowAccess, getGrowStatus } from './backend/growIntegration';
 import { handleCanvaOAuthCallback, handleGetCanvaDesigns, handleTriggerCanvaExport, handlePollCanvaExport } from './backend/canvaIntegration.js';
-import { getVapidPublicKey, savePushSubscription, removePushSubscription } from './backend/webPushService';
+import { getVapidPublicKey, savePushSubscription, removePushSubscription, sendPushToUser } from './backend/webPushService';
 import { notifyTeamChatMessage } from './backend/teamChatNotify';
 import { handleFileProxy } from './backend/fileProxy';
 import { videoProcessingQueue } from './services/jobQueue.js';
@@ -621,6 +621,53 @@ async function startServer() {
     // Sending
     app.post('/api/messaging/send-individual', express.json(), sendIndividual);
     app.post('/api/messaging/send-bulk', express.json(), sendBulk);
+
+    // Notify assignee when an SMS conversation thread is assigned to them
+    app.post('/api/messaging/notify-assignment', express.json(), requireChurchMember, async (req: any, res: any) => {
+        try {
+            const { churchId, conversationId, assigneeUserId, assignedByName } = req.body || {};
+            if (!churchId || !conversationId || !assigneeUserId) {
+                return res.status(400).json({ error: 'Missing churchId, conversationId, or assigneeUserId' });
+            }
+            const callerUid: string | undefined = req.authUser?.uid;
+            if (callerUid && callerUid === assigneeUserId) {
+                // No push notification needed for self-assignment
+                return res.json({ success: true, skipped: true });
+            }
+
+            const db = getDb();
+            const [convSnap, assigneeSnap] = await Promise.all([
+                db.collection('smsConversations').doc(String(conversationId)).get(),
+                db.collection('users').doc(String(assigneeUserId)).get(),
+            ]);
+
+            if (!convSnap.exists || convSnap.data()?.churchId !== churchId) {
+                return res.status(404).json({ error: 'Conversation not found in this church' });
+            }
+            if (!assigneeSnap.exists || assigneeSnap.data()?.churchId !== churchId) {
+                return res.status(404).json({ error: 'Assignee user not found in this church' });
+            }
+
+            const conv = convSnap.data()!;
+            const contactLabel = conv.personName || conv.phoneNumber || 'a contact';
+            const numberId = conv.smsNumberId || conv.twilioNumberId || conv.inboxId || '';
+            const assigner = String(assignedByName || req.authUser?.name || 'A teammate').trim();
+
+            await sendPushToUser({
+                churchId: String(churchId),
+                userId: String(assigneeUserId),
+                title: 'Thread assigned to you',
+                body: `${assigner} assigned ${contactLabel} to you`,
+                url: `/mobile/sms?tab=inbox&numberId=${encodeURIComponent(String(numberId))}&conversationId=${encodeURIComponent(String(conversationId))}`,
+                tag: `sms-assign-${conversationId}`,
+            });
+
+            return res.json({ success: true });
+        } catch (err: any) {
+            console.error('[Messaging] notify-assignment error:', err?.message || err);
+            return res.status(500).json({ error: err?.message || 'Failed to send assignment notification' });
+        }
+    });
 
     // ─── Voice Calling Endpoints (Optional Paid Add-On) ─────────────────────
     app.post('/api/voice/token',                express.json(), mintVoiceToken);

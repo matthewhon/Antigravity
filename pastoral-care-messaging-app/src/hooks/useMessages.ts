@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { collection, query, where, orderBy, onSnapshot, limit } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { SmsMessage } from '../types';
@@ -60,14 +60,12 @@ export function useMessages(churchId: string, conversationId: string) {
         return readCache(churchId, conversationId) === null;
     });
 
-    // Track the previous key so we can reset state when the conversation changes
-    const prevKeyRef = useRef({ churchId, conversationId });
+    // Track the previous key in state (React 19 concurrent-safe pattern)
+    const key = `${churchId ?? ''}:${conversationId ?? ''}`;
+    const [prevKey, setPrevKey] = useState(key);
 
-    if (
-        churchId !== prevKeyRef.current.churchId ||
-        conversationId !== prevKeyRef.current.conversationId
-    ) {
-        prevKeyRef.current = { churchId, conversationId };
+    if (key !== prevKey) {
+        setPrevKey(key);
         const cached = churchId && conversationId ? readCache(churchId, conversationId) : null;
         setMessages(cached ?? []);
         setLoading(cached === null);

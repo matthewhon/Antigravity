@@ -133,10 +133,12 @@ export const CallingPreferencesPanel: React.FC<CallingPreferencesPanelProps> = (
                 }
             }
 
-            const payload: UserCallingPreferences = {
-                ...prefs,
-                extension: cleanExt || undefined,
-            };
+            const payload: UserCallingPreferences = { ...prefs };
+            if (cleanExt) {
+                payload.extension = cleanExt;
+            } else {
+                delete payload.extension;
+            }
 
             await updateDoc(doc(firebaseDb, 'users', user.id), {
                 callingPreferences: payload,

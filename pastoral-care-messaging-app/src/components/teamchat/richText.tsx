@@ -34,19 +34,28 @@ function renderInline(text: string, tokenRe: RegExp | null, mine: boolean, keyBa
             }
             // 3) mention tokens
             if (!tokenRe) { out.push(<React.Fragment key={k2}>{part}</React.Fragment>); return; }
-            part.split(tokenRe).forEach((t, m) => {
-                if (!t) return;
-                const k3 = `${k2}-m${m}`;
-                if (m % 2 === 1) {
-                    out.push(
-                        <span key={k3} className={`font-semibold rounded px-0.5 ${mine ? 'bg-white/20' : 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300'}`}>
-                            {t}
-                        </span>
-                    );
-                } else {
-                    out.push(<React.Fragment key={k3}>{t}</React.Fragment>);
+            tokenRe.lastIndex = 0;
+            let lastIdx = 0;
+            let match: RegExpExecArray | null;
+            let m = 0;
+            while ((match = tokenRe.exec(part)) !== null) {
+                const lead = match[1] || '';
+                const token = match[2];
+                const tokenStart = match.index + lead.length;
+                if (tokenStart > lastIdx) {
+                    out.push(<React.Fragment key={`${k2}-t${m}`}>{part.slice(lastIdx, tokenStart)}</React.Fragment>);
                 }
-            });
+                out.push(
+                    <span key={`${k2}-m${m}`} className={`font-semibold rounded px-0.5 ${mine ? 'bg-white/20' : 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300'}`}>
+                        {token}
+                    </span>
+                );
+                lastIdx = tokenStart + token.length;
+                m++;
+            }
+            if (lastIdx < part.length) {
+                out.push(<React.Fragment key={`${k2}-tail`}>{part.slice(lastIdx)}</React.Fragment>);
+            }
         });
     });
     return out;
@@ -55,7 +64,8 @@ function renderInline(text: string, tokenRe: RegExp | null, mine: boolean, keyBa
 export function renderRichText(text: string, opts: { mine?: boolean; tokens?: string[] } = {}): React.ReactNode {
     const { mine = false, tokens = [] } = opts;
     const uniq = Array.from(new Set(['@PastorAI', ...tokens].filter(Boolean))).sort((a, b) => b.length - a.length);
-    const tokenRe = uniq.length ? new RegExp(`((?<![\\p{L}\\p{N}_])(?:${uniq.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_]))`, 'giu') : null;
+    // Avoid lookbehind so Safari on iOS 15-16.3 does not throw a SyntaxError
+    const tokenRe = uniq.length ? new RegExp(`(^|[^\\p{L}\\p{N}_])((?:${uniq.map(escapeRegExp).join('|')}))(?![\\p{L}\\p{N}_])`, 'giu') : null;
 
     const lines = text.split('\n');
     const blocks: React.ReactNode[] = [];

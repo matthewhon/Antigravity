@@ -548,6 +548,15 @@ export async function sendIndividualInternal(params: {
     }
     const convSnap = await convRef.get();
     const existingData = convSnap.data() || {};
+
+    // Auto-assign brand-new threads to the staff member who started them.
+    // Replies to existing threads intentionally preserve their current assignment.
+    if (!convSnap.exists && sentBy) {
+        convPatch.assignedTo = sentBy;
+        if (sentByName) convPatch.assignedToName = sentByName;
+        convPatch.assignedAt = now;
+        convPatch.assignedBy = sentBy;
+    }
     
     if (!preventIdentityOverwrite) {
         if (resolvedPersonId && !existingData.personId) convPatch.personId = resolvedPersonId;

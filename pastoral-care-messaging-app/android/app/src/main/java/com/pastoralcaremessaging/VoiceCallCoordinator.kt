@@ -54,6 +54,7 @@ object VoiceCallCoordinator {
     @Volatile
     var listener: ((event: String, callSid: String?, muted: Boolean?) -> Unit)? = null
 
+    @Synchronized
     fun recordPendingAction(action: String, callSid: String?, callerName: String?, from: String?) {
         pendingCallAction = action
         pendingCallActionAt = System.currentTimeMillis()
@@ -62,14 +63,19 @@ object VoiceCallCoordinator {
         pendingFrom = from
     }
 
+    @Synchronized
     fun consumePendingAction(): PendingAction? {
         val action = pendingCallAction ?: return null
         val age = System.currentTimeMillis() - pendingCallActionAt
+        val callSid = pendingCallSid
+        val callerName = pendingCallerName
+        val from = pendingFrom
         clearPendingAction()
         if (age > PENDING_TTL_MS) return null
-        return PendingAction(action, pendingCallSid, pendingCallerName, pendingFrom)
+        return PendingAction(action, callSid, callerName, from)
     }
 
+    @Synchronized
     fun clearPendingAction() {
         pendingCallAction = null
         pendingCallActionAt = 0L
@@ -153,17 +159,18 @@ object VoiceCallCoordinator {
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val fullScreenPi = PendingIntent.getActivity(context, 81100, fullScreenIntent, piFlags)
 
-        val answerIntent = Intent(context, VoiceConnectionService::class.java).apply {
+        val answerIntent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_ANSWER_CALL
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_CALL_SID, callSid)
         }
-        val answerPi = PendingIntent.getService(context, 81101, answerIntent, piFlags)
+        val answerPi = PendingIntent.getActivity(context, 81101, answerIntent, piFlags)
 
-        val declineIntent = Intent(context, VoiceConnectionService::class.java).apply {
+        val declineIntent = Intent(context, VoipCallActionReceiver::class.java).apply {
             action = ACTION_DECLINE_CALL
             putExtra(EXTRA_CALL_SID, callSid)
         }
-        val declinePi = PendingIntent.getService(context, 81102, declineIntent, piFlags)
+        val declinePi = PendingIntent.getBroadcast(context, 81102, declineIntent, piFlags)
 
         val caller = Person.Builder().setName(callerName).setImportant(true).build()
         val smallIcon = R.drawable.ic_stat_notification
@@ -204,11 +211,11 @@ object VoiceCallCoordinator {
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val contentPi = PendingIntent.getActivity(context, 81103, contentIntent, piFlags)
 
-        val hangupIntent = Intent(context, VoiceConnectionService::class.java).apply {
+        val hangupIntent = Intent(context, VoipCallActionReceiver::class.java).apply {
             action = ACTION_END_CALL
             putExtra(EXTRA_CALL_SID, callSid)
         }
-        val hangupPi = PendingIntent.getService(context, 81104, hangupIntent, piFlags)
+        val hangupPi = PendingIntent.getBroadcast(context, 81104, hangupIntent, piFlags)
 
         val caller = Person.Builder().setName(callerName).setImportant(true).build()
         val smallIcon = R.drawable.ic_stat_notification

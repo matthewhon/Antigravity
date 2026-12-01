@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { hasMessagingAccess } from '../services/chatPermissions';
 import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import {
     getCelebrationSettings,
     saveCelebrationSettings,
@@ -50,7 +51,15 @@ const SettingsPage: React.FC<SettingsPageProps> = ({
     const [appearance, setAppearance] = useState<AppearancePref>(getStoredAppearance);
     const [syncing, setSyncing] = useState(false);
     const [syncDone, setSyncDone] = useState(false);
+    const [appVersion, setAppVersion] = useState<string>('1.2.0');
     const [celebrationSettings, setCelebrationSettings] = useState(() => getCelebrationSettings());
+
+    useEffect(() => {
+        if (!Capacitor.isNativePlatform()) return;
+        CapApp.getInfo().then(info => {
+            if (info?.version) setAppVersion(info.version);
+        }).catch(() => {});
+    }, []);
 
     const handleUpdateCelebrations = (updates: Partial<{ enabled: boolean; time: string }>) => {
         const next = { ...celebrationSettings, ...updates };
@@ -79,6 +88,8 @@ const SettingsPage: React.FC<SettingsPageProps> = ({
             await onSyncPeople();
             setSyncDone(true);
             setTimeout(() => setSyncDone(false), 3000);
+        } catch (err: any) {
+            alert(err?.message || 'Could not sync contacts. Please check your connection and try again.');
         } finally {
             setSyncing(false);
         }
@@ -286,20 +297,22 @@ const SettingsPage: React.FC<SettingsPageProps> = ({
                             Tools
                         </p>
                         <div className="bg-white dark:bg-slate-900 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-100 dark:divide-slate-800">
-                            <button
-                                type="button"
-                                onClick={() => navigate('/?tab=phone&view=settings')}
-                                className="w-full flex items-center gap-4 px-4 py-3.5 active:bg-slate-50 dark:active:bg-slate-800 transition text-left"
-                            >
-                                <span className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-900/40 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
-                                    <Phone size={18} />
-                                </span>
-                                <div className="flex-1 min-w-0">
-                                    <p className="text-[16px] font-medium text-slate-900 dark:text-white">Calling &amp; Voicemail</p>
-                                    <p className="text-[13px] text-slate-400">Calling hours, DND, extension, and greeting</p>
-                                </div>
-                                <ChevronRight size={18} className="text-slate-300 dark:text-slate-600 shrink-0" />
-                            </button>
+                            {Boolean(church.voiceAddOn?.enabled) && (
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/?tab=phone&view=settings')}
+                                    className="w-full flex items-center gap-4 px-4 py-3.5 active:bg-slate-50 dark:active:bg-slate-800 transition text-left"
+                                >
+                                    <span className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-900/40 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
+                                        <Phone size={18} />
+                                    </span>
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-[16px] font-medium text-slate-900 dark:text-white">Calling &amp; Voicemail</p>
+                                        <p className="text-[13px] text-slate-400">Calling hours, DND, extension, and greeting</p>
+                                    </div>
+                                    <ChevronRight size={18} className="text-slate-300 dark:text-slate-600 shrink-0" />
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => navigate('/?tab=analytics')}
@@ -338,7 +351,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({
 
                 {/* App version */}
                 <p className="text-center text-[12px] text-slate-400">
-                    Pastoral Care Messaging · v{Capacitor.getPlatform() === 'ios' ? '2.1' : '1.2.0'}
+                    Pastoral Care Messaging · v{appVersion}
                 </p>
             </div>
         </div>

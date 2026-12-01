@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Sparkles, Calendar, X, Loader2, Check, ArrowRight } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { firestore } from '../services/firestoreService';
+import { apiFetch } from '../services/apiClient';
 
 export interface RecommendedContentItem {
     id: string;
@@ -49,7 +50,7 @@ export async function generateCampaignContent(req: {
     items?: { label: string; description?: string; url?: string; date?: string }[];
 }): Promise<{ body: string }> {
     const apiBase = await getApiBase();
-    const res = await fetch(`${apiBase}/ai/campaign-writer`, {
+    const res = await apiFetch(`${apiBase}/ai/campaign-writer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(req),
@@ -67,7 +68,7 @@ export async function fetchContentRecommendations(
     daysAhead = 14
 ): Promise<{ recommendations: RecommendedContentItem[] }> {
     const apiBase = await getApiBase();
-    const res = await fetch(`${apiBase}/ai/content-recommendations?churchId=${encodeURIComponent(churchId)}&daysAhead=${daysAhead}`);
+    const res = await apiFetch(`${apiBase}/ai/content-recommendations?churchId=${encodeURIComponent(churchId)}&daysAhead=${daysAhead}`);
     if (!res.ok) {
         let msg = 'Could not load content recommendations.';
         try { msg = (await res.json()).error || msg; } catch { /* ignore */ }

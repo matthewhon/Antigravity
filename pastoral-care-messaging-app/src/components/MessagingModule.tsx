@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { pcoService } from '../services/pcoService';
 import { firestore } from '../services/firestoreService';
+import { apiFetch } from '../services/apiClient';
 import { SmsCampaign, SmsConversation, SmsMessage, SmsKeyword, SmsKeywordAction, SmsOptOut, SmsWorkflow, SmsWorkflowStep, SmsWorkflowEnrollment, SmsTag, Church, User, WorkflowChannelType, WorkflowNode, WorkflowActionNode, WorkflowDelayNode, WorkflowBranchNode, WorkflowBranchConditionType, TwilioPhoneNumber, SmsAgentKnowledge, SmsAiSuggestion, hasBroadcastAccess } from '../types';
 import {
     MessageSquare, Send, Clock, Users, Plus, ArrowLeft, Trash2,
@@ -29,9 +30,10 @@ import type { SwipeStackHandle } from '../ui/SwipeStack';
 import { SwipeRow } from '../ui/SwipeRow';
 import { ImageViewer } from '../ui/ImageViewer';
 import { isRendered, useBackHandler } from '../ui/backButton';
-import { useSignalWireVoice } from '../hooks/useSignalWireVoice';
-import { VoiceSoftphone } from './VoiceSoftphone';
+import { useVoice } from '../contexts/VoiceContext';
 import { VoiceDialerView } from './VoiceDialerView';
+import { AssignThreadSheet } from './AssignThreadSheet';
+import { hasMessagingAccess } from '../services/chatPermissions';
 
 // --- Constants --------------------------------------------------------------
 
@@ -202,7 +204,7 @@ async function shortenSms(messageBody: string, churchId?: string): Promise<strin
     const idToken = await getAuth().currentUser?.getIdToken().catch(() => null);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (idToken) headers.Authorization = `Bearer ${idToken}`;
-    const res = await fetch(`${API_BASE}/ai/generate`, {
+    const res = await apiFetch(`${API_BASE}/ai/generate`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -275,7 +277,7 @@ ${prompt}`;
     const idToken = await getAuth().currentUser?.getIdToken().catch(() => null);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (idToken) headers.Authorization = `Bearer ${idToken}`;
-    const res = await fetch(`${API_BASE}/ai/generate`, {
+    const res = await apiFetch(`${API_BASE}/ai/generate`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ model: 'gemini-2.5-flash', prompt: systemPrompt }),
@@ -2095,7 +2097,7 @@ const NewMessageComposer: React.FC<{
             if (mode === 'individual') {
                 const toPhone = selectedPerson ? selectedPerson.phone : phone;
                 const toName = selectedPerson ? selectedPerson.name : recipientName.trim();
-                const res = await fetch(`${API_BASE}/api/messaging/send-individual`, {
+                const res = await apiFetch(`${API_BASE}/api/messaging/send-individual`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2115,7 +2117,7 @@ const NewMessageComposer: React.FC<{
                 if (!data.success) throw new Error(data.error || `Send failed (HTTP ${res.status})`);
                 setSentCount(1);
             } else if (mode === 'list' && selectedList) {
-                const res = await fetch(`${API_BASE}/api/messaging/send-to-list`, {
+                const res = await apiFetch(`${API_BASE}/api/messaging/send-to-list`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2134,7 +2136,7 @@ const NewMessageComposer: React.FC<{
                 if (!data.success) throw new Error(data.error || `Send failed (HTTP ${res.status})`);
                 setSentCount(data.sent || selectedList.total_people);
             } else if (mode === 'group' && selectedGroup) {
-                const res = await fetch(`${API_BASE}/api/messaging/send-to-group`, {
+                const res = await apiFetch(`${API_BASE}/api/messaging/send-to-group`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2813,6 +2815,49 @@ const SmsInbox: React.FC<{
     const [tagFilter, setTagFilter] = useState<string | null>(null); // tag id to filter by
     const [showTagPicker, setShowTagPicker] = useState(false);
 
+    // Thread assignment (default Inbox view: threads assigned to currentUser)
+    const [assignmentFilter, setAssignmentFilter] = useState<'mine' | 'unassigned' | 'all'>('mine');
+    const [assigningConv, setAssigningConv] = useState<SmsConversation | null>(null);
+    const [churchUsers, setChurchUsers] = useState<User[]>([]);
+    const [loadingUsers, setLoadingUsers] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        setLoadingUsers(true);
+        firestore.getUsersByChurch(churchId)
+            .then(users => { if (active) setChurchUsers(users); })
+            .catch(() => { if (active) setChurchUsers([]); })
+            .finally(() => { if (active) setLoadingUsers(false); });
+        return () => { active = false; };
+    }, [churchId]);
+
+    const assignableUsers = useMemo(() => {
+        const eligible = churchUsers.filter(u =>
+            hasMessagingAccess(u) && (!activeNumber || canUserUseFeature(activeNumber, u, 'inboxUserIds'))
+        );
+        if (!eligible.some(u => u.id === currentUser.id)) {
+            return [currentUser, ...eligible];
+        }
+        return eligible;
+    }, [churchUsers, activeNumber, currentUser]);
+
+    const userNameById = useMemo(() => {
+        const map = new Map<string, string>();
+        churchUsers.forEach(u => {
+            if (u.id) map.set(u.id, u.name || u.email || 'Staff');
+        });
+        map.set(currentUser.id, currentUser.name || currentUser.email || 'You');
+        return map;
+    }, [churchUsers, currentUser]);
+
+    const getAssigneeLabel = useCallback((conv: SmsConversation): string | null => {
+        if (!conv.assignedTo) return null;
+        if (conv.assignedTo === currentUser.id) return 'You';
+        const fullName = userNameById.get(conv.assignedTo) || conv.assignedToName;
+        if (!fullName) return 'Assigned';
+        return fullName.split(' ')[0];
+    }, [currentUser.id, userNameById]);
+
     // AI Agent suggestions
     const [aiSuggestions, setAiSuggestions] = useState<SmsAiSuggestion[]>([]);
     const [aiGenerating, setAiGenerating] = useState(false);
@@ -2823,10 +2868,8 @@ const SmsInbox: React.FC<{
 
     // Toast
     const [inboxToast, setInboxToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
-    // Temporarily bypass church.voiceAddOn?.enabled for testing
-    const forceVoiceAddonForTesting = true;
-    const voiceAddonEnabled = forceVoiceAddonForTesting || Boolean(church.voiceAddOn?.enabled);
-    const voice = useSignalWireVoice({ churchId: church.id, voiceAddonEnabled, apiBaseUrl: API_BASE });
+    const voice = useVoice();
+    const voiceAddonEnabled = voice.voiceAddonEnabled;
     const showInboxToast = (msg: string, type: 'success' | 'error' = 'success') => {
         setInboxToast({ msg, type });
         setTimeout(() => setInboxToast(null), 4000);
@@ -2881,6 +2924,23 @@ const SmsInbox: React.FC<{
                 return true;
             });
         setConversations(filtered);
+
+            // Keep open thread's assignment fields synced with real-time updates
+            if (activeConvRef.current) {
+                const updatedActive = filtered.find(c => c.id === activeConvRef.current?.id);
+                if (updatedActive && (
+                    updatedActive.assignedTo !== activeConvRef.current.assignedTo ||
+                    updatedActive.assignedToName !== activeConvRef.current.assignedToName
+                )) {
+                    setActiveConv(prev => prev ? {
+                        ...prev,
+                        assignedTo: updatedActive.assignedTo ?? null,
+                        assignedToName: updatedActive.assignedToName ?? null,
+                        assignedAt: updatedActive.assignedAt ?? null,
+                        assignedBy: updatedActive.assignedBy ?? null,
+                    } : prev);
+                }
+            }
 
             // Auto-open the conversation referenced by a push notification deep-link.
             // We do this inside the snapshot callback so it runs once the list is
@@ -3032,10 +3092,16 @@ const SmsInbox: React.FC<{
         return () => { unsub(); unsubSug(); };
     }, [activeConv?.id]);
 
-    // Auto-scroll to the newest message whenever messages change or conversation switches
+    // Auto-scroll to the newest message on conversation switch or when already near the bottom
+    const lastScrolledConvIdRef = useRef<string | null>(null);
     useEffect(() => {
-        if (messagesContainerRef.current) {
-            messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+        const el = messagesContainerRef.current;
+        if (!el) return;
+        const convChanged = lastScrolledConvIdRef.current !== (activeConv?.id ?? null);
+        const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+        if (convChanged || distanceFromBottom < 180) {
+            el.scrollTop = el.scrollHeight;
+            lastScrolledConvIdRef.current = activeConv?.id ?? null;
         }
     }, [messages, activeConv?.id]);
 
@@ -3077,7 +3143,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
             const idToken = await getAuth().currentUser?.getIdToken().catch(() => null);
             const headers: Record<string, string> = { 'Content-Type': 'application/json' };
             if (idToken) headers.Authorization = `Bearer ${idToken}`;
-            const res = await fetch(`${API_BASE}/ai/generate`, {
+            const res = await apiFetch(`${API_BASE}/ai/generate`, {
                 method: 'POST',
                 headers,
                 body: JSON.stringify({
@@ -3104,7 +3170,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
             const idToken = await getAuth().currentUser?.getIdToken().catch(() => null);
             const headers: Record<string, string> = { 'Content-Type': 'application/json' };
             if (idToken) headers.Authorization = `Bearer ${idToken}`;
-            const res = await fetch(`${API_BASE}/ai/generate`, {
+            const res = await apiFetch(`${API_BASE}/ai/generate`, {
                 method: 'POST',
                 headers,
                 body: JSON.stringify({
@@ -3142,7 +3208,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                 const tagObj = tags.find(t => t.id === tagId);
                 if (tagObj?.autoReplyMessage?.trim()) {
                     try {
-                        await fetch(`${API_BASE}/api/messaging/send-individual`, {
+                        await apiFetch(`${API_BASE}/api/messaging/send-individual`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
@@ -3164,6 +3230,71 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                 setActiveConv(prev => prev ? { ...prev, tags: conv.tags || [] } : prev);
             }
             showInboxToast('Failed to save tag: ' + (err?.message || 'Unknown error'), 'error');
+        }
+    };
+
+    // Assign, reassign, or unassign a conversation thread
+    const handleAssignConversation = async (conv: SmsConversation, assignee: User | null) => {
+        const prevAssignedTo = conv.assignedTo ?? null;
+        const prevAssignedToName = conv.assignedToName ?? null;
+        const prevAssignedAt = conv.assignedAt ?? null;
+        const prevAssignedBy = conv.assignedBy ?? null;
+
+        const nextAssignedTo = assignee?.id ?? null;
+        const nextAssignedToName = assignee ? (assignee.name || assignee.email || null) : null;
+        const nextAssignedAt = assignee ? Date.now() : null;
+        const nextAssignedBy = assignee ? currentUser.id : null;
+
+        const patch: Partial<SmsConversation> = {
+            assignedTo: nextAssignedTo,
+            assignedToName: nextAssignedToName,
+            assignedAt: nextAssignedAt,
+            assignedBy: nextAssignedBy,
+        };
+
+        // Optimistic update for snappy UI feedback
+        setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, ...patch } : c));
+        setSearchedConversations(prev => prev.map(c => c.id === conv.id ? { ...c, ...patch } : c));
+        if (activeConv?.id === conv.id) {
+            setActiveConv(prev => prev ? { ...prev, ...patch } : prev);
+        }
+
+        try {
+            await updateDoc(doc(firebaseDb, 'smsConversations', conv.id), patch);
+
+            const toastMsg = !assignee
+                ? 'Moved to Unassigned'
+                : assignee.id === currentUser.id
+                    ? 'Assigned to you'
+                    : `Assigned to ${assignee.name || assignee.email}`;
+            showInboxToast(toastMsg, 'success');
+
+            // Push notification to the newly assigned teammate (fire-and-forget)
+            if (assignee && assignee.id !== currentUser.id && assignee.id !== prevAssignedTo) {
+                apiFetch(`${API_BASE}/api/messaging/notify-assignment`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        churchId,
+                        conversationId: conv.id,
+                        assigneeUserId: assignee.id,
+                        assignedByName: currentUser.name || currentUser.email || 'A teammate',
+                    }),
+                }).catch(err => console.warn('[Assign] Push notification failed:', err));
+            }
+        } catch (err: any) {
+            const revert: Partial<SmsConversation> = {
+                assignedTo: prevAssignedTo,
+                assignedToName: prevAssignedToName,
+                assignedAt: prevAssignedAt,
+                assignedBy: prevAssignedBy,
+            };
+            setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, ...revert } : c));
+            setSearchedConversations(prev => prev.map(c => c.id === conv.id ? { ...c, ...revert } : c));
+            if (activeConv?.id === conv.id) {
+                setActiveConv(prev => prev ? { ...prev, ...revert } : prev);
+            }
+            showInboxToast('Failed to assign thread: ' + (err?.message || 'Unknown error'), 'error');
         }
     };
 
@@ -3196,9 +3327,26 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
         return merged.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
     }, [conversations, searchedConversations]);
 
-    const totalUnread = allConversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+    const allTotalUnread = allConversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
 
-    const filtered = allConversations.filter(c => {
+    const mineCount = useMemo(
+        () => allConversations.filter(c => c.assignedTo === currentUser.id).length,
+        [allConversations, currentUser.id]
+    );
+    const unassignedCount = useMemo(
+        () => allConversations.filter(c => !c.assignedTo).length,
+        [allConversations]
+    );
+
+    const assignmentScopedConversations = useMemo(() => {
+        if (assignmentFilter === 'mine') return allConversations.filter(c => c.assignedTo === currentUser.id);
+        if (assignmentFilter === 'unassigned') return allConversations.filter(c => !c.assignedTo);
+        return allConversations;
+    }, [allConversations, assignmentFilter, currentUser.id]);
+
+    const totalUnread = assignmentScopedConversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+
+    const filtered = assignmentScopedConversations.filter(c => {
         const matchSearch = !search || c.phoneNumber.includes(search) || (c.personName || '').toLowerCase().includes(search.toLowerCase());
         const isPrayerFilter = tags.some(t => t.id === tagFilter && t.name === 'Needs Prayer');
         const matchTag = !tagFilter || (
@@ -3210,12 +3358,12 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
 
     // Clear the iOS app icon badge when all conversations have been read
     useEffect(() => {
-        if (totalUnread === 0 && Capacitor.isNativePlatform()) {
+        if (allTotalUnread === 0 && Capacitor.isNativePlatform()) {
             import('@capacitor/push-notifications').then(({ PushNotifications }) => {
                 PushNotifications.removeAllDeliveredNotifications().catch(() => {});
             }).catch(() => {});
         }
-    }, [totalUnread]);
+    }, [allTotalUnread]);
 
     /** Upload a file to Firebase Storage and return the public download URL. */
     const uploadReplyImage = async (file: File): Promise<string> => {
@@ -3289,7 +3437,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
             };
             if (resolvedNumberId) payload.twilioNumberId = resolvedNumberId;
             if (hasMedia) payload.mediaUrls = [replyMediaUrl];
-            const res = await fetch(`${API_BASE}/api/messaging/send-individual`, {
+            const res = await apiFetch(`${API_BASE}/api/messaging/send-individual`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -3324,20 +3472,6 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
         <div ref={inboxRootRef} className="flex h-full min-h-0">
             {/* Inbox Toast */}
             {inboxToast && <Toast msg={inboxToast.msg} type={inboxToast.type} onClose={() => setInboxToast(null)} />}
-            {/* Voice Softphone HUD */}
-            {voiceAddonEnabled && (
-                <VoiceSoftphone
-                    activeCall={voice.activeCall}
-                    incomingCall={voice.incomingCall}
-                    isSpeakerOn={voice.isSpeakerOn}
-                    onAnswer={voice.answer}
-                    onReject={voice.reject}
-                    onHangup={voice.hangup}
-                    onToggleMute={voice.toggleMute}
-                    onToggleSpeaker={voice.toggleSpeaker}
-                    onSendDtmf={voice.sendDtmf}
-                />
-            )}
             {/* New Message Composer modal */}
             {showComposer && (
                 <NewMessageComposer
@@ -3355,6 +3489,19 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                     }}
                 />
             )}
+
+            {/* Assign Thread bottom sheet */}
+            <AssignThreadSheet
+                open={!!assigningConv}
+                conversation={assigningConv}
+                users={assignableUsers}
+                loadingUsers={loadingUsers}
+                currentUser={currentUser}
+                onAssign={assignee => {
+                    if (assigningConv) handleAssignConversation(assigningConv, assignee);
+                }}
+                onClose={() => setAssigningConv(null)}
+            />
 
             {/* Conversation list */}
             <PhoneStackPanes
@@ -3377,6 +3524,49 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                             <Plus size={12} /> New
                         </button>
                     </div>
+
+                    {/* Assignment scope switcher: Mine (default) | Unassigned | All */}
+                    <div
+                        role="tablist"
+                        aria-label="Inbox assignment filter"
+                        className="grid grid-cols-3 gap-1 p-1 mb-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70"
+                    >
+                        {([
+                            { id: 'mine', label: 'Mine', count: mineCount },
+                            { id: 'unassigned', label: 'Unassigned', count: unassignedCount },
+                            { id: 'all', label: 'All', count: allConversations.length },
+                        ] as const).map(tab => {
+                            const active = assignmentFilter === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={active}
+                                    onClick={() => setAssignmentFilter(tab.id)}
+                                    className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                                        active
+                                            ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-sm'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                                    }`}
+                                >
+                                    <span className="truncate">{tab.label}</span>
+                                    {tab.id !== 'all' && tab.count > 0 && (
+                                        <span className={`min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-black flex items-center justify-center leading-none ${
+                                            active
+                                                ? 'bg-violet-100 dark:bg-violet-900/50 text-violet-700 dark:text-violet-300'
+                                                : tab.id === 'unassigned'
+                                                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                                                    : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                        }`}>
+                                            {tab.count > 99 ? '99+' : tab.count}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+
                     <div className="relative mb-2">
                         <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input
@@ -3438,9 +3628,28 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                     onScroll={handleSidebarScroll}
                 >
                     {filtered.length === 0 && (
-                        <div className="text-center py-12 text-slate-400">
+                        <div className="text-center py-12 px-4 text-slate-400">
                             <MessageCircle size={28} className="mx-auto mb-2 opacity-40" />
-                            <p className="text-sm">{showUnreadOnly ? 'No unread conversations' : tagFilter ? 'No conversations with this tag' : 'No conversations yet'}</p>
+                            <p className="text-sm">
+                                {showUnreadOnly
+                                    ? 'No unread conversations'
+                                    : tagFilter
+                                        ? 'No conversations with this tag'
+                                        : assignmentFilter === 'mine'
+                                            ? 'No conversations assigned to you'
+                                            : assignmentFilter === 'unassigned'
+                                                ? 'No unassigned conversations'
+                                                : 'No conversations yet'}
+                            </p>
+                            {assignmentFilter === 'mine' && !search && !tagFilter && !showUnreadOnly && unassignedCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setAssignmentFilter('unassigned')}
+                                    className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-violet-50 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-700/60 text-xs font-bold hover:bg-violet-100 dark:hover:bg-violet-900/50 transition"
+                                >
+                                    View Unassigned ({unassignedCount})
+                                </button>
+                            )}
                         </div>
                     )}
                     {filtered.map(conv => {
@@ -3448,7 +3657,15 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                         const isActive = activeConv?.id === conv.id;
                         const convTags = tags.filter(t => (conv.tags || []).includes(t.id) && (t.name !== 'Needs Prayer' || conv.lastMessageDirection === 'inbound'));
                         const prayerTagOnConv = tags.find(t => t.name === 'Needs Prayer' && (conv.tags || []).includes(t.id));
+                        const assigneeLabel = getAssigneeLabel(conv);
                         const rowActions = [
+                            {
+                                key: 'assign',
+                                label: 'Assign',
+                                colorClass: 'bg-indigo-600',
+                                icon: <UserCheck size={18} />,
+                                onClick: () => setAssigningConv(conv),
+                            },
                             {
                                 key: 'read',
                                 label: isUnread ? 'Read' : 'Unread',
@@ -3505,9 +3722,19 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                                             {conv.personName && <p className={`text-[10px] ${isUnread ? 'text-slate-500' : 'text-slate-400'}`}>{formatPhone(conv.phoneNumber)}</p>}
                                             <p className={`text-xs truncate mt-0.5 ${isUnread ? 'text-slate-600 dark:text-slate-300 font-medium' : 'text-slate-400 dark:text-slate-500'
                                                 }`}>{conv.lastMessageBody || '...'}</p>
-                                            {/* Tag chips */}
-                                            {convTags.length > 0 && (
-                                                <div className="flex flex-wrap gap-1 mt-1">
+                                            {/* Tag chips & assignee badge */}
+                                            {(convTags.length > 0 || assignmentFilter === 'all') && (
+                                                <div className="flex flex-wrap items-center gap-1 mt-1">
+                                                    {assignmentFilter === 'all' && (
+                                                        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded-full border ${
+                                                            assigneeLabel
+                                                                ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60'
+                                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                                                        }`}>
+                                                            <UserCheck size={9} />
+                                                            {assigneeLabel || 'Unassigned'}
+                                                        </span>
+                                                    )}
                                                     {convTags.slice(0, 3).map(t => (
                                                         <SmsTagChip key={t.id} tag={t} />
                                                     ))}
@@ -3613,6 +3840,25 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                                 onRemove={() => handleToggleConvTag(activeConv, t.id)}
                             />
                         ))}
+                        {/* Assign thread button */}
+                        {(() => {
+                            const activeAssignee = getAssigneeLabel(activeConv);
+                            return (
+                                <button
+                                    type="button"
+                                    onClick={() => setAssigningConv(activeConv)}
+                                    title={activeAssignee ? `Assigned to ${activeAssignee} — tap to reassign` : 'Assign this thread to a team member'}
+                                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition shrink-0 ${
+                                        activeAssignee
+                                            ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
+                                            : 'text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300'
+                                    }`}
+                                >
+                                    <UserCheck size={12} />
+                                    {activeAssignee || 'Assign'}
+                                </button>
+                            );
+                        })()}
                         {/* Tag picker button */}
                         {tags.length > 0 && (
                             <div className="relative shrink-0">
@@ -4838,7 +5084,7 @@ const SmsKeywordsManager: React.FC<{
                     setAgentSaving(true);
                     try {
                         if (activeNumber) {
-                            await fetch(`${API_BASE}/api/messaging/number-settings`, {
+                            await apiFetch(`${API_BASE}/api/messaging/number-settings`, {
                                 method: 'PATCH',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({
@@ -7847,7 +8093,7 @@ const BulkEnrollFromListModal: React.FC<{
         const body = tab === 'lists'
             ? { churchId, listId: selectedListId }
             : { churchId, groupId: selectedGroupId };
-        fetch(`${API_BASE}/api/messaging/workflow-enroll-preview`, {
+        apiFetch(`${API_BASE}/api/messaging/workflow-enroll-preview`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -7867,7 +8113,7 @@ const BulkEnrollFromListModal: React.FC<{
             const body = tab === 'lists'
                 ? { churchId, workflowId: workflow.id, listId: selectedListId }
                 : { churchId, workflowId: workflow.id, groupId: selectedGroupId };
-            const res = await fetch(`${API_BASE}/api/messaging/workflow-enroll-list`, {
+            const res = await apiFetch(`${API_BASE}/api/messaging/workflow-enroll-list`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
@@ -8127,7 +8373,7 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
         
         if (newlyActive) {
             if (wf.trigger === 'list_add' && wf.triggerListId) {
-                fetch(`${API_BASE}/api/messaging/workflow-enroll-list`, {
+                apiFetch(`${API_BASE}/api/messaging/workflow-enroll-list`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -8137,7 +8383,7 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
                     })
                 }).catch(e => console.error('Failed to trigger list enrollment:', e));
             } else if (wf.trigger === 'event_registration' || wf.trigger === 'birthday' || wf.trigger === 'anniversary') {
-                fetch(`${API_BASE}/api/messaging/workflow-force-scan`, {
+                apiFetch(`${API_BASE}/api/messaging/workflow-force-scan`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ churchId })
@@ -8564,7 +8810,7 @@ const SmsSetupWizard: React.FC<{
                 url += `&state=${encodeURIComponent(stateAbbr)}`;
             }
 
-            const res = await fetch(url);
+            const res = await apiFetch(url);
             const data = await safeJson(res);
             if (!data.success) throw new Error(data.error || 'Failed to fetch numbers');
             setNumbers(data.numbers || []);
@@ -8592,7 +8838,7 @@ const SmsSetupWizard: React.FC<{
             const body: any = { churchId, phoneNumber: selectedNumber, senderName };
             if (mode === 'add-number' && friendlyLabel) body.friendlyLabel = friendlyLabel;
 
-            const res = await fetch(endpoint, {
+            const res = await apiFetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
@@ -8962,7 +9208,7 @@ const NumberManager: React.FC<{
     const saveEdit = async (numId: string) => {
         setSaving(true);
         try {
-            await fetch(`${API_BASE}/api/messaging/number-settings`, {
+            await apiFetch(`${API_BASE}/api/messaging/number-settings`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -8983,7 +9229,7 @@ const NumberManager: React.FC<{
     };
 
     const setDefault = async (numId: string) => {
-        await fetch(`${API_BASE}/api/messaging/set-default-number`, {
+        await apiFetch(`${API_BASE}/api/messaging/set-default-number`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ churchId, twilioNumberId: numId }),
@@ -8993,7 +9239,7 @@ const NumberManager: React.FC<{
 
     const releaseNumber = async (num: TwilioPhoneNumber) => {
         if (!window.confirm(`Release ${num.phoneNumber} (${num.friendlyLabel})? This cannot be undone.`)) return;
-        await fetch(`${API_BASE}/api/messaging/release-number`, {
+        await apiFetch(`${API_BASE}/api/messaging/release-number`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ churchId, twilioNumberId: num.id }),
@@ -9241,7 +9487,7 @@ const SmsAgentTab: React.FC<{
         if (!url) return;
         setScanLoading(true); setScanResult(null); setScanError('');
         try {
-            const res = await fetch(`${API_BASE}/api/messaging/scan-website`, {
+            const res = await apiFetch(`${API_BASE}/api/messaging/scan-website`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ url }),
@@ -9289,7 +9535,7 @@ const SmsAgentTab: React.FC<{
         const next = !execAgentEnabled;
         try {
             if (selectedNumber) {
-                await fetch(`${API_BASE}/api/messaging/number-settings`, {
+                await apiFetch(`${API_BASE}/api/messaging/number-settings`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -9314,7 +9560,7 @@ const SmsAgentTab: React.FC<{
         if (keyword === execAgentKeyword) return;
         try {
             if (selectedNumber) {
-                await fetch(`${API_BASE}/api/messaging/number-settings`, {
+                await apiFetch(`${API_BASE}/api/messaging/number-settings`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -9341,7 +9587,7 @@ const SmsAgentTab: React.FC<{
         const listName = pcoLists.find(l => l.id === listId)?.attributes.name || '';
         try {
             if (selectedNumber) {
-                await fetch(`${API_BASE}/api/messaging/number-settings`, {
+                await apiFetch(`${API_BASE}/api/messaging/number-settings`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -9371,7 +9617,7 @@ const SmsAgentTab: React.FC<{
         const next = !agentEnabled;
         try {
             if (selectedNumber) {
-                await fetch(`${API_BASE}/api/messaging/number-settings`, {
+                await apiFetch(`${API_BASE}/api/messaging/number-settings`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -9438,7 +9684,7 @@ Write the reply:`;
             const idToken = await getAuth().currentUser?.getIdToken().catch(() => null);
             const headers: Record<string, string> = { 'Content-Type': 'application/json' };
             if (idToken) headers.Authorization = `Bearer ${idToken}`;
-            const res = await fetch(`${API_BASE}/ai/generate`, {
+            const res = await apiFetch(`${API_BASE}/ai/generate`, {
                 method: 'POST',
                 headers,
                 body: JSON.stringify({ model: 'gemini-2.5-flash', prompt: systemPrompt }),
@@ -9990,7 +10236,7 @@ const MessagingModule: React.FC<MessagingModuleProps> = ({ churchId, church, cur
         setIsSending(true);
         try {
             if (campaignToSend.channelType === 'email') {
-                const res = await fetch(`${API_BASE}/api/email/send`, {
+                const res = await apiFetch(`${API_BASE}/api/email/send`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -10004,7 +10250,7 @@ const MessagingModule: React.FC<MessagingModuleProps> = ({ churchId, church, cur
                 if (!res.ok || (data.success === false && data.error)) throw new Error(data.error || 'Email send failed');
                 showToast(`Email sent to ${data.recipientCount} recipients`);
             } else {
-                const res = await fetch(`${API_BASE}/api/messaging/send-bulk`, {
+                const res = await apiFetch(`${API_BASE}/api/messaging/send-bulk`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({

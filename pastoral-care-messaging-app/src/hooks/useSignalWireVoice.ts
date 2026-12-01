@@ -53,12 +53,31 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
 
     const clientRef = useRef<SignalWire | null>(null);
     const activeCallRef = useRef<Call | null>(null);
+    const activeStateSubRef = useRef<{ unsubscribe: () => void } | null>(null);
     const incomingCallRef = useRef<IncomingCallInfo | null>(null);
     const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
     const cancelPendingDialRef = useRef(false);
     const isMutedRef = useRef(false);
     const pendingNativeActionRef = useRef<{ action: 'answer' | 'decline'; at: number } | null>(null);
     const activeCallLogMetaRef = useRef<{ callId: string; smsNumberId?: string; to?: string; from?: string; direction: 'inbound' | 'outbound'; startedAt: number | null } | null>(null);
+
+    const applyLocalMuteState = useCallback(async (call: any, muted: boolean) => {
+        const localStream: MediaStream | null | undefined = call?.localStream;
+        localStream?.getAudioTracks?.().forEach((track) => {
+            track.enabled = !muted;
+        });
+        const pc: RTCPeerConnection | undefined = call?.rtcPeerConnection;
+        pc?.getSenders?.().forEach((sender) => {
+            if (sender.track?.kind === 'audio') {
+                sender.track.enabled = !muted;
+            }
+        });
+        pc?.getTransceivers?.().forEach((t) => {
+            if (t.sender?.track?.kind === 'audio') {
+                t.sender.track.enabled = !muted;
+            }
+        });
+    }, []);
 
     useEffect(() => {
         incomingCallRef.current = incomingCall;
@@ -228,6 +247,7 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
             });
         };
 
+        activeStateSubRef.current?.unsubscribe?.();
         const stateSub = (call as any).state$?.subscribe?.((nextState: string) => {
             const isLive = nextState === 'active' || nextState === 'answered';
             if (isLive && activeCallLogMetaRef.current && !activeCallLogMetaRef.current.startedAt) {
@@ -242,6 +262,8 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
                 };
             });
             if (['ended', 'destroy', 'hangup', 'failed'].includes(nextState)) {
+                stateSub?.unsubscribe?.();
+                if (activeStateSubRef.current === stateSub) activeStateSubRef.current = null;
                 finalizeCallLog(nextState === 'failed' ? 'failed' : 'completed');
                 cleanupAudio();
                 activeCallRef.current = null;
@@ -252,9 +274,11 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
                 if (Capacitor.getPlatform() === 'android') VoipCall.endCall?.().catch(() => {});
             }
         });
+        activeStateSubRef.current = stateSub ?? null;
 
         (call as any).on?.('destroy', () => {
             stateSub?.unsubscribe?.();
+            if (activeStateSubRef.current === stateSub) activeStateSubRef.current = null;
             finalizeCallLog('completed');
             cleanupAudio();
             activeCallRef.current = null;
@@ -308,6 +332,8 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
         } catch {
             // Ensure local state and native CallKit still clean up
         } finally {
+            activeStateSubRef.current?.unsubscribe?.();
+            activeStateSubRef.current = null;
             if (remoteAudioRef.current) {
                 remoteAudioRef.current.pause();
                 remoteAudioRef.current.srcObject = null;
@@ -325,7 +351,21 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
     useEffect(() => {
         if (!churchId || !voiceAddonEnabled || !Capacitor.isNativePlatform()) return;
         const platform = Capacitor.getPlatform();
-        const listeners: Array<{ remove: () => void }> = [];
+        let disposed = false;
+        const resolvedHandles: Array<{ remove: () => void }> = [];
+        const registerListener = (promiseOrHandle: any) => {
+            if (!promiseOrHandle) return;
+            Promise.resolve(promiseOrHandle)
+                .then((handle) => {
+                    if (!handle || typeof handle.remove !== 'function') return;
+                    if (disposed) {
+                        handle.remove();
+                    } else {
+                        resolvedHandles.push(handle);
+                    }
+                })
+                .catch(() => {});
+        };
 
         const registerDeviceToken = async (payload: { voipToken?: string; fcmToken?: string }) => {
             try {
@@ -385,12 +425,14 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
                     else if (res?.pendingAction === 'ended') handleNativeEnd();
                 })
                 .catch(() => {});
-            listeners.push(
+            registerListener(
                 VoipPush.addListener?.('voipToken', (ev: { token: string }) => {
                     if (ev?.token) registerDeviceToken({ voipToken: ev.token });
-                }),
-                VoipPush.addListener?.('callAnswered', handleNativeAnswer),
-                VoipPush.addListener?.('callEnded', handleNativeEnd),
+                })
+            );
+            registerListener(VoipPush.addListener?.('callAnswered', handleNativeAnswer));
+            registerListener(VoipPush.addListener?.('callEnded', handleNativeEnd));
+            registerListener(
                 VoipPush.addListener?.('callMuted', (ev: { muted?: boolean }) => {
                     const muted = Boolean(ev?.muted);
                     isMutedRef.current = muted;
@@ -408,12 +450,14 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
                     else if (res?.pendingAction === 'rejected' || res?.pendingAction === 'ended') handleNativeEnd();
                 })
                 .catch(() => {});
-            listeners.push(
+            registerListener(
                 VoipCall.addListener?.('voipToken', (ev: { token: string }) => {
                     if (ev?.token) registerDeviceToken({ fcmToken: ev.token });
-                }),
-                VoipCall.addListener?.('callAnswered', handleNativeAnswer),
-                VoipCall.addListener?.('callEnded', handleNativeEnd),
+                })
+            );
+            registerListener(VoipCall.addListener?.('callAnswered', handleNativeAnswer));
+            registerListener(VoipCall.addListener?.('callEnded', handleNativeEnd));
+            registerListener(
                 VoipCall.addListener?.('callMuted', (ev: { muted?: boolean }) => {
                     const muted = Boolean(ev?.muted);
                     isMutedRef.current = muted;
@@ -426,10 +470,15 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
         }
 
         return () => {
+            disposed = true;
             window.removeEventListener('voice:answerPendingCall', onVoiceAnswerPending);
-            listeners.forEach((l) => l?.remove?.());
+            resolvedHandles.forEach((l) => {
+                try {
+                    l.remove();
+                } catch {}
+            });
         };
-    }, [churchId, voiceAddonEnabled, apiBaseUrl, answer, hangup]);
+    }, [churchId, voiceAddonEnabled, apiBaseUrl, answer, hangup, applyLocalMuteState]);
 
     useEffect(() => {
         if (!churchId || !voiceAddonEnabled) {
@@ -547,6 +596,8 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
             readySub?.unsubscribe();
             errorSub?.unsubscribe();
             incomingSub?.unsubscribe();
+            activeStateSubRef.current?.unsubscribe?.();
+            activeStateSubRef.current = null;
             if (activeCallRef.current) {
                 try {
                     (activeCallRef.current as any).hangup?.().catch?.(() => {});
@@ -641,24 +692,6 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
             await VoipCall.endCall?.().catch?.(() => {});
         }
     }, [incomingCall]);
-
-    const applyLocalMuteState = useCallback(async (call: any, muted: boolean) => {
-        const localStream: MediaStream | null | undefined = call?.localStream;
-        localStream?.getAudioTracks?.().forEach((track) => {
-            track.enabled = !muted;
-        });
-        const pc: RTCPeerConnection | undefined = call?.rtcPeerConnection;
-        pc?.getSenders?.().forEach((sender) => {
-            if (sender.track?.kind === 'audio') {
-                sender.track.enabled = !muted;
-            }
-        });
-        pc?.getTransceivers?.().forEach((t) => {
-            if (t.sender?.track?.kind === 'audio') {
-                t.sender.track.enabled = !muted;
-            }
-        });
-    }, []);
 
     const toggleMute = useCallback(async () => {
         if (!activeCallInfo) return;

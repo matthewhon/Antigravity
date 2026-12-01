@@ -13,8 +13,9 @@ import SettingsPage from './components/SettingsPage';
 import { NoChurchAccess } from './components/NoChurchAccess';
 import { TodaysCelebrationsModal } from './components/TodaysCelebrationsModal';
 import { ForceChangePasswordModal } from './components/ForceChangePasswordModal';
-import { usePushNotifications } from './hooks/usePushNotifications';
+import { usePushNotifications, unregisterPushTokenForUser } from './hooks/usePushNotifications';
 import { TeamChatProvider } from './contexts/TeamChatContext';
+import { VoiceProvider } from './contexts/VoiceContext';
 import { hasMessagingAccess, hasTeamChatAccess } from './services/chatPermissions';
 import { AndroidBackButton } from './components/AndroidBackButton';
 import { useBackHandler } from './ui/backButton';
@@ -33,6 +34,7 @@ const App: React.FC = () => {
   const [showCelebrationsModal, setShowCelebrationsModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   // Initialize Push Notifications if logged in and on a native device
   usePushNotifications(user);
@@ -158,6 +160,7 @@ const App: React.FC = () => {
           // Messaging/Admin users get the full app; any other staff can sign in for Team Chat.
           const allowed = !!userProfile && (hasMessagingAccess(userProfile) || hasTeamChatAccess(userProfile, churchProfile));
           if (userProfile && allowed) {
+            setAuthError(null);
             // Sync Firestore user profile email with Auth user email if changed & verified
             if (authUser.email && authUser.email.toLowerCase() !== userProfile.email.toLowerCase()) {
               const updatedProfile = { ...userProfile, email: authUser.email.toLowerCase() };
@@ -171,19 +174,24 @@ const App: React.FC = () => {
               setChurch(churchProfile);
             }
           } else {
+            setAuthError("Your account does not have access to Pastoral Care Messaging. Please contact your church admin.");
             setUser(null);
+            setChurch(null);
+            await auth.signOut().catch(() => {});
           }
         } catch (e) {
           console.error("Error fetching user profile", e);
+          setAuthError("Could not load your account. Check your connection and try again.");
         }
       } else {
         setUser(null);
         setChurch(null);
-        // Clear cached pastoral SMS PII on sign-out
+        setPeople([]);
+        // Clear cached pastoral SMS & directory PII on sign-out
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
             const k = localStorage.key(i);
-            if (k && (k.startsWith('conversations_cache_') || k.startsWith('messages_cache_'))) {
+            if (k && (k.startsWith('conversations_cache_') || k.startsWith('messages_cache_') || k.startsWith('pc_people_cache_'))) {
               localStorage.removeItem(k);
             }
           }
@@ -230,6 +238,17 @@ const App: React.FC = () => {
     applyTheme(pref);
   };
 
+  const handleLogout = async () => {
+    if (user?.id) {
+      await unregisterPushTokenForUser(user.id);
+    }
+    if (Capacitor.isNativePlatform()) {
+      await CelebrationNotificationsNative.cancelAll().catch(() => {});
+    }
+    setAuthError(null);
+    await auth.signOut();
+  };
+
   const handleSyncPeople = async () => {
     if (!church) return;
     setIsSyncing(true);
@@ -239,20 +258,27 @@ const App: React.FC = () => {
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      await fetch(`${apiBaseUrl}/pco/sync`, {
+      const res = await fetch(`${apiBaseUrl}/pco/sync`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ churchId: church.id }),
       });
+      if (!res.ok) {
+        throw new Error(`Sync failed (${res.status})`);
+      }
       const fresh = await firestore.getPeople(church.id);
       setPeople(fresh);
       try {
-        localStorage.setItem(`pc_people_cache_${church.id}`, JSON.stringify(fresh));
+        const serialized = JSON.stringify(fresh);
+        if (serialized.length < 1_500_000) {
+          localStorage.setItem(`pc_people_cache_${church.id}`, serialized);
+        }
       } catch {
         // ignore quota errors
       }
     } catch (e: any) {
       console.error('PCO sync failed:', e);
+      throw e;
     } finally {
       setIsSyncing(false);
     }
@@ -266,10 +292,20 @@ const App: React.FC = () => {
     );
   }
 
+  if (user && user.mustChangePassword) {
+    return (
+      <ForceChangePasswordModal
+        user={user}
+        onSuccess={() => setUser({ ...user, mustChangePassword: false })}
+      />
+    );
+  }
+
   return (
-    <HashRouter>
-      <AndroidBackButton />
-      <Routes>
+    <VoiceProvider church={church} enabled={Boolean(user && church && hasMessagingAccess(user))}>
+      <HashRouter>
+        <AndroidBackButton />
+        <Routes>
         <Route
           path="/"
           element={
@@ -287,8 +323,8 @@ const App: React.FC = () => {
                       setChurch(updated);
                       await firestore.updateChurch(church.id, updates);
                     }}
-                    onNavigateHome={() => auth.signOut()}
-                    onLogout={() => auth.signOut()}
+                    onNavigateHome={handleLogout}
+                    onLogout={handleLogout}
                   />
                 </TeamChatProvider>
               ) : (
@@ -310,7 +346,7 @@ const App: React.FC = () => {
                 isSyncing={isSyncing}
                 todayCelebrationsCount={todayCelebrationsCount}
                 onOpenCelebrationsModal={() => setShowCelebrationsModal(true)}
-                onLogout={() => auth.signOut()}
+                onLogout={handleLogout}
                 onUpdateTheme={handleUpdateTheme}
                 onSyncPeople={handleSyncPeople}
               />
@@ -320,15 +356,8 @@ const App: React.FC = () => {
           }
         />
 
-        <Route path="/login" element={!user ? <LoginView /> : <Navigate to="/" replace />} />
+        <Route path="/login" element={!user ? <LoginView authError={authError} /> : <Navigate to="/" replace />} />
       </Routes>
-
-      {user && user.mustChangePassword && (
-        <ForceChangePasswordModal
-          user={user}
-          onSuccess={() => setUser({ ...user, mustChangePassword: false })}
-        />
-      )}
 
       {showCelebrationsModal && user && church && (
         <TodaysCelebrationsModal
@@ -338,7 +367,8 @@ const App: React.FC = () => {
           onClose={() => setShowCelebrationsModal(false)}
         />
       )}
-    </HashRouter>
+      </HashRouter>
+    </VoiceProvider>
   );
 };
 

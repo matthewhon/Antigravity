@@ -31,18 +31,60 @@ class VoiceConnectionService : ConnectionService() {
         @Volatile
         var listener: ((event: String, callSid: String?, muted: Boolean?) -> Unit)? = null
 
+        @JvmStatic
+        fun answerFromNotification(context: Context, callSid: String?) {
+            Handler(Looper.getMainLooper()).post {
+                val conn = (if (!callSid.isNullOrEmpty()) connections[callSid] else null) ?: activeConnection
+                if (conn != null) {
+                    conn.onAnswerFromActivity()
+                } else {
+                    VoiceCallCoordinator.cancelIncomingCallNotification(context)
+                    VoiceCallCoordinator.recordPendingAction("answered", callSid, null, null)
+                    (listener ?: VoiceCallCoordinator.listener)?.invoke("answered", callSid, null)
+                }
+            }
+        }
+
+        @JvmStatic
+        fun declineFromNotification(context: Context, callSid: String?) {
+            Handler(Looper.getMainLooper()).post {
+                val conn = (if (!callSid.isNullOrEmpty()) connections[callSid] else null) ?: activeConnection
+                if (conn != null) {
+                    conn.onReject()
+                } else {
+                    VoiceCallCoordinator.cancelIncomingCallNotification(context)
+                    VoiceCallCoordinator.recordPendingAction("rejected", callSid, null, null)
+                    (listener ?: VoiceCallCoordinator.listener)?.invoke("rejected", callSid, null)
+                }
+            }
+        }
+
+        @JvmStatic
+        fun endFromNotification(context: Context, callSid: String?) {
+            Handler(Looper.getMainLooper()).post {
+                val conn = (if (!callSid.isNullOrEmpty()) connections[callSid] else null) ?: activeConnection
+                if (conn != null) {
+                    conn.onDisconnect()
+                } else {
+                    VoiceCallCoordinator.cancelIncomingCallNotification(context)
+                    val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                    nm.cancel(VoiceCallCoordinator.ONGOING_NOTIFICATION_ID)
+                    VoiceCallCoordinator.recordPendingAction("ended", callSid, null, null)
+                    (listener ?: VoiceCallCoordinator.listener)?.invoke("ended", callSid, null)
+                }
+            }
+        }
+
         fun disconnectFromApp(context: Context) {
             Handler(Looper.getMainLooper()).post {
                 VoiceCallCoordinator.cancelIncomingCallNotification(context)
                 VoiceCallCoordinator.clearPendingAction()
                 val conn = activeConnection
                 if (conn != null) {
-                    conn.suppressDisconnectEvent = true
-                    conn.setDisconnected(DisconnectCause(DisconnectCause.LOCAL))
-                    conn.destroy()
-                    connections.remove(conn.callSid)
-                    activeConnection = null
+                    conn.endFromApp()
                 }
+                val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                nm.cancel(VoiceCallCoordinator.ONGOING_NOTIFICATION_ID)
                 VoiceCallCoordinator.activeCallSid = null
             }
         }
@@ -78,6 +120,9 @@ class VoiceConnectionService : ConnectionService() {
                 val conn = (if (!sid.isNullOrEmpty()) connections[sid] else null) ?: activeConnection
                 conn?.onDisconnect()
             }
+        }
+        if (activeConnection == null) {
+            stopSelf(startId)
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -185,6 +230,18 @@ class VoiceConnectionService : ConnectionService() {
             VoiceCallCoordinator.showIncomingCallNotification(service, callerName, callSid)
         }
 
+        internal fun onAnswerFromActivity() {
+            VoiceCallCoordinator.cancelIncomingCallNotification(service)
+            setActive()
+            service.startOngoingForeground(callerName, callSid)
+            val activeListener = listener ?: VoiceCallCoordinator.listener
+            if (activeListener != null) {
+                activeListener.invoke("answered", callSid, null)
+            } else {
+                VoiceCallCoordinator.recordPendingAction("answered", callSid, callerName, from)
+            }
+        }
+
         override fun onAnswer() {
             VoiceCallCoordinator.cancelIncomingCallNotification(service)
             setActive()
@@ -236,6 +293,13 @@ class VoiceConnectionService : ConnectionService() {
             if (state != null) {
                 (listener ?: VoiceCallCoordinator.listener)?.invoke("muted", callSid, state.isMuted)
             }
+        }
+
+        internal fun endFromApp() {
+            suppressDisconnectEvent = true
+            setDisconnected(DisconnectCause(DisconnectCause.LOCAL))
+            destroy()
+            cleanup()
         }
 
         private fun cleanup() {

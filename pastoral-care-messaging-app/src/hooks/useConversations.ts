@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { useState, useEffect } from 'react';
+import { collection, query, where, orderBy, onSnapshot, limit } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { SmsConversation } from '../types';
 
@@ -46,14 +46,12 @@ export function useConversations(churchId: string, twilioNumberId: string | null
         return readCache(churchId, twilioNumberId) === null;
     });
 
-    // Track the previous key so we can reset state when the number/church changes
-    const prevKeyRef = useRef({ churchId, twilioNumberId });
+    // Track the previous key in state (React 19 concurrent-safe pattern)
+    const key = `${churchId ?? ''}:${twilioNumberId ?? ''}`;
+    const [prevKey, setPrevKey] = useState(key);
 
-    if (
-        churchId !== prevKeyRef.current.churchId ||
-        twilioNumberId !== prevKeyRef.current.twilioNumberId
-    ) {
-        prevKeyRef.current = { churchId, twilioNumberId };
+    if (key !== prevKey) {
+        setPrevKey(key);
         const cached = churchId && twilioNumberId ? readCache(churchId, twilioNumberId) : null;
         setConversations(cached ?? []);
         setLoading(cached === null);
@@ -74,13 +72,15 @@ export function useConversations(churchId: string, twilioNumberId: string | null
             collection(db, 'smsConversations'),
             where('churchId', '==', churchId),
             where('twilioNumberId', '==', twilioNumberId),
-            orderBy('lastMessageAt', 'desc')
+            orderBy('lastMessageAt', 'desc'),
+            limit(100)
         );
         const qBySms = query(
             collection(db, 'smsConversations'),
             where('churchId', '==', churchId),
             where('smsNumberId', '==', twilioNumberId),
-            orderBy('lastMessageAt', 'desc')
+            orderBy('lastMessageAt', 'desc'),
+            limit(100)
         );
 
         // Merge both snapshots, deduplicate by doc ID, keep sorted newest-first

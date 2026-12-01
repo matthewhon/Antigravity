@@ -94,6 +94,22 @@ function navigateToInbox(data?: Record<string, string>) {
     }));
 }
 
+// Track the active FCM token at module scope so logout can remove it
+// *before* auth.signOut() clears request.auth for Firestore Security Rules.
+let activeRegisteredFcmToken: string | null = null;
+
+export async function unregisterPushTokenForUser(uid: string): Promise<void> {
+    const token = activeRegisteredFcmToken;
+    if (!uid || !token) return;
+    activeRegisteredFcmToken = null;
+    try {
+        const { arrayRemove } = await import('firebase/firestore');
+        await updateDoc(doc(db, 'users', uid), { fcmTokens: arrayRemove(token) });
+    } catch {
+        // Best-effort cleanup
+    }
+}
+
 // ─── Hook ────────────────────────────────────────────────────────────────────
 
 export function usePushNotifications(user: User | null) {
@@ -108,13 +124,16 @@ export function usePushNotifications(user: User | null) {
         const nextUid = user?.id ?? null;
         prevUserIdRef.current = nextUid;
 
-        // Remove the registered push token from the previous user on logout/switch
+        // Fallback cleanup if user switched without going through handleLogout
         if (prevUid && prevUid !== nextUid && registeredTokenRef.current) {
             const staleToken = registeredTokenRef.current;
             registeredTokenRef.current = null;
-            import('firebase/firestore').then(({ arrayRemove }) =>
-                updateDoc(doc(db, 'users', prevUid), { fcmTokens: arrayRemove(staleToken) })
-            ).catch(() => {});
+            if (activeRegisteredFcmToken === staleToken) {
+                activeRegisteredFcmToken = null;
+                import('firebase/firestore').then(({ arrayRemove }) =>
+                    updateDoc(doc(db, 'users', prevUid), { fcmTokens: arrayRemove(staleToken) })
+                ).catch(() => {});
+            }
         }
 
         if (!user || !Capacitor.isNativePlatform()) {
@@ -156,6 +175,7 @@ export function usePushNotifications(user: User | null) {
             const currentUser = userRef.current;
             if (!currentUser) return;
             registeredTokenRef.current = token.value;
+            activeRegisteredFcmToken = token.value;
             try {
                 const userDocRef = doc(db, 'users', currentUser.id);
                 await updateDoc(userDocRef, {
@@ -182,7 +202,12 @@ export function usePushNotifications(user: User | null) {
             if (data?.type === 'team-chat' && data.channelId && data.channelId === activeTeamChat.channelId) return;
             const title = notification.title || 'New Message';
             const body  = notification.body  || '';
-            showInAppToast(title, body, data?.type === 'team-chat' ? () => navigateToTeamChat(data) : undefined);
+            const onTap = data?.type === 'team-chat'
+                ? () => navigateToTeamChat(data)
+                : data?.conversationId || data?.numberId
+                    ? () => navigateToInbox(data)
+                    : undefined;
+            showInAppToast(title, body, onTap);
         });
 
         // User tapped a notification → deep-link into the inbox, Team Chat, Voice, or Today's Celebrations.

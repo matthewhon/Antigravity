@@ -1,6 +1,7 @@
 package com.pastoralcaremessaging;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -65,13 +66,31 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+
+        handleVoipIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleVoipIntent(intent);
+    }
+
+    private void handleVoipIntent(Intent intent) {
+        if (intent == null) return;
+        if (VoiceCallCoordinator.ACTION_ANSWER_CALL.equals(intent.getAction())) {
+            String callSid = intent.getStringExtra(VoiceCallCoordinator.EXTRA_CALL_SID);
+            VoiceConnectionService.answerFromNotification(this, callSid);
+        }
     }
 
     private void handleWebPermissionRequest(PermissionRequest request) {
         if (request == null) return;
         Uri origin = request.getOrigin();
+        String scheme = origin != null ? origin.getScheme() : null;
         String host = origin != null ? origin.getHost() : null;
-        boolean allowedOrigin = "pastoralcare.app".equals(host) || "localhost".equals(host);
+        boolean allowedOrigin = ("https".equals(scheme) && "pastoralcare.app".equals(host))
+            || (BuildConfig.DEBUG && "localhost".equals(host));
         if (!allowedOrigin) {
             request.deny();
             return;

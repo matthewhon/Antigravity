@@ -60,7 +60,17 @@ export const TeamComposer: React.FC<TeamComposerProps> = ({
     const [trigger, setTrigger] = useState<Trigger>(null);
     const [stagedPeople, setStagedPeople] = useState<ChatPersonMention[]>([]);
     const [uploads, setUploads] = useState<StagedUpload[]>([]);
+    const uploadsRef = useRef<StagedUpload[]>([]);
+    uploadsRef.current = uploads;
     const [sending, setSending] = useState(false);
+
+    useEffect(() => {
+        return () => {
+            uploadsRef.current.forEach(u => {
+                if (u.previewUrl) URL.revokeObjectURL(u.previewUrl);
+            });
+        };
+    }, []);
     const taRef = useRef<HTMLTextAreaElement>(null);
     const photoRef = useRef<HTMLInputElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
@@ -277,7 +287,7 @@ export const TeamComposer: React.FC<TeamComposerProps> = ({
 
     return (
         <div className="shrink-0 relative border-t border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl"
-            style={{ paddingBottom: 'max(8px, env(safe-area-inset-bottom))' }}>
+            style={{ paddingBottom: '8px' }}>
 
             {/* Mention suggestions */}
             {showSuggestions && (

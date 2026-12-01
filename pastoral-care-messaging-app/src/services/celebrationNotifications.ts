@@ -318,8 +318,10 @@ export async function syncScheduledCelebrationNotifications(people: PcoPerson[])
     if (!perm.granted) return;
 
     const [hoursStr, minutesStr] = settings.time.split(':');
-    const schedHours = parseInt(hoursStr, 10) || 8;
-    const schedMinutes = parseInt(minutesStr, 10) || 0;
+    const parsedHours = parseInt(hoursStr, 10);
+    const parsedMinutes = parseInt(minutesStr, 10);
+    const schedHours = Number.isFinite(parsedHours) ? parsedHours : 8;
+    const schedMinutes = Number.isFinite(parsedMinutes) ? parsedMinutes : 0;
 
     const now = Date.now();
     const notifications: ScheduledCelebrationPayload[] = [];
@@ -377,8 +379,10 @@ export function checkAndFireInAppCelebrationToday(
   if (lastNotified === todayKey) return;
 
   const [hoursStr, minutesStr] = settings.time.split(':');
-  const schedHours = parseInt(hoursStr, 10) ?? 8;
-  const schedMinutes = parseInt(minutesStr, 10) ?? 0;
+  const parsedHours = parseInt(hoursStr, 10);
+  const parsedMinutes = parseInt(minutesStr, 10);
+  const schedHours = Number.isFinite(parsedHours) ? parsedHours : 8;
+  const schedMinutes = Number.isFinite(parsedMinutes) ? parsedMinutes : 0;
 
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
   const targetMinutes = schedHours * 60 + schedMinutes;

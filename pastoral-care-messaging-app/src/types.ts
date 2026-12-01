@@ -1193,6 +1193,12 @@ export interface SmsConversation {
     isOptedOut: boolean;
     /** Staff user ID assigned to handle this thread */
     assignedTo?: string | null;
+    /** Denormalized display name of the assigned staff user */
+    assignedToName?: string | null;
+    /** Epoch ms when this thread was last assigned */
+    assignedAt?: number | null;
+    /** Staff user ID who performed the assignment */
+    assignedBy?: string | null;
     tags?: string[];
     /** ID of the TwilioPhoneNumber doc this conversation belongs to */
     twilioNumberId?: string | null;

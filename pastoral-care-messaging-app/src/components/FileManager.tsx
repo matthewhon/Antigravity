@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Church, User, TenantFile } from '../types';
 import { firestore } from '../services/firestoreService';
+import { apiFetch } from '../services/apiClient';
 import { storage } from '../services/firebase';
 import { ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
 import { 
@@ -131,7 +132,7 @@ export const FileManager: React.FC<FileManagerProps> = ({ churchId, currentUser,
 
       if (isVideo) {
         try {
-          await fetch(`${API_BASE}/api/files/process-video`, {
+          await apiFetch(`${API_BASE}/api/files/process-video`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fileId, churchId, gcsPath })

@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import { MessageSquare } from 'lucide-react';
@@ -9,14 +9,22 @@ import logoIcon from '../assets/logo-icon.png';
 
 interface LoginViewProps {
   onRegister?: () => void;
+  authError?: string | null;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onRegister }) => {
+export const LoginView: React.FC<LoginViewProps> = ({ onRegister, authError }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (authError) {
+      setError(authError);
+      setLoading(false);
+    }
+  }, [authError]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -3,10 +3,10 @@ import {
     Phone, PhoneOff, PhoneIncoming, PhoneOutgoing, PhoneMissed, Delete,
     Search, Loader2, AlertCircle, Volume2, User as UserIcon, Voicemail, Check, BellOff, Settings
 } from 'lucide-react';
-import { collection, query, where, orderBy, limit, onSnapshot, getDocs, doc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { auth, db as firebaseDb } from '../services/firebase';
-import { useSignalWireVoice } from '../hooks/useSignalWireVoice';
-import { VoiceSoftphone } from './VoiceSoftphone';
+import { firestore } from '../services/firestoreService';
+import { useVoice } from '../contexts/VoiceContext';
 import { CallingPreferencesPanel } from './CallingPreferencesPanel';
 import type { Church, TwilioPhoneNumber, User } from '../types';
 
@@ -96,10 +96,7 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
         }
     }, [defaultCallerId, selectedNumberId]);
 
-    // Temporarily bypass church.voiceAddOn?.enabled for testing
-    const forceVoiceAddonForTesting = true;
-    const voiceAddonEnabled = forceVoiceAddonForTesting || Boolean(church.voiceAddOn?.enabled);
-    const voice = useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl });
+    const voice = useVoice();
 
     // Load recent calls
     useEffect(() => {
@@ -127,42 +124,63 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
         return () => unsub();
     }, []);
 
+    const isAdminUser = Boolean(
+        currentUserDoc?.roles?.includes('Church Admin') ||
+        currentUserDoc?.roles?.includes('System Administration')
+    );
+
     useEffect(() => {
         const uid = auth.currentUser?.uid;
         if (!churchId || !uid) return;
-        const isAdmin = Boolean(
-            currentUserDoc?.roles?.includes('Church Admin') ||
-            currentUserDoc?.roles?.includes('System Administration')
-        );
-        const q = isAdmin
+        const q = isAdminUser
             ? query(collection(firebaseDb, 'voiceVoicemails'), where('churchId', '==', churchId), orderBy('createdAt', 'desc'), limit(40))
             : query(collection(firebaseDb, 'voiceVoicemails'), where('churchId', '==', churchId), where('targetUserId', 'in', [uid, null]), orderBy('createdAt', 'desc'), limit(40));
         const unsub = onSnapshot(q, (snap) => {
             setVoicemails(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })));
         }, () => {});
         return () => unsub();
-    }, [churchId, currentUserDoc?.roles]);
+    }, [churchId, isAdminUser]);
 
-    // Load church people for quick dial search
+    // Load all church people with phone numbers for quick dial search (cached + paginated)
     useEffect(() => {
         if (!churchId) return;
-        getDocs(query(collection(firebaseDb, 'people'), where('churchId', '==', churchId), limit(500)))
-            .then((snap) => {
-                const list: PersonMatch[] = [];
-                snap.docs.forEach((d) => {
-                    const data = d.data() as any;
-                    if (data.phone) {
-                        list.push({
-                            id: d.id,
-                            name: data.name || 'Unnamed',
-                            phone: data.phone,
-                            avatar: data.avatar || data.photoUrl || null,
-                        });
-                    }
-                });
-                setPeople(list);
+        let cancelled = false;
+
+        const mapPeople = (raw: any[]): PersonMatch[] =>
+            raw
+                .filter((p) => Boolean(p?.phone))
+                .map((p) => ({
+                    id: String(p.id || ''),
+                    name: p.name || 'Unnamed',
+                    phone: String(p.phone),
+                    avatar: p.avatar || p.photoUrl || null,
+                }));
+
+        // Populate immediately from App's local directory cache when available
+        try {
+            const cached = localStorage.getItem(`pc_people_cache_${churchId}`);
+            if (cached) {
+                const parsed = JSON.parse(cached);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    setPeople(mapPeople(parsed));
+                }
+            }
+        } catch {
+            // ignore cache parse issues
+        }
+
+        firestore.getPeople(churchId)
+            .then((allPeople) => {
+                if (cancelled) return;
+                if (allPeople.length > 0) {
+                    setPeople(mapPeople(allPeople));
+                }
             })
             .catch(() => {});
+
+        return () => {
+            cancelled = true;
+        };
     }, [churchId]);
 
     const personByPhone = React.useMemo(() => {
@@ -181,12 +199,23 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
         return key ? personByPhone.get(key) : undefined;
     };
 
-    const matchingPeople = searchQuery.trim().length >= 2
-        ? people.filter((p) => {
-              const q = searchQuery.toLowerCase();
-              return p.name.toLowerCase().includes(q) || p.phone.replace(/\D/g, '').includes(q.replace(/\D/g, ''));
-          }).slice(0, 5)
-        : [];
+    const matchingPeople = React.useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        if (q.length < 2) return [];
+        const qDigits = q.replace(/\D/g, '');
+        return people
+            .filter((p) => {
+                const nameMatch = p.name.toLowerCase().includes(q);
+                const phoneMatch = qDigits.length > 0 && p.phone.replace(/\D/g, '').includes(qDigits);
+                return nameMatch || phoneMatch;
+            })
+            .sort((a, b) => {
+                const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+                const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+                return aStarts - bStarts || a.name.localeCompare(b.name);
+            })
+            .slice(0, 8);
+    }, [people, searchQuery]);
 
     const handleDial = async (targetNumber?: string) => {
         const numToDial = (targetNumber || dialInput).trim();
@@ -207,17 +236,6 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
 
     return (
         <div className="h-full flex flex-col bg-slate-50 dark:bg-slate-950 overflow-y-auto pb-24">
-            <VoiceSoftphone
-                activeCall={voice.activeCall}
-                incomingCall={voice.incomingCall}
-                isSpeakerOn={voice.isSpeakerOn}
-                onAnswer={voice.answer}
-                onReject={voice.reject}
-                onHangup={voice.hangup}
-                onToggleMute={voice.toggleMute}
-                onToggleSpeaker={voice.toggleSpeaker}
-            />
-
             {/* Top Bar: Caller ID & Connection Status */}
             <div className="px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -344,23 +362,29 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
                             placeholder="Search member by name or phone..."
                             className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-violet-500"
                         />
-                        {matchingPeople.length > 0 && (
-                            <div className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg z-20 overflow-hidden">
-                                {matchingPeople.map((p) => (
-                                    <button
-                                        key={p.id}
-                                        onClick={() => {
-                                            setDialInput(p.phone);
-                                            setSearchQuery('');
-                                        }}
-                                        className="w-full px-3 py-2.5 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800 border-b last:border-b-0 border-slate-100 dark:border-slate-800"
-                                    >
-                                        <span className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
-                                            <UserIcon size={13} className="text-violet-500" /> {p.name}
-                                        </span>
-                                        <span className="text-xs font-mono text-slate-500">{formatPhoneDisplay(p.phone)}</span>
-                                    </button>
-                                ))}
+                        {searchQuery.trim().length >= 2 && (
+                            <div className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg z-20 overflow-hidden max-h-64 overflow-y-auto">
+                                {matchingPeople.length > 0 ? (
+                                    matchingPeople.map((p) => (
+                                        <button
+                                            key={p.id}
+                                            onClick={() => {
+                                                setDialInput(p.phone);
+                                                setSearchQuery('');
+                                            }}
+                                            className="w-full px-3 py-2.5 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800 border-b last:border-b-0 border-slate-100 dark:border-slate-800"
+                                        >
+                                            <span className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                                                <UserIcon size={13} className="text-violet-500" /> {p.name}
+                                            </span>
+                                            <span className="text-xs font-mono text-slate-500">{formatPhoneDisplay(p.phone)}</span>
+                                        </button>
+                                    ))
+                                ) : (
+                                    <div className="px-3 py-2.5 text-xs text-slate-400 text-center">
+                                        No matching members with a phone number
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>

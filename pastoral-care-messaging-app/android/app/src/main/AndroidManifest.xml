@@ -43,8 +43,6 @@
             android:launchMode="singleTask"
             android:exported="true"
             android:resizeableActivity="true"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -66,6 +64,10 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+
+        <receiver
+            android:name="com.pastoralcaremessaging.VoipCallActionReceiver"
+            android:exported="false" />
 
         <receiver
             android:name="com.pastoralcaremessaging.CelebrationAlarmReceiver"

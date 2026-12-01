@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { PcoPerson, Church, User, PastoralNote } from '../types';
 import { CelebrationItem, getCelebrationsForDate } from '../services/celebrationNotifications';
 import { firestore } from '../services/firestoreService';
+import { apiFetch } from '../services/apiClient';
 import {
   X, Phone, MessageSquare, User as UserIcon, Cake, Heart,
   Sparkles, Copy, Check, Send, Loader2, Mail, MapPin, ArrowLeft, Smartphone
@@ -122,7 +123,7 @@ export const TodaysCelebrationsModal: React.FC<TodaysCelebrationsModalProps> = (
       };
       if (activeNumberId) payload.twilioNumberId = activeNumberId;
 
-      const res = await fetch(`${apiBaseUrl}/api/messaging/send-individual`, {
+      const res = await apiFetch(`${apiBaseUrl}/api/messaging/send-individual`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

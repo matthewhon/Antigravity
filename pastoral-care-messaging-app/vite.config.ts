@@ -11,13 +11,12 @@ export default defineConfig({
   base: '/',
   build: {
     modulePreload: false,
-    target: 'es2015',
-    // Use terser (already a dev-dep) to strip console.log and debugger statements
-    // from the production bundle, preventing user IDs from leaking via logcat.
+    target: 'es2020',
+    // Strip console.log/debug/info in production while preserving console.error/warn for diagnostics
     minify: 'terser',
     terserOptions: {
       compress: {
-        drop_console: true,
+        pure_funcs: ['console.log', 'console.debug', 'console.info'],
         drop_debugger: true,
       },
     },

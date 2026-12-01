@@ -212,6 +212,65 @@ export async function sendPushToChurch(opts: {
     }
 }
 
+/**
+ * Send a push notification (Web Push + Native FCM) to a single user.
+ * Used for targeted notifications such as SMS thread assignment.
+ */
+export async function sendPushToUser(opts: {
+    churchId: string;
+    userId: string;
+    title: string;
+    body: string;
+    url?: string;
+    tag?: string;
+}): Promise<void> {
+    const db = getDb();
+
+    // ─── 1. Web Push notification (PWA / browser) ───
+    try {
+        await configureWebPush();
+        const docId = `${opts.churchId}_${opts.userId}`;
+        const subSnap = await db.collection('pushSubscriptions').doc(docId).get();
+        if (subSnap.exists) {
+            const data = subSnap.data();
+            if (data?.subscription) {
+                const payload = JSON.stringify({
+                    title: opts.title,
+                    body:  opts.body,
+                    url:   opts.url || '/mobile/sms',
+                    tag:   opts.tag || 'sms-assign',
+                });
+                try {
+                    await webpush.sendNotification(data.subscription, payload);
+                } catch (err: any) {
+                    if (err.statusCode === 410 || err.statusCode === 404) {
+                        await db.collection('pushSubscriptions').doc(docId).delete();
+                    } else {
+                        console.warn(`[WebPush] Failed to notify ${docId}:`, err?.message);
+                    }
+                }
+            }
+        }
+    } catch (err: any) {
+        console.error('[WebPush] sendPushToUser web-push error:', err?.message || err);
+    }
+
+    // ─── 2. FCM Native Push notification (iOS / Android) ───
+    try {
+        await sendFcmToUsers([opts.userId], {
+            title: opts.title,
+            body: opts.body,
+            data: {
+                url: opts.url || '/mobile/sms',
+                tag: opts.tag || 'sms-assign',
+            },
+            badge: 1,
+        });
+    } catch (err: any) {
+        console.error('[FCM] sendPushToUser native push error:', err?.message || err);
+    }
+}
+
 /** A user document as consumed by {@link sendFcmToUsers}. */
 export type FcmUserDoc = { id: string; data: any };
 

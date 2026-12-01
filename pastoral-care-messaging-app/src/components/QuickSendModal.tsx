@@ -14,6 +14,9 @@ const DEFAULT_TEMPLATE: TemplateSettings = {
   showLogo: true,
 };
 
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
 export const newCampaign = (churchId: string, name: string, churchName?: string): EmailCampaign => ({
   id: `email_${Date.now()}`,
   churchId,
@@ -23,7 +26,7 @@ export const newCampaign = (churchId: string, name: string, churchName?: string)
   blocks: [],
   templateSettings: {
     ...DEFAULT_TEMPLATE,
-    header: churchName ? `<h1 style="margin: 0; color: #4f46e5; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">${churchName}</h1>` : '',
+    header: churchName ? `<h1 style="margin: 0; color: #4f46e5; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">${escapeHtml(churchName)}</h1>` : '',
     footer: `© ${new Date().getFullYear()} ${churchName || 'Church Name'}`
   },
   createdAt: Date.now(),
@@ -141,8 +144,8 @@ export const QuickSendModal: React.FC<QuickSendModalProps> = ({
       
       c.subject = subject;
       c.contentType = 'html';
-      // Convert basic newlines to <br> for HTML mode to ensure it displays nicely
-      c.content = content.replace(/\n/g, '<br/>');
+      // Escape HTML entities before converting newlines to <br/>
+      c.content = escapeHtml(content).replace(/\n/g, '<br/>');
       
       const sender = selectedSenderStr ? JSON.parse(selectedSenderStr) : {
         email: church.emailSettings.fromEmail,
@@ -162,8 +165,12 @@ export const QuickSendModal: React.FC<QuickSendModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6 w-full max-w-lg mx-4 flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+      style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
+      onClick={onClose}
+    >
+      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6 w-full max-w-lg mx-4 flex flex-col max-h-[90dvh]" onClick={e => e.stopPropagation()}>
         <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-1">
           <Send size={20} className="text-emerald-500" /> Quick Email
         </h2>

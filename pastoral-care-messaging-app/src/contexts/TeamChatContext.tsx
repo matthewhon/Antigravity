@@ -141,12 +141,18 @@ export const TeamChatProvider: React.FC<{
         return chan;
     }, [church.id, currentUser.id]);
 
+    const contextValue = useMemo(() => ({
+        enabled, currentUser, church, people, channels, churchUsers, loading,
+        totalUnreadCount, isChannelUnread, getChannelDisplayName, getChannelParticipants,
+        startDirectMessage, createCustomChannel, viewingChannelId, setViewingChannelId,
+    }), [
+        enabled, currentUser, church, people, channels, churchUsers, loading,
+        totalUnreadCount, isChannelUnread, getChannelDisplayName, getChannelParticipants,
+        startDirectMessage, createCustomChannel, viewingChannelId,
+    ]);
+
     return (
-        <TeamChatContext.Provider value={{
-            enabled, currentUser, church, people, channels, churchUsers, loading,
-            totalUnreadCount, isChannelUnread, getChannelDisplayName, getChannelParticipants,
-            startDirectMessage, createCustomChannel, viewingChannelId, setViewingChannelId,
-        }}>
+        <TeamChatContext.Provider value={contextValue}>
             {children}
         </TeamChatContext.Provider>
     );

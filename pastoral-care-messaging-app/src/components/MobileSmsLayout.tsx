@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useNavigate } from 'react-router-dom';
 import { Church, User, TwilioPhoneNumber } from '../types';
@@ -6,11 +6,12 @@ import MessagingModule from './MessagingModule';
 import { useTwilioNumbers, canUserSeeNumber, canUserUseFeature } from '../hooks/useTwilioNumbers';
 import {
     Inbox, MessageSquare, Key, BarChart3, Phone, ChevronDown,
-    Loader2, Bell, BellOff, Folder,
+    Loader2, Bell, BellOff,
     Zap, Sparkles, Shield, Mail,
     Settings2, Cake, UsersRound,
 } from 'lucide-react';
 import { firestore } from '../services/firestoreService';
+import { apiFetch } from '../services/apiClient';
 import { QuickSendModal } from './QuickSendModal';
 import logoIconTransparent from '../assets/logo-icon-transparent.png';
 import { useOptionalTeamChat } from '../contexts/TeamChatContext';
@@ -85,53 +86,48 @@ const SESSION_TAB_KEY = 'mobileSms_activeTab';
 const TABS: { id: SmsTab; label: string; icon: React.ReactNode; activeIcon: React.ReactNode; perm: string }[] = [
     {
         id: 'inbox', label: 'Inbox', perm: 'inboxUserIds',
-        icon:       <Inbox size={24} strokeWidth={1.6} />,
-        activeIcon: <Inbox size={24} strokeWidth={2.5} />,
+        icon:       <Inbox size={20} strokeWidth={1.75} />,
+        activeIcon: <Inbox size={20} strokeWidth={2.4} />,
     },
     {
         id: 'phone', label: 'Phone', perm: 'voice',
-        icon:       <Phone size={24} strokeWidth={1.6} />,
-        activeIcon: <Phone size={24} strokeWidth={2.5} />,
+        icon:       <Phone size={20} strokeWidth={1.75} />,
+        activeIcon: <Phone size={20} strokeWidth={2.4} />,
     },
     {
         id: 'team', label: 'Team', perm: 'teamChat',
-        icon:       <UsersRound size={24} strokeWidth={1.6} />,
-        activeIcon: <UsersRound size={24} strokeWidth={2.5} />,
+        icon:       <UsersRound size={20} strokeWidth={1.75} />,
+        activeIcon: <UsersRound size={20} strokeWidth={2.4} />,
     },
     {
         id: 'campaigns', label: 'Broadcast', perm: 'broadcastUserIds',
-        icon:       <MessageSquare size={24} strokeWidth={1.6} />,
-        activeIcon: <MessageSquare size={24} strokeWidth={2.5} />,
+        icon:       <MessageSquare size={20} strokeWidth={1.75} />,
+        activeIcon: <MessageSquare size={20} strokeWidth={2.4} />,
     },
     {
         id: 'workflows', label: 'Workflows', perm: 'broadcastUserIds',
-        icon:       <Zap size={24} strokeWidth={1.6} />,
-        activeIcon: <Zap size={24} strokeWidth={2.5} />,
+        icon:       <Zap size={20} strokeWidth={1.75} />,
+        activeIcon: <Zap size={20} strokeWidth={2.4} />,
     },
     {
         id: 'keywords', label: 'Keywords', perm: 'keywordsUserIds',
-        icon:       <Key size={24} strokeWidth={1.6} />,
-        activeIcon: <Key size={24} strokeWidth={2.5} />,
+        icon:       <Key size={20} strokeWidth={1.75} />,
+        activeIcon: <Key size={20} strokeWidth={2.4} />,
     },
     {
         id: 'agent', label: 'AI Agent', perm: 'aiAgentUserIds',
-        icon:       <Sparkles size={24} strokeWidth={1.6} />,
-        activeIcon: <Sparkles size={24} strokeWidth={2.5} />,
-    },
-    {
-        id: 'files', label: 'Files', perm: '',
-        icon:       <Folder size={24} strokeWidth={1.6} />,
-        activeIcon: <Folder size={24} strokeWidth={2.5} />,
+        icon:       <Sparkles size={20} strokeWidth={1.75} />,
+        activeIcon: <Sparkles size={20} strokeWidth={2.4} />,
     },
     {
         id: 'analytics', label: 'Analytics', perm: 'analyticsUserIds',
-        icon:       <BarChart3 size={24} strokeWidth={1.6} />,
-        activeIcon: <BarChart3 size={24} strokeWidth={2.5} />,
+        icon:       <BarChart3 size={20} strokeWidth={1.75} />,
+        activeIcon: <BarChart3 size={20} strokeWidth={2.4} />,
     },
     {
         id: 'permissions', label: 'Permissions', perm: 'adminOnly',
-        icon:       <Shield size={24} strokeWidth={1.6} />,
-        activeIcon: <Shield size={24} strokeWidth={2.5} />,
+        icon:       <Shield size={20} strokeWidth={1.75} />,
+        activeIcon: <Shield size={20} strokeWidth={2.4} />,
     },
 ];
 
@@ -333,7 +329,7 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
     const hasVoiceEnabled = Boolean((church as any).voiceAddOn?.enabled) || visibleNumbers.some((n: any) => n.voiceEnabled);
 
     // Tabs the user may open at all
-    const visibleTabs = TABS.filter(t => {
+    const visibleTabs = useMemo(() => TABS.filter(t => {
         if (t.id === 'team') return teamEnabled;
         // Chat-only staff (no Messaging role) only get Team Chat
         if (!canUseMessaging) return false;
@@ -341,10 +337,10 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
         if (!isTablet && ['workflows', 'keywords', 'agent', 'permissions'].includes(t.id)) {
             return false;
         }
-        if (t.id === 'files') return true;
+        if (t.id === 'files') return false;
         if (t.id === 'permissions') return isAdmin;
         return canUserUseFeature(activeNumber, currentUser, t.perm as any);
-    });
+    }), [teamEnabled, canUseMessaging, hasVoiceEnabled, isTablet, isAdmin, activeNumber, currentUser]);
 
     // Tabs shown in the bottom bar. On phones Analytics moves to Settings to
     // make room for Team (it stays reachable via #/?tab=analytics).
@@ -397,7 +393,7 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                 // Unsubscribe
                 await existing.unsubscribe();
                 const base = await getApiBase();
-                await fetch(`${base}/push/subscribe`, {
+                await apiFetch(`${base}/push/subscribe`, {
                     method: 'DELETE',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ churchId, userId: currentUser.id }),
@@ -412,7 +408,7 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                 }
                 // Get VAPID public key
                 const base = await getApiBase();
-                const keyRes = await fetch(`${base}/push/vapid-public-key`);
+                const keyRes = await apiFetch(`${base}/push/vapid-public-key`);
                 const { publicKey } = await safeJson(keyRes);
                 // Subscribe
                 const sub = await reg.pushManager.subscribe({
@@ -420,7 +416,7 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                     applicationServerKey: urlBase64ToUint8Array(publicKey) as any,
                 });
                 // Save subscription
-                await fetch(`${base}/push/subscribe`, {
+                await apiFetch(`${base}/push/subscribe`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -448,7 +444,7 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
         await firestore.saveEmailCampaign(campaign);
         const sysSettings = await firestore.getSystemSettings();
         const apiBaseUrl = sysSettings.apiBaseUrl || 'https://pastoralcare.barnabassoftware.com';
-        const res = await fetch(`${apiBaseUrl}/email/send`, {
+        const res = await apiFetch(`${apiBaseUrl}/email/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ campaignId: campaign.id, churchId, sentBy: currentUser.id })
@@ -484,16 +480,17 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                             <button
                                 onClick={onOpenCelebrationsModal}
                                 title="Today's Birthdays & Anniversaries"
-                                className="relative w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 flex items-center justify-center rounded-full text-slate-400 dark:text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/20 transition active:opacity-60"
+                                aria-label="Today's Birthdays and Anniversaries"
+                                className="relative w-10 h-10 flex items-center justify-center rounded-full text-slate-400 dark:text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/20 transition active:opacity-60"
                             >
                                 <Cake
-                                    className={`w-[14px] h-[14px] min-[375px]:w-[17px] min-[375px]:h-[17px] ${
+                                    className={`w-[18px] h-[18px] ${
                                         todayCelebrationsCount > 0 ? 'text-violet-600 dark:text-violet-400' : ''
                                     }`}
                                     strokeWidth={1.9}
                                 />
                                 {todayCelebrationsCount > 0 && (
-                                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-violet-600 text-white text-[9px] font-black flex items-center justify-center leading-none">
+                                    <span className="absolute top-1 right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-violet-600 text-white text-[9px] font-black flex items-center justify-center leading-none">
                                         {todayCelebrationsCount}
                                     </span>
                                 )}
@@ -506,17 +503,18 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                                 onClick={togglePushNotifications}
                                 disabled={pushLoading}
                                 title={pushEnabled ? 'Disable notifications' : 'Enable notifications'}
-                                className="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 flex items-center justify-center rounded-full transition active:opacity-60"
-                                style={{
-                                    color: pushEnabled ? 'rgb(124 58 237)' : 'rgb(148 163 184)',
-                                    background: pushEnabled ? 'rgb(237 233 254)' : 'transparent',
-                                }}
+                                aria-label={pushEnabled ? 'Disable notifications' : 'Enable notifications'}
+                                className={`w-10 h-10 flex items-center justify-center rounded-full transition active:opacity-60 ${
+                                    pushEnabled
+                                        ? 'text-violet-600 dark:text-violet-300 bg-violet-100 dark:bg-violet-500/20'
+                                        : 'text-slate-400 dark:text-slate-500 bg-transparent'
+                                }`}
                             >
                                 {pushLoading
-                                    ? <Loader2 className="w-4 h-4 min-[375px]:w-[16px] min-[375px]:h-[16px] animate-spin" />
+                                    ? <Loader2 className="w-4 h-4 animate-spin" />
                                     : pushEnabled
-                                        ? <Bell className="w-[14px] h-[14px] min-[375px]:w-[17px] min-[375px]:h-[17px]" strokeWidth={2} />
-                                        : <BellOff className="w-[14px] h-[14px] min-[375px]:w-[17px] min-[375px]:h-[17px]" strokeWidth={1.7} />
+                                        ? <Bell className="w-[18px] h-[18px]" strokeWidth={2} />
+                                        : <BellOff className="w-[18px] h-[18px]" strokeWidth={1.7} />
                                 }
                             </button>
                         )}
@@ -536,9 +534,10 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                             id="mobile-settings-btn"
                             onClick={() => navigate('/settings')}
                             title="Settings"
-                            className="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 flex items-center justify-center rounded-full text-slate-400 dark:text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/20 transition active:opacity-60"
+                            aria-label="Settings"
+                            className="w-10 h-10 flex items-center justify-center rounded-full text-slate-400 dark:text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/20 transition active:opacity-60"
                         >
-                            <Settings2 className="w-[14px] h-[14px] min-[375px]:w-[17px] min-[375px]:h-[17px]" strokeWidth={1.8} />
+                            <Settings2 className="w-[18px] h-[18px]" strokeWidth={1.8} />
                         </button>
                     </div>
                 </div>
@@ -591,141 +590,66 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                 )}
             </main>
 
-            {/* ── iOS-style Bottom Tab Bar (hidden when there is only one tab) ── */}
+            {/* ── Floating Rounded Bottom Menu (hidden when there is only one tab) ── */}
             <nav
-                className={`shrink-0 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800 ${tabBarTabs.length <= 1 ? 'hidden' : ''}`}
-                style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+                aria-label="Primary navigation"
+                className={`shrink-0 px-3 pt-1.5 bg-transparent ${tabBarTabs.length <= 1 ? 'hidden' : ''}`}
+                style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}
             >
-                <div className="flex items-stretch h-[49px]">
-                    {isTablet ? (
-                        // Tablet/iPad Layout: Show all tabs inline
-                        tabBarTabs.map(tab => {
-                            const isActive  = activeTab === tab.id;
-                            const isPressed = pressedTab === tab.id;
-                            return (
+                <div className="mx-auto w-full max-w-md sm:max-w-2xl flex items-center gap-1 p-1.5 rounded-[28px] bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/80 dark:border-slate-700/70 shadow-[0_8px_28px_rgba(15,23,42,0.10)] dark:shadow-[0_10px_32px_rgba(0,0,0,0.5)]">
+                    {tabBarTabs.map(tab => {
+                        const isActive  = activeTab === tab.id;
+                        const isPressed = pressedTab === tab.id;
+                        return (
+                            <React.Fragment key={tab.id}>
                                 <button
-                                    key={tab.id}
                                     id={`mobile-sms-tab-${tab.id}`}
                                     onClick={() => handleTabChange(tab.id)}
                                     aria-label={tab.label}
                                     aria-current={isActive ? 'page' : undefined}
-                                    className="flex-1 flex flex-col items-center justify-center gap-[3px] select-none"
+                                    className={`relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-[22px] select-none transition-all duration-150 ${
+                                        isActive
+                                            ? 'bg-violet-100/90 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300 shadow-[inset_0_0_0_1px_rgba(124,58,237,0.12)] dark:shadow-[inset_0_0_0_1px_rgba(167,139,250,0.2)]'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
+                                    } ${isPressed ? 'scale-95' : 'scale-100'}`}
                                     style={{ WebkitTapHighlightColor: 'transparent' }}
                                 >
-                                    {/* Icon container with iOS pill highlight */}
-                                    <span
-                                        className="relative flex items-center justify-center rounded-2xl transition-all duration-150"
-                                        style={{
-                                            width: 44,
-                                            height: 28,
-                                            background: isActive ? 'rgb(237 233 254)' : 'transparent',
-                                            transform: isPressed ? 'scale(0.88)' : 'scale(1)',
-                                            color: isActive ? 'rgb(124 58 237)' : 'rgb(148 163 184)',
-                                        }}
-                                    >
+                                    <span className="relative flex items-center justify-center h-5">
                                         {isActive ? tab.activeIcon : tab.icon}
                                         {tab.id === 'team' && teamUnread > 0 && (
-                                            <span className="absolute -top-1 right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center leading-none ring-2 ring-white dark:ring-slate-900">
+                                            <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center leading-none ring-2 ring-white dark:ring-slate-900">
                                                 {teamUnread > 99 ? '99+' : teamUnread}
                                             </span>
                                         )}
                                     </span>
-                                    {/* Label */}
                                     <span
-                                        className="leading-none"
-                                        style={{
-                                            fontSize: 10,
-                                            fontWeight: isActive ? 700 : 500,
-                                            color: isActive ? 'rgb(124 58 237)' : 'rgb(148 163 184)',
-                                            letterSpacing: 0.1,
-                                        }}
+                                        className={`leading-none text-[10px] tracking-[0.01em] truncate max-w-full ${
+                                            isActive ? 'font-bold' : 'font-medium'
+                                        }`}
                                     >
                                         {tab.label}
                                     </span>
                                 </button>
-                            );
-                        })
-                    ) : (
-                        // Phone Layout: Inbox, Team, Broadcast, Email, Files (Analytics lives in Settings)
-                        tabBarTabs.map(tab => {
-                            const isActive  = activeTab === tab.id;
-                            const isPressed = pressedTab === tab.id;
-                            return (
-                                <React.Fragment key={tab.id}>
+
+                                {/* Inject Quick Email button directly after Broadcast (campaigns) on phones */}
+                                {!isTablet && tab.id === 'campaigns' && canSendEmail && (
                                     <button
-                                        id={`mobile-sms-tab-${tab.id}`}
-                                        onClick={() => handleTabChange(tab.id)}
-                                        aria-label={tab.label}
-                                        aria-current={isActive ? 'page' : undefined}
-                                        className="flex-1 flex flex-col items-center justify-center gap-[3px] select-none"
+                                        onClick={() => setShowEmailModal(true)}
+                                        aria-label="Quick Email"
+                                        className="relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-[22px] select-none transition-all duration-150 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 active:scale-95"
                                         style={{ WebkitTapHighlightColor: 'transparent' }}
                                     >
-                                        <span
-                                            className="relative flex items-center justify-center rounded-2xl transition-all duration-150"
-                                            style={{
-                                                width: 44,
-                                                height: 28,
-                                                background: isActive ? 'rgb(237 233 254)' : 'transparent',
-                                                transform: isPressed ? 'scale(0.88)' : 'scale(1)',
-                                                color: isActive ? 'rgb(124 58 237)' : 'rgb(148 163 184)',
-                                            }}
-                                        >
-                                            {isActive ? tab.activeIcon : tab.icon}
-                                        {tab.id === 'team' && teamUnread > 0 && (
-                                            <span className="absolute -top-1 right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center leading-none ring-2 ring-white dark:ring-slate-900">
-                                                {teamUnread > 99 ? '99+' : teamUnread}
-                                            </span>
-                                        )}
+                                        <span className="relative flex items-center justify-center h-5">
+                                            <Mail size={20} strokeWidth={1.75} />
                                         </span>
-                                        <span
-                                            className="leading-none"
-                                            style={{
-                                                fontSize: 10,
-                                                fontWeight: isActive ? 700 : 500,
-                                                color: isActive ? 'rgb(124 58 237)' : 'rgb(148 163 184)',
-                                                letterSpacing: 0.1,
-                                            }}
-                                        >
-                                            {tab.label}
+                                        <span className="leading-none text-[10px] font-medium tracking-[0.01em] truncate max-w-full">
+                                            Email
                                         </span>
                                     </button>
-
-                                    {/* Inject Email action button directly after Broadcast (campaigns) tab */}
-                                    {tab.id === 'campaigns' && canSendEmail && (
-                                        <button
-                                            onClick={() => setShowEmailModal(true)}
-                                            className="flex-1 flex flex-col items-center justify-center gap-[3px] select-none"
-                                            style={{ WebkitTapHighlightColor: 'transparent' }}
-                                        >
-                                            <span
-                                                className="relative flex items-center justify-center rounded-2xl transition-all duration-150"
-                                                style={{
-                                                    width: 44,
-                                                    height: 28,
-                                                    background: 'transparent',
-                                                    transform: 'scale(1)',
-                                                    color: 'rgb(148 163 184)',
-                                                }}
-                                            >
-                                                <Mail size={24} strokeWidth={1.6} />
-                                            </span>
-                                            <span
-                                                className="leading-none"
-                                                style={{
-                                                    fontSize: 10,
-                                                    fontWeight: 500,
-                                                    color: 'rgb(148 163 184)',
-                                                    letterSpacing: 0.1,
-                                                }}
-                                            >
-                                                Email
-                                            </span>
-                                        </button>
-                                    )}
-                                </React.Fragment>
-                            );
-                        })
-                    )}
+                                )}
+                            </React.Fragment>
+                        );
+                    })}
                 </div>
             </nav>
 

@@ -132,11 +132,14 @@ final class VoipPushCoordinator: NSObject, PKPushRegistryDelegate, CXProviderDel
     private var routeChangeObserver: NSObjectProtocol?
     private var pendingCallAction: String?
     private var pendingCallActionAt: Date?
+    private var pendingCallSid: String?
+    private var pendingCallerName: String?
+    private var pendingFrom: String?
     private var cachedVoipToken: String?
     weak var plugin: VoipPushPlugin?
 
     private override init() {
-        let config = CXProviderConfiguration(localizedName: "Pastoral Care")
+        let config = CXProviderConfiguration()
         config.supportsVideo = false
         config.maximumCallsPerCallGroup = 1
         config.supportedHandleTypes = [.phoneNumber]
@@ -179,7 +182,7 @@ final class VoipPushCoordinator: NSObject, PKPushRegistryDelegate, CXProviderDel
     }
 
     func startRegistryIfNeeded() {
-        DispatchQueue.main.async {
+        let setup = {
             if self.pushRegistry == nil {
                 let registry = PKPushRegistry(queue: DispatchQueue.main)
                 registry.delegate = self
@@ -187,20 +190,34 @@ final class VoipPushCoordinator: NSObject, PKPushRegistryDelegate, CXProviderDel
                 self.pushRegistry = registry
             }
         }
+        if Thread.isMainThread {
+            setup()
+        } else {
+            DispatchQueue.main.async(execute: setup)
+        }
     }
 
-    func consumeRegistrationState() -> (pendingAction: String?, cachedToken: String?) {
+    func consumeRegistrationState() -> (pendingAction: String?, callSid: String?, callerName: String?, from: String?, cachedToken: String?) {
         var pending: String? = nil
+        var callSid: String? = nil
+        var callerName: String? = nil
+        var from: String? = nil
         if let action = pendingCallAction, let at = pendingCallActionAt,
-           Date().timeIntervalSince(at) < 15 {
+           Date().timeIntervalSince(at) < 45 {
             pending = action
+            callSid = pendingCallSid
+            callerName = pendingCallerName
+            from = pendingFrom
         }
         pendingCallAction = nil
         pendingCallActionAt = nil
-        return (pending, cachedVoipToken)
+        pendingCallSid = nil
+        pendingCallerName = nil
+        pendingFrom = nil
+        return (pending, callSid, callerName, from, cachedVoipToken)
     }
 
-    func applyAudioRoute(speaker: Bool) throws {
+    func applyAudioRoute(speaker: Bool, activate: Bool = true) throws {
         isApplyingAudioRoute = true
         defer { isApplyingAudioRoute = false }
         let session = AVAudioSession.sharedInstance()
@@ -211,8 +228,10 @@ final class VoipPushCoordinator: NSObject, PKPushRegistryDelegate, CXProviderDel
         if session.category != .playAndRecord || session.mode != expectedMode || session.categoryOptions != options {
             try session.setCategory(.playAndRecord, mode: expectedMode, options: options)
         }
-        try session.setActive(true)
-        try session.overrideOutputAudioPort(speaker ? .speaker : .none)
+        if activate {
+            try session.setActive(true)
+            try session.overrideOutputAudioPort(speaker ? .speaker : .none)
+        }
     }
 
     func configureAudioSession(completion: @escaping (Result<Void, Error>) -> Void) {
@@ -266,7 +285,7 @@ final class VoipPushCoordinator: NSObject, PKPushRegistryDelegate, CXProviderDel
             let transaction = CXTransaction(action: action)
             self.callController.request(transaction) { error in
                 DispatchQueue.main.async {
-                    if error == nil {
+                    if self.activeCallUUID == uuid {
                         self.activeCallUUID = nil
                     }
                     completion(error)
@@ -280,6 +299,12 @@ final class VoipPushCoordinator: NSObject, PKPushRegistryDelegate, CXProviderDel
         let token = pushCredentials.token.map { String(format: "%02x", $0) }.joined()
         cachedVoipToken = token
         plugin?.emitEvent("voipToken", data: ["token": token])
+    }
+
+    func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+        guard type == .voIP else { return }
+        cachedVoipToken = nil
+        plugin?.emitEvent("voipTokenInvalidated", data: [:])
     }
 
     func pushRegistry(
@@ -306,7 +331,13 @@ final class VoipPushCoordinator: NSObject, PKPushRegistryDelegate, CXProviderDel
         provider.reportNewIncomingCall(with: uuid, update: update) { error in
             DispatchQueue.main.async {
                 if error == nil {
+                    if let priorUUID = self.activeCallUUID, priorUUID != uuid {
+                        self.provider.reportCall(with: priorUUID, endedAt: Date(), reason: .unanswered)
+                    }
                     self.activeCallUUID = uuid
+                    self.pendingCallSid = callSid
+                    self.pendingCallerName = callerName
+                    self.pendingFrom = fromPhone
                     self.plugin?.emitEvent("incomingCall", data: [
                         "callSid": callSid,
                         "from": fromPhone,
@@ -328,12 +359,29 @@ final class VoipPushCoordinator: NSObject, PKPushRegistryDelegate, CXProviderDel
 
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
         isSpeakerEnabled = false
-        isAudioSessionActive = true
-        try? applyAudioRoute(speaker: false)
+        // Configure category/mode now; CallKit activates the audio session in didActivate(_:)
+        try? applyAudioRoute(speaker: false, activate: false)
         pendingCallAction = "answered"
         pendingCallActionAt = Date()
-        plugin?.emitEvent("callAnswered", data: [:])
+        plugin?.emitEvent("callAnswered", data: [
+            "callSid": pendingCallSid ?? "",
+            "callerName": pendingCallerName ?? "",
+            "from": pendingFrom ?? ""
+        ])
         action.fulfill()
+    }
+
+    func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
+        isAudioSessionActive = true
+        if isSpeakerEnabled {
+            try? applyAudioRoute(speaker: true, activate: false)
+            try? audioSession.overrideOutputAudioPort(.speaker)
+        }
+    }
+
+    func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+        isAudioSessionActive = false
+        isSpeakerEnabled = false
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
@@ -382,6 +430,15 @@ public class VoipPushPlugin: CAPPlugin, CAPBridgedPlugin {
             var result: [String: Any] = ["registered": true]
             if let pending = state.pendingAction {
                 result["pendingAction"] = pending
+            }
+            if let callSid = state.callSid {
+                result["callSid"] = callSid
+            }
+            if let callerName = state.callerName {
+                result["callerName"] = callerName
+            }
+            if let from = state.from {
+                result["from"] = from
             }
             call.resolve(result)
             if let token = state.cachedToken {
