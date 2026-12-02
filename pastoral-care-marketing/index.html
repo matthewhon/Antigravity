@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pastoral Care for Planning Center | By Barnabas Software</title>
-  <meta name="description" content="The all-in-one pastoral intelligence platform built for Planning Center. Track attendance, donor lifecycles, send mobile SMS/emails, and sheperd your flock with Pastor AI." />
+  <meta name="description" content="The all-in-one pastoral intelligence platform built for Planning Center. Track attendance, donor lifecycles, send mobile SMS/emails, and shepherd your flock with Pastor AI." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
@@ -1117,6 +1117,65 @@
     .fade-up-delay-4 { transition-delay: 0.4s; }
     .fade-up-delay-5 { transition-delay: 0.5s; }
 
+    /* ── MOBILE NAV DRAWER ──────────────────────── */
+    .mobile-menu-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      border: 1px solid var(--gray-200);
+      background: var(--white);
+      color: var(--navy);
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .mobile-menu-btn:hover { background: var(--gray-50); border-color: var(--blue); }
+    .mobile-nav-drawer {
+      display: none;
+      position: fixed;
+      top: 72px;
+      left: 0;
+      right: 0;
+      background: rgba(255, 255, 255, 0.98);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--gray-200);
+      box-shadow: 0 20px 40px rgba(15, 37, 64, 0.14);
+      padding: 1.25rem 1.5rem 1.75rem;
+      z-index: 99;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .mobile-nav-drawer.open { display: flex; }
+    .mobile-nav-drawer a {
+      text-decoration: none;
+      color: var(--navy);
+      font-weight: 600;
+      font-size: 0.95rem;
+      padding: 0.7rem 0.75rem;
+      border-radius: 10px;
+      transition: background 0.15s;
+    }
+    .mobile-nav-drawer a:hover { background: var(--gray-100); }
+    .mobile-nav-drawer .mobile-nav-group-label {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--gray-400);
+      padding: 0.65rem 0.75rem 0.25rem;
+    }
+    .mobile-nav-drawer .mobile-nav-cta {
+      margin-top: 0.75rem;
+      text-align: center;
+      background: linear-gradient(135deg, var(--gold) 0%, var(--gold-dark) 100%);
+      color: var(--navy);
+      font-weight: 800;
+      border-radius: 50px;
+      padding: 0.8rem 1.25rem;
+    }
+
     /* ── RESPONSIVE ─────────────────────────────── */
     @media (max-width: 900px) {
       .hero-grid, .ai-grid, .alt-feature { grid-template-columns: 1fr; gap: 2.5rem; }
@@ -1128,6 +1187,7 @@
       .footer-grid { grid-template-columns: 1fr 1fr; }
       .alt-feature.reverse { direction: ltr; }
       .nav-links { display: none; }
+      .mobile-menu-btn { display: inline-flex; }
       .hero-floating-card, .hero-floating-card2 { display: none; }
     }
   </style>
@@ -1160,10 +1220,28 @@
         <a href="vs-flowforth.html"><span class="vs-chip">VS</span> Flowforth</a>
       </div>
     </div>
-    <a href="https://pastoralcare.barnabassoftware.com" class="nav-cta" target="_blank">Sign In →</a>
+    <a href="https://pastoralcare.barnabassoftware.com" class="nav-cta" target="_blank" rel="noopener">Sign In →</a>
   </div>
-
+  <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobileNavDrawer">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
 </nav>
+<div class="mobile-nav-drawer" id="mobileNavDrawer" aria-label="Mobile navigation">
+  <a href="#personas">Who It's For</a>
+  <a href="#tour">Product Tour</a>
+  <a href="#iphone-app">📱 iPhone App</a>
+  <a href="#pricing">Pricing</a>
+  <a href="#testimonials">Testimonials</a>
+  <div class="mobile-nav-group-label">Compare</div>
+  <a href="vs-clearstream.html">vs Clearstream</a>
+  <a href="vs-textinchurch.html">vs Text In Church</a>
+  <a href="vs-flowforth.html">vs Flowforth</a>
+  <a href="https://pastoralcare.barnabassoftware.com" class="mobile-nav-cta" target="_blank" rel="noopener">Sign In / Start Free Trial →</a>
+</div>
 
 <!-- HERO -->
 <section class="hero" id="home">
@@ -1173,7 +1251,7 @@
       <h1>Know Your Flock.<br /><span>Care Deeper.</span></h1>
       <p>Pastoral Care for PCO transforms your Planning Center data into actionable pastoral intelligence — so you can shepherd every member, not just manage data.</p>
         <div class="hero-actions">
-          <a href="https://pastoralcare.barnabassoftware.com" class="btn-primary" target="_blank">
+          <a href="https://pastoralcare.barnabassoftware.com" class="btn-primary" target="_blank" rel="noopener">
             Start Free 30-Day Trial →
           </a>
           <a href="#tour" class="btn-secondary">
@@ -1182,7 +1260,7 @@
         </div>
       <div style="margin-top: 1.5rem;">
         <a href="https://apps.apple.com/us/app/pastoral-care-messaging/id6773807604" class="app-store-btn" target="_blank" rel="noopener">
-          <span class="asb-icon"></span>
+          <span class="asb-icon" aria-hidden="true"><svg width="20" height="24" viewBox="0 0 384 512" fill="currentColor"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg></span>
           <span class="asb-text">
             <span class="asb-sub">Download on the</span>
             <span class="asb-main">App Store</span>
@@ -1191,7 +1269,7 @@
       </div>
     </div>
     <div class="hero-visual">
-      <img src="assets/screenshots/dashboard.png" alt="Pastoral Care Dashboard" class="hero-screenshot" />
+      <img src="assets/screenshots/dashboard.png" alt="Pastoral Care Dashboard" class="hero-screenshot" fetchpriority="high" />
       <div class="hero-floating-card">
         <div class="card-icon">🙏</div>
         <div>
@@ -1525,7 +1603,7 @@
         </ul>
         <div class="iphone-store-actions">
           <a href="https://apps.apple.com/us/app/pastoral-care-messaging/id6773807604" class="app-store-btn" target="_blank" rel="noopener">
-            <span class="asb-icon"></span>
+            <span class="asb-icon" aria-hidden="true"><svg width="20" height="24" viewBox="0 0 384 512" fill="currentColor"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg></span>
             <span class="asb-text">
               <span class="asb-sub">Download on the</span>
               <span class="asb-main">App Store</span>
@@ -1538,11 +1616,11 @@
           <div class="iphone-badge">Free on App Store</div>
           <div class="carousel-viewport">
             <div class="carousel-track" id="carouselTrack">
-              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 - 2026-06-16 at 15.43.41.png" alt="Pastoral Care Messaging - Screen 1" />
-              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 - 2026-06-16 at 15.43.49.png" alt="Pastoral Care Messaging - Screen 2" />
-              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 - 2026-06-16 at 15.43.57.png" alt="Pastoral Care Messaging - Screen 3" />
-              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 Pro - 2026-06-05 at 13.42.53.png" alt="Pastoral Care Messaging - Screen 4" />
-              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 Pro - 2026-06-05 at 13.43.00.png" alt="Pastoral Care Messaging - Screen 5" />
+              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 - 2026-06-16 at 15.43.41.png" alt="Pastoral Care Messaging - Screen 1" loading="lazy" />
+              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 - 2026-06-16 at 15.43.49.png" alt="Pastoral Care Messaging - Screen 2" loading="lazy" />
+              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 - 2026-06-16 at 15.43.57.png" alt="Pastoral Care Messaging - Screen 3" loading="lazy" />
+              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 Pro - 2026-06-05 at 13.42.53.png" alt="Pastoral Care Messaging - Screen 4" loading="lazy" />
+              <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 Pro - 2026-06-05 at 13.43.00.png" alt="Pastoral Care Messaging - Screen 5" loading="lazy" />
               <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 Pro - 2026-06-05 at 13.43.51.png" alt="Pastoral Care Messaging - Screen 6" />
               <img src="assets/app-screenshots/Simulator Screenshot - iPhone 17 Pro - 2026-06-05 at 13.43.58.png" alt="Pastoral Care Messaging - Screen 7" />
             </div>
@@ -1702,15 +1780,15 @@
         </ul>
         <a href="https://pastoralcare.barnabassoftware.com" class="btn-pricing btn-pricing-gold" target="_blank">Start Free Trial &rarr;</a>
         <!-- Pay-As-You-Go Messaging & Email callout -->
-        <div style="margin-top:1rem;padding:0.75rem 1rem;border-radius:1rem;background:linear-gradient(135deg,rgba(139,92,246,0.12),rgba(99,102,241,0.08));border:1px solid rgba(139,92,246,0.25);text-align:left;">
-          <p style="font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#7c3aed;margin:0 0 0.3rem;">Pay-As-You-Go Messaging &amp; Email</p>
-          <p style="font-size:0.8rem;color:#4b5563;margin:0;line-height:1.5;">No monthly caps &middot; SMS/MMS billed at SignalWire cost + 20% &middot; Email $3 per 1,000 emails</p>
+        <div style="margin-top:1rem;padding:0.75rem 1rem;border-radius:1rem;background:rgba(255,255,255,0.08);border:1px solid rgba(253,230,138,0.35);text-align:left;">
+          <p style="font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#FDE68A;margin:0 0 0.3rem;">Pay-As-You-Go Messaging &amp; Email</p>
+          <p style="font-size:0.8rem;color:rgba(255,255,255,0.88);margin:0;line-height:1.5;">No monthly caps &middot; SMS/MMS billed at SignalWire cost + 20% &middot; Email $3 per 1,000 emails</p>
         </div>
       </div>
 
       <div class="pricing-card fade-up fade-up-delay-3">
         <div class="pricing-tier">Kingdom</div>
-        <div class="pricing-price" style="font-size:2rem;padding-top:0.4rem;"><sup style="font-size:1.1rem;">$</sup>199<sub style="font-size:1rem;">/mo</sub></div>
+        <div class="pricing-price"><sup>$</sup>199<sub>/mo</sub></div>
         <div class="pricing-desc">Multi-campus churches, denominations, or networks with advanced reporting needs.</div>
         <div class="pricing-divider"></div>
         <ul class="pricing-features">
@@ -1741,7 +1819,7 @@
         <a href="https://pastoralcare.barnabassoftware.com" class="btn-primary" target="_blank">Start Free Trial →</a>
         <a href="mailto:hello@barnabassoftware.com" class="btn-secondary">Request a Demo</a>
         <a href="https://apps.apple.com/us/app/pastoral-care-messaging/id6773807604" class="app-store-btn" target="_blank" rel="noopener" style="border-color:rgba(255,255,255,0.25);">
-          <span class="asb-icon"></span>
+          <span class="asb-icon" aria-hidden="true"><svg width="20" height="24" viewBox="0 0 384 512" fill="currentColor"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg></span>
           <span class="asb-text">
             <span class="asb-sub">Download on the</span>
             <span class="asb-main">App Store</span>
@@ -1783,10 +1861,10 @@
       </div>
       <div class="footer-col">
         <h4>Legal</h4>
-        <a href="https://www.barnabassoftware.com/privacy.html" target="_blank">Privacy Policy</a>
+        <a href="https://www.barnabassoftware.com/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>
         <a href="eula.html">End-User License Agreement (EULA)</a>
-        <a href="#">Terms of Service</a>
-        <a href="#">Data Security</a>
+        <a href="eula.html">Terms of Service</a>
+        <a href="https://www.barnabassoftware.com/privacy.html" target="_blank" rel="noopener">Data Security</a>
         <a href="delete-data.html">Request Data Deletion</a>
       </div>
     </div>
@@ -2081,7 +2159,7 @@
 
       // Populate realities
       const realitiesDiv = document.getElementById('details-realities');
-      realitiesDiv.innerHTML = '';
+      realitiesDiv.replaceChildren();
       data.realities.forEach(r => {
         const item = document.createElement('div');
         item.className = 'reality-item';
@@ -2091,7 +2169,7 @@
 
       // Populate solutions
       const solutionsDiv = document.getElementById('details-solutions');
-      solutionsDiv.innerHTML = '';
+      solutionsDiv.replaceChildren();
       data.solutions.forEach(s => {
         const box = document.createElement('div');
         box.className = 'solution-box';
@@ -2219,6 +2297,20 @@
     });
 
     startTimer();
+  })();
+
+  // Mobile nav drawer toggle
+  (function() {
+    const btn = document.getElementById('mobileMenuBtn');
+    const drawer = document.getElementById('mobileNavDrawer');
+    if (!btn || !drawer) return;
+    function setOpen(open) {
+      drawer.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', String(open));
+    }
+    btn.addEventListener('click', () => setOpen(!drawer.classList.contains('open')));
+    drawer.querySelectorAll('a').forEach(link => link.addEventListener('click', () => setOpen(false)));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') setOpen(false); });
   })();
 </script>
 </body>

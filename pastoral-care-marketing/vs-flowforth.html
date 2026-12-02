@@ -161,8 +161,15 @@
     footer a { color: rgba(255,255,255,0.7); text-decoration: none; }
     footer a:hover { color: var(--gold); }
 
+    .mobile-menu-btn { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--gray-200); background: var(--white); color: var(--navy); cursor: pointer; }
+    .mobile-nav-drawer { display: none; position: fixed; top: 68px; left: 0; right: 0; background: var(--white); border-bottom: 1px solid var(--gray-200); box-shadow: 0 16px 32px rgba(15,37,64,0.12); padding: 1rem 1.5rem 1.5rem; z-index: 99; flex-direction: column; gap: 0.4rem; }
+    .mobile-nav-drawer.open { display: flex; }
+    .mobile-nav-drawer a { color: var(--navy); text-decoration: none; font-weight: 600; padding: 0.65rem 0.75rem; border-radius: 8px; }
+    .mobile-nav-drawer a.nav-cta { margin-top: 0.5rem; text-align: center; }
+
     @media (max-width: 640px) {
       .nav-links { display: none; }
+      .mobile-menu-btn { display: inline-flex; }
       .hero { padding: 120px 1.2rem 60px; }
       .section { padding: 56px 1.2rem; }
       .table-wrapper { overflow-x: auto; }
@@ -175,20 +182,30 @@
 <body>
 
 <nav id="nav">
-  <a href="https://pastoralcare.barnabassoftware.com" class="nav-logo">
+  <a href="index.html" class="nav-logo">
     <div class="nav-logo-text">
       <strong>Barnabas Software</strong>
       <span>Pastoral Care for PCO</span>
     </div>
   </a>
   <div class="nav-links">
-    <a href="https://pastoralcare.barnabassoftware.com/#features">Features</a>
-    <a href="https://pastoralcare.barnabassoftware.com/#pricing">Pricing</a>
+    <a href="index.html#tour">Features</a>
+    <a href="index.html#pricing">Pricing</a>
     <a href="vs-clearstream.html">vs Clearstream</a>
     <a href="vs-textinchurch.html">vs Text In Church</a>
-    <a href="https://pastoralcare.barnabassoftware.com" class="nav-cta">Start Free Trial</a>
+    <a href="https://pastoralcare.barnabassoftware.com" class="nav-cta" target="_blank" rel="noopener">Start Free Trial</a>
   </div>
+  <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobileNavDrawer">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+  </button>
 </nav>
+<div class="mobile-nav-drawer" id="mobileNavDrawer" aria-label="Mobile navigation">
+  <a href="index.html#tour">Features</a>
+  <a href="index.html#pricing">Pricing</a>
+  <a href="vs-clearstream.html">vs Clearstream</a>
+  <a href="vs-textinchurch.html">vs Text In Church</a>
+  <a href="https://pastoralcare.barnabassoftware.com" class="nav-cta" target="_blank" rel="noopener">Start Free Trial</a>
+</div>
 
 <!-- HERO -->
 <section class="hero">
@@ -395,7 +412,7 @@
         <h3>&#128176; Pricing note</h3>
         <p>Flowforth charges per email sent (pay-as-you-go). Our platform is a flat monthly subscription with unlimited messages, users, and features &mdash; no per-send fees, no surprise charges.</p>
       </div>
-      <a href="https://pastoralcare.barnabassoftware.com/#pricing" class="btn-primary" style="white-space:nowrap;">See Our Pricing &rarr;</a>
+      <a href="index.html#pricing" class="btn-primary" style="white-space:nowrap;">See Our Pricing &rarr;</a>
     </div>
   </div>
 </section>
@@ -487,8 +504,8 @@
     <h2>Ready to go <em>beyond email?</em></h2>
     <p>Join churches that replaced multiple tools with one complete ministry platform &mdash; AI analytics, SMS, polls, forms, and deep PCO integration included.</p>
     <div class="cta-buttons">
-      <a href="https://pastoralcare.barnabassoftware.com" class="btn-primary">Start Free Trial &rarr;</a>
-      <a href="https://pastoralcare.barnabassoftware.com/#features" class="btn-secondary">Explore All Features</a>
+      <a href="https://pastoralcare.barnabassoftware.com" class="btn-primary" target="_blank" rel="noopener">Start Free Trial &rarr;</a>
+      <a href="index.html#tour" class="btn-secondary">Explore All Features</a>
     </div>
   </div>
 </section>
@@ -512,6 +529,14 @@
   window.addEventListener('scroll', () => {
     nav.classList.toggle('scrolled', window.scrollY > 20);
   });
+  const mBtn = document.getElementById('mobileMenuBtn');
+  const mDrawer = document.getElementById('mobileNavDrawer');
+  if (mBtn && mDrawer) {
+    mBtn.addEventListener('click', () => {
+      const open = mDrawer.classList.toggle('open');
+      mBtn.setAttribute('aria-expanded', String(open));
+    });
+  }
 </script>
 </body>
 </html>

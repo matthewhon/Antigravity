@@ -171,6 +171,7 @@ const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, church, onClo
                 <label className="block text-[10px] font-bold uppercase text-slate-400 tracking-wide mb-2">New Password (Optional)</label>
                 <input 
                     type="password" 
+                    autoComplete="new-password"
                     value={newPassword} 
                     onChange={e => setNewPassword(e.target.value)} 
                     placeholder="Leave blank to keep current"
@@ -183,6 +184,7 @@ const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, church, onClo
                     <label className="block text-[10px] font-bold uppercase text-slate-500 tracking-wide mb-2">Current Password (Required)</label>
                     <input 
                         type="password" 
+                        autoComplete="current-password"
                         value={currentPassword} 
                         onChange={e => setCurrentPassword(e.target.value)} 
                         className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 transition-all"

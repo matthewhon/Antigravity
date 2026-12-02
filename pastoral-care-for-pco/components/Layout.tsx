@@ -5,7 +5,7 @@ import {
   TrendingUp, Wrench, SlidersHorizontal, Home, AlertTriangle, FileText, Palette,
   MapPin, User as UserIcon, Calendar, Smartphone, BarChart3, Briefcase, Church as ChurchIcon,
   Building2, Phone, ClipboardList, Pencil, Settings, MessageSquare,
-  Sparkles, Brain, Compass, ChevronDown, LogOut, Target, Landmark,
+  Sparkles, Brain, Compass, ChevronDown, LogOut, Target, Landmark, Sun, Moon,
   type LucideIcon,
 } from 'lucide-react';
 import { TOOL_META, type ToolId } from './tool-shell';
@@ -26,6 +26,7 @@ interface LayoutProps {
   onNavigate: (view: any) => void;
   hasPermission: (view: any) => boolean;
   onRefreshUser?: () => void;
+  onUpdateTheme?: (theme: 'traditional' | 'dark') => void;
   isSyncing?: boolean;
   metricsSubViews?: { label: string; view: string; icon: string }[];
   /** Secondary nav strip rendered below the context header (e.g. SMS sub-tabs) */
@@ -75,6 +76,7 @@ const Layout: React.FC<LayoutProps> = ({
   onNavigate,
   hasPermission,
   onRefreshUser,
+  onUpdateTheme,
   isSyncing,
   subNavItems,
   noPadding,
@@ -282,6 +284,34 @@ const Layout: React.FC<LayoutProps> = ({
     return entries;
   }, [hasPermission, isSystemAdmin, smsEnabled, isStarter]);
 
+  const currentViewTitle = useMemo(() => {
+    for (const entry of navEntries) {
+      if (entry.kind === 'link' && entry.view === currentView) return entry.label;
+      if (entry.kind === 'menu') {
+        const match = entry.items.find(item =>
+          item.activeMatch ? item.activeMatch(currentView) : item.view === currentView
+        );
+        if (match) return `${entry.label} · ${match.label}`;
+      }
+    }
+    const overrides: Record<string, string> = {
+      settings: 'Church Settings',
+      'app-settings': 'App Config',
+      'global-admin': 'Global Admin',
+      'ai-assistant': 'Pastor AI',
+    };
+    if (overrides[currentView]) return overrides[currentView];
+    return currentView
+      .replace(/-/g, ' ')
+      .replace(/\b\w/g, c => c.toUpperCase());
+  }, [navEntries, currentView]);
+
+  useEffect(() => {
+    document.title = `${currentViewTitle} | Pastoral Care for PCO`;
+  }, [currentViewTitle]);
+
+  const isDarkTheme = user.theme === 'dark';
+
   return (
     <div className="flex flex-col h-screen bg-slate-50 dark:bg-slate-950 transition-colors duration-300">
 
@@ -290,16 +320,18 @@ const Layout: React.FC<LayoutProps> = ({
         <div className="flex items-center justify-between px-4 lg:px-6 py-3 gap-4">
 
             {/* Logo & Title */}
-            <div
-                className="flex items-center gap-3 cursor-pointer shrink-0 hover:opacity-90 transition-opacity"
+            <button
+                type="button"
+                className="flex items-center gap-3 cursor-pointer shrink-0 hover:opacity-90 transition-opacity text-left bg-transparent border-0 p-0"
                 onClick={() => onNavigate('dashboard')}
+                aria-label="Go to Dashboard"
             >
                 <AppLogo size={36} />
                 <div className="hidden lg:block leading-tight">
-                    <h1 className="font-black text-sm tracking-tight text-white">Pastoral Care</h1>
-                    <p className="text-[11px] text-slate-400 uppercase font-bold tracking-wide">for PCO</p>
+                    <span className="block font-black text-sm tracking-tight text-white">Pastoral Care</span>
+                    <span className="block text-[11px] text-slate-400 uppercase font-bold tracking-wide">for PCO</span>
                 </div>
-            </div>
+            </button>
 
             {/* Main Navigation - Horizontal Scrollable */}
             <div className="relative flex-1 min-w-0">
@@ -475,6 +507,19 @@ const Layout: React.FC<LayoutProps> = ({
                 </button>
                 )}
 
+                {/* Light / Dark Theme Toggle */}
+                {onUpdateTheme && (
+                    <button
+                        type="button"
+                        onClick={() => onUpdateTheme(isDarkTheme ? 'traditional' : 'dark')}
+                        title={isDarkTheme ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                        aria-label={isDarkTheme ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                        className="w-8 h-8 flex items-center justify-center rounded-full border bg-slate-800 border-slate-700 text-slate-300 hover:text-amber-300 hover:bg-slate-700 transition-all"
+                    >
+                        {isDarkTheme ? <Sun size={14} strokeWidth={2.5} /> : <Moon size={14} strokeWidth={2.5} />}
+                    </button>
+                )}
+
                 {/* Settings Gear Icon */}
                 {hasPermission('settings') && (
                     <button
@@ -527,9 +572,9 @@ const Layout: React.FC<LayoutProps> = ({
         {/* Page Context Header (Sticky) */}
         <div className="bg-white/80 dark:bg-slate-900/80 border-b border-slate-100 dark:border-slate-800 px-6 lg:px-10 py-4 sticky top-0 z-40 flex justify-between items-center backdrop-blur-md print:hidden transition-colors duration-300">
           <div className="flex items-center gap-4">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-[0.14em]">
-              {currentView.replace(/-/g, ' ')}
-            </h2>
+            <h1 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">
+              {currentViewTitle}
+            </h1>
             {isSystemAdmin && (
               <span className="hidden sm:inline-block text-[11px] font-bold uppercase tracking-wide bg-amber-100 text-amber-600 px-2 py-0.5 rounded-full border border-amber-200">
                 Global Admin Mode

@@ -1270,6 +1270,7 @@ const App: React.FC = () => {
                 onNavigate={handleNavigate}
                 hasPermission={hasPermission}
                 onRefreshUser={() => firestore.getUserProfile(user.id).then(u => u && setUser(u))}
+                onUpdateTheme={handleUpdateUserTheme}
                 isSyncing={isSyncing}
                 noPadding={view.startsWith('tools')}
                 todayCelebrationsCount={todayCelebrations.length}

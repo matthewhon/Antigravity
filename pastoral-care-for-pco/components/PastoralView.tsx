@@ -852,7 +852,7 @@ export const PastoralView: React.FC<PastoralViewProps> = ({
       // Clean up previous map container
       if (mapRef.current) {
           (mapRef.current as any)._leaflet_id = null;
-          mapRef.current.innerHTML = '';
+          mapRef.current.replaceChildren();
       }
 
       // Build geocoded point list from people

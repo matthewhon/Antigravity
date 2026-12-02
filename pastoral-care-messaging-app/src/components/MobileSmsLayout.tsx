@@ -543,16 +543,6 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                     </div>
                 </div>
 
-                {/* Active number pill — multi-number only */}
-                {activeNumber && visibleNumbers.length > 1 && (
-                    <div className="px-4 pb-2.5 flex items-center gap-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                            {formatPhone(activeNumber.phoneNumber)}
-                            {activeNumber.senderName ? ` · ${activeNumber.senderName}` : ''}
-                        </span>
-                    </div>
-                )}
             </header>
 
             {/* ── Main Content ─────────────────────────────────────────────── */}

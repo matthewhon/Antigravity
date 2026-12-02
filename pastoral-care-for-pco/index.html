@@ -4,36 +4,48 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
     <!-- PWA / Add-to-Home-Screen support -->
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="SMS Manager">
+    <meta name="apple-mobile-web-app-title" content="Pastoral Care">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#7c3aed">
+    <meta name="theme-color" content="#4f46e5">
     <title>Pastoral Care for PCO</title>
     <link rel="manifest" href="/manifest.json">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <style>
+        :root { color-scheme: light; }
+        :root.dark { color-scheme: dark; }
         body { font-family: 'Inter', sans-serif; }
         .logo-gradient-blue { fill: url(#blue-grad); }
         .logo-gradient-yellow { fill: url(#yellow-grad); }
-        
-        /* Custom Scrollbar for Dark Mode */
-        .dark ::-webkit-scrollbar {
-          width: 8px;
-          height: 8px;
+
+        /* Custom Scrollbar for Dark Mode (Standard + WebKit fallback) */
+        .dark, .dark * {
+          scrollbar-color: #334155 #0f172a;
+          scrollbar-width: thin;
         }
-        .dark ::-webkit-scrollbar-track {
-          background: #0f172a; 
-        }
-        .dark ::-webkit-scrollbar-thumb {
-          background: #334155; 
-          border-radius: 4px;
-        }
-        .dark ::-webkit-scrollbar-thumb:hover {
-          background: #475569; 
+        @supports not (scrollbar-color: auto) {
+          .dark, .dark * {
+            scrollbar-width: auto;
+          }
+          .dark ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+          }
+          .dark ::-webkit-scrollbar-track {
+            background: #0f172a;
+          }
+          .dark ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+          }
+          .dark ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+          }
         }
     </style>
 </head>
