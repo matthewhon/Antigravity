@@ -276,7 +276,8 @@ export const handleUploadVoiceAudio = async (req: any, res: any) => {
     }
 
     try {
-        const cleanBase64 = String(dataBase64).replace(/^data:[^;]+;base64,/, '');
+        // Strip any data URL prefix including parameterized MIME types (e.g. data:audio/mp4;codecs=mp4a.40.2;base64,)
+        const cleanBase64 = String(dataBase64).replace(/^data:[^,]*;base64,/i, '').trim();
         const rawBuffer = Buffer.from(cleanBase64, 'base64');
         if (rawBuffer.length === 0 || rawBuffer.length > 15 * 1024 * 1024) {
             return res.status(400).json({ error: 'Audio file must be between 1 byte and 15 MB.' });

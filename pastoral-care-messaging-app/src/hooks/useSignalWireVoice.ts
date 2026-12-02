@@ -418,7 +418,9 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
         };
 
         const onVoiceAnswerPending = () => handleNativeAnswer();
+        const onVoiceDeclinePending = () => handleNativeEnd();
         window.addEventListener('voice:answerPendingCall', onVoiceAnswerPending);
+        window.addEventListener('voice:declinePendingCall', onVoiceDeclinePending);
 
         if (platform === 'ios') {
             VoipPush.register?.()
@@ -474,6 +476,7 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
         return () => {
             disposed = true;
             window.removeEventListener('voice:answerPendingCall', onVoiceAnswerPending);
+            window.removeEventListener('voice:declinePendingCall', onVoiceDeclinePending);
             resolvedHandles.forEach((l) => {
                 try {
                     l.remove();

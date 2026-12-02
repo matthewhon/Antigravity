@@ -210,10 +210,20 @@ export function usePushNotifications(user: User | null) {
             showInAppToast(title, body, onTap);
         });
 
-        // User tapped a notification → deep-link into the inbox, Team Chat, Voice, or Today's Celebrations.
+        // User tapped a notification or an action button (e.g. Answer / Decline) → deep-link or handle call action.
         const actionListener = PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
             const data = action.notification.data as Record<string, string> | undefined;
             if (data?.type === 'incoming_call') {
+                if (action.actionId === 'DECLINE_CALL') {
+                    window.dispatchEvent(new CustomEvent('voice:declinePendingCall'));
+                    return;
+                }
+                // 'ANSWER_CALL' button or tapping the notification itself → open Phone tab and answer
+                window.dispatchEvent(
+                    new CustomEvent('pushDeepLink', {
+                        detail: { tab: 'phone', numberId: data.numberId || undefined },
+                    })
+                );
                 window.dispatchEvent(new CustomEvent('voice:answerPendingCall'));
                 return;
             }

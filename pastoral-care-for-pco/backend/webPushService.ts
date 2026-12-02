@@ -111,6 +111,8 @@ export async function sendPushToChurch(opts: {
     body: string;
     url?: string;
     tag?: string;
+    data?: Record<string, string>;
+    apnsCategory?: string;
 }): Promise<void> {
     const db = getDb();
 
@@ -201,10 +203,12 @@ export async function sendPushToChurch(opts: {
                 title: opts.title,
                 body: opts.body,
                 data: {
+                    ...(opts.data || {}),
                     url: opts.url || '/mobile/sms',
                     tag: opts.tag || 'sms-new',
                 },
                 badge: 1,
+                apnsCategory: opts.apnsCategory,
             });
         }
     } catch (err: any) {
@@ -293,7 +297,7 @@ export type FcmUserDoc = { id: string; data: any };
  */
 export async function sendFcmToUsers(
     users: FcmUserDoc[] | string[],
-    payload: { title: string; body: string; data: Record<string, string>; badge?: number }
+    payload: { title: string; body: string; data: Record<string, string>; badge?: number; apnsCategory?: string }
 ): Promise<{ tokenCount: number; successCount: number; failureCount: number }> {
     const db = getDb();
     const result = { tokenCount: 0, successCount: 0, failureCount: 0 };
@@ -385,6 +389,14 @@ export async function sendFcmToUsers(
     const uniqueTokens = Array.from(new Set(tokensToSend));
     result.tokenCount = uniqueTokens.length;
 
+    const apsPayload: Record<string, any> = {
+        sound: 'default',
+        badge: payload.badge ?? 1,
+    };
+    if (payload.apnsCategory) {
+        apsPayload.category = payload.apnsCategory;
+    }
+
     const response = await admin.messaging().sendEachForMulticast({
         tokens: uniqueTokens,
         notification: {
@@ -394,10 +406,7 @@ export async function sendFcmToUsers(
         data: payload.data,
         apns: {
             payload: {
-                aps: {
-                    sound: 'default',
-                    badge: payload.badge ?? 1,
-                }
+                aps: apsPayload,
             }
         }
     });

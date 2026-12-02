@@ -227,7 +227,7 @@ class VoiceConnectionService : ConnectionService() {
         var suppressDisconnectEvent: Boolean = false
 
         override fun onShowIncomingCallUi() {
-            VoiceCallCoordinator.showIncomingCallNotification(service, callerName, callSid)
+            VoiceCallCoordinator.showIncomingCallNotification(service, callerName, callSid, from)
         }
 
         internal fun onAnswerFromActivity() {

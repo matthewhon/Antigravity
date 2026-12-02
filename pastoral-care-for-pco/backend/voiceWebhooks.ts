@@ -239,13 +239,31 @@ async function dispatchVoipPushes(params: {
         }
     }
 
-    // 3. Web Push fallback for browser tabs
+    // 3. Push notification (Web Push + iOS/Android FCM banner with Answer/Decline actions)
+    const digits = (fromPhone || '').replace(/\D/g, '');
+    const formattedFrom = digits.length === 11 && digits.startsWith('1')
+        ? `(${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`
+        : digits.length === 10
+            ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`
+            : (fromPhone || 'Unknown');
+    const lineLabel = numberDoc.friendlyLabel || toPhone;
+    const hasDistinctName = Boolean(callerName && callerName !== fromPhone);
+
     await sendPushToChurch({
         churchId,
-        title: 'Incoming Call',
-        body: `Call from ${fromPhone} to ${numberDoc.friendlyLabel || toPhone}`,
-        url: '/messaging',
+        numberId: numberDoc.id,
+        title: hasDistinctName ? `Incoming Call • ${callerName}` : `Incoming Call • ${formattedFrom}`,
+        body: hasDistinctName ? `${formattedFrom} calling ${lineLabel}` : `Calling ${lineLabel}`,
+        url: `/mobile/sms?tab=phone&numberId=${encodeURIComponent(numberDoc.id || '')}`,
         tag: `voice_${callSid}`,
+        apnsCategory: 'INCOMING_CALL',
+        data: {
+            type: 'incoming_call',
+            callSid,
+            from: fromPhone,
+            callerName: displayCaller,
+            numberId: numberDoc.id || '',
+        },
     }).catch(() => {});
 }
 

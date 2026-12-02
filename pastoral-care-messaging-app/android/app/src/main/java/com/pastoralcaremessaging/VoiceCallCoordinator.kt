@@ -145,12 +145,37 @@ object VoiceCallCoordinator {
         }
     }
 
+    private fun formatPhoneDisplay(phone: String?): String {
+        val raw = phone.orEmpty().trim()
+        val digits = raw.filter { it.isDigit() }
+        return when {
+            digits.length == 11 && digits.startsWith("1") ->
+                "(${digits.substring(1, 4)}) ${digits.substring(4, 7)}-${digits.substring(7)}"
+            digits.length == 10 ->
+                "(${digits.substring(0, 3)}) ${digits.substring(3, 6)}-${digits.substring(6)}"
+            else -> raw
+        }
+    }
+
     fun buildIncomingCallNotification(
         context: Context,
         callerName: String,
-        callSid: String
+        callSid: String,
+        fromPhone: String? = null
     ): Notification {
         ensureCallChannels(context)
+
+        val formattedFrom = formatPhoneDisplay(fromPhone)
+        val displayTitle = if (callerName.isNotBlank() && callerName != fromPhone) {
+            callerName
+        } else {
+            formattedFrom.ifBlank { callerName.ifBlank { "Incoming Call" } }
+        }
+        val contentText = if (formattedFrom.isNotBlank() && displayTitle != formattedFrom) {
+            "Incoming call • $formattedFrom"
+        } else {
+            "Incoming voice call"
+        }
 
         val fullScreenIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -172,13 +197,13 @@ object VoiceCallCoordinator {
         }
         val declinePi = PendingIntent.getBroadcast(context, 81102, declineIntent, piFlags)
 
-        val caller = Person.Builder().setName(callerName).setImportant(true).build()
+        val caller = Person.Builder().setName(displayTitle).setImportant(true).build()
         val smallIcon = R.drawable.ic_stat_notification
 
         val builder = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
             .setSmallIcon(smallIcon)
-            .setContentTitle(callerName)
-            .setContentText("Incoming voice call")
+            .setContentTitle(displayTitle)
+            .setContentText(contentText)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -238,9 +263,9 @@ object VoiceCallCoordinator {
         return builder.build()
     }
 
-    fun showIncomingCallNotification(context: Context, callerName: String, callSid: String) {
+    fun showIncomingCallNotification(context: Context, callerName: String, callSid: String, fromPhone: String? = null) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        nm.notify(INCOMING_NOTIFICATION_ID, buildIncomingCallNotification(context, callerName, callSid))
+        nm.notify(INCOMING_NOTIFICATION_ID, buildIncomingCallNotification(context, callerName, callSid, fromPhone))
     }
 
     fun cancelIncomingCallNotification(context: Context) {

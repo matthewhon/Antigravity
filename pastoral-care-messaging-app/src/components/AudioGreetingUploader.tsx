@@ -63,12 +63,16 @@ export const AudioGreetingUploader: React.FC<AudioGreetingUploaderProps> = ({
             const token = await auth.currentUser?.getIdToken();
             if (!token) throw new Error('You must be signed in to upload audio.');
 
-            const dataBase64: string = await new Promise((resolve, reject) => {
+            const dataUrl: string = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.onloadend = () => resolve(String(reader.result || ''));
                 reader.onerror = () => reject(new Error('Failed to read audio file.'));
                 reader.readAsDataURL(blob);
             });
+            // Send pure base64 (avoids backend regex issues with parameterized MIME types like ;codecs=...)
+            const commaIdx = dataUrl.indexOf(',');
+            const dataBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+            const cleanMime = (blob.type || 'audio/mp4').split(';')[0].trim() || 'audio/mp4';
 
             const res = await fetch(`${apiBaseUrl}/api/voice/upload-audio`, {
                 method: 'POST',
@@ -80,7 +84,7 @@ export const AudioGreetingUploader: React.FC<AudioGreetingUploaderProps> = ({
                     churchId,
                     scope,
                     fileName,
-                    mimeType: blob.type || 'audio/mp4',
+                    mimeType: cleanMime,
                     dataBase64,
                 }),
             });
@@ -144,7 +148,12 @@ export const AudioGreetingUploader: React.FC<AudioGreetingUploaderProps> = ({
                 await uploadBlob(blob, `greeting_${Date.now()}.${ext}`);
             };
             mediaRecorderRef.current = recorder;
-            recorder.start(250);
+            // Omit timeslice on MP4/AAC so iOS Safari emits a single complete container
+            if (preferredMime.includes('mp4') || preferredMime.includes('aac')) {
+                recorder.start();
+            } else {
+                recorder.start(250);
+            }
             setRecordSec(0);
             setRecording(true);
             timerRef.current = window.setInterval(() => {

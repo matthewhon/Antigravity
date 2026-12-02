@@ -36,7 +36,7 @@ class VoipFirebaseMessagingService : MessagingService() {
         val telecomManager = getSystemService(TELECOM_SERVICE) as? TelecomManager
         if (telecomManager == null) {
             Log.w(TAG, "TelecomManager unavailable; showing fallback incoming call notification")
-            VoiceCallCoordinator.showIncomingCallNotification(this, callerName, callSid)
+            VoiceCallCoordinator.showIncomingCallNotification(this, callerName, callSid, from)
             return
         }
 
@@ -49,13 +49,13 @@ class VoipFirebaseMessagingService : MessagingService() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !telecomManager.isIncomingCallPermitted(handle)) {
                 Log.w(TAG, "Incoming call not permitted by TelecomManager; showing fallback notification")
-                VoiceCallCoordinator.showIncomingCallNotification(this, callerName, callSid)
+                VoiceCallCoordinator.showIncomingCallNotification(this, callerName, callSid, from)
                 return
             }
             telecomManager.addNewIncomingCall(handle, extras)
         } catch (se: SecurityException) {
             Log.e(TAG, "SecurityException adding incoming call to TelecomManager", se)
-            VoiceCallCoordinator.showIncomingCallNotification(this, callerName, callSid)
+            VoiceCallCoordinator.showIncomingCallNotification(this, callerName, callSid, from)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to report incoming call", e)
         }

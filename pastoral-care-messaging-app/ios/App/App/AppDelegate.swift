@@ -497,7 +497,28 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         VoipPushCoordinator.shared.startRegistryIfNeeded()
+        registerCallNotificationCategories()
         return true
+    }
+
+    private func registerCallNotificationCategories() {
+        let answerAction = UNNotificationAction(
+            identifier: "ANSWER_CALL",
+            title: "Answer",
+            options: [.foreground]
+        )
+        let declineAction = UNNotificationAction(
+            identifier: "DECLINE_CALL",
+            title: "Decline",
+            options: [.destructive]
+        )
+        let incomingCallCategory = UNNotificationCategory(
+            identifier: "INCOMING_CALL",
+            actions: [answerAction, declineAction],
+            intentIdentifiers: [],
+            options: [.customDismissAction]
+        )
+        UNUserNotificationCenter.current().setNotificationCategories([incomingCallCategory])
     }
 
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
