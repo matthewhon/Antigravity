@@ -19,7 +19,39 @@ const PLAN_PRICES: Record<string, string> = {
 
 // ─── Branded receipt HTML ──────────────────────────────────────────────────────
 
-function buildReceiptHtml(opts: {
+export interface ReceiptLineItem {
+    description: string;
+    quantity?: number | null;
+    amountCents: number;
+    currency?: string;
+    isProration?: boolean;
+}
+
+function escapeHtml(str: string): string {
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function formatCurrency(cents: number, currency = 'usd'): string {
+    const isNeg = cents < 0;
+    const absDollars = Math.abs(cents) / 100;
+    let formatted: string;
+    try {
+        formatted = new Intl.NumberFormat('en-US', {
+            style: 'currency',
+            currency: (currency || 'usd').toUpperCase(),
+        }).format(absDollars);
+    } catch {
+        formatted = `$${absDollars.toFixed(2)}`;
+    }
+    return isNeg ? `-${formatted}` : formatted;
+}
+
+export function buildReceiptHtml(opts: {
     churchName: string;
     planName: string;
     planPrice: string;
@@ -27,15 +59,122 @@ function buildReceiptHtml(opts: {
     invoiceNumber: string;
     periodStart: string;    // formatted date string
     periodEnd: string;      // formatted date string
-    invoiceUrl: string;     // Stripe-hosted PDF URL
+    invoiceUrl: string;     // Stripe-hosted invoice URL
+    invoicePdfUrl?: string; // Optional direct PDF URL
     isSubscription?: boolean;
+    lineItems?: ReceiptLineItem[];
+    subtotalCents?: number;
+    discountCents?: number;
+    taxCents?: number;
+    creditAppliedCents?: number;
+    currency?: string;
 }): string {
-    const { churchName, planName, planPrice, amount, invoiceNumber, periodStart, periodEnd, invoiceUrl, isSubscription = true } = opts;
+    const {
+        churchName,
+        planName,
+        planPrice,
+        amount,
+        invoiceNumber,
+        periodStart,
+        periodEnd,
+        invoiceUrl,
+        invoicePdfUrl,
+        isSubscription = true,
+        lineItems = [],
+        subtotalCents,
+        discountCents = 0,
+        taxCents = 0,
+        creditAppliedCents = 0,
+        currency = 'usd',
+    } = opts;
+
+    const safeChurchName = escapeHtml(churchName);
+    const safePlanName = escapeHtml(planName);
+    const safePlanPrice = escapeHtml(planPrice);
+    const safeInvoiceNumber = escapeHtml(invoiceNumber);
+
     const thankYouText = isSubscription
-        ? `Hi <strong>${churchName}</strong>, thank you for your subscription! Your payment was processed successfully.`
-        : `Hi <strong>${churchName}</strong>, thank you for your payment! It has been processed successfully.`;
+        ? `Hi <strong>${safeChurchName}</strong>, thank you for your subscription! Your payment was processed successfully.`
+        : `Hi <strong>${safeChurchName}</strong>, thank you for your payment! It has been processed successfully.`;
     const label = isSubscription ? 'Plan' : 'Description';
-    const planDisplay = planPrice ? `${planName} — ${planPrice}` : planName;
+    const planDisplay = safePlanPrice ? `${safePlanName} — ${safePlanPrice}` : safePlanName;
+    const periodLabel = periodStart === periodEnd ? 'Date' : 'Billing Period';
+    const periodValue = periodStart === periodEnd ? periodStart : `${periodStart} – ${periodEnd}`;
+
+    const hasBreakdown = lineItems.length > 0;
+    const showSummaryRows =
+        hasBreakdown &&
+        (lineItems.length > 1 || discountCents > 0 || taxCents > 0 || creditAppliedCents > 0);
+
+    const breakdownRowsHtml = hasBreakdown
+        ? `
+              <!-- Itemized breakdown -->
+              <tr>
+                <td style="padding:18px 24px 8px;border-bottom:1px solid #e2e8f0;background:#f1f5f9;">
+                  <table width="100%" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td style="font-size:11px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:0.6px;">Invoice Breakdown</td>
+                      <td align="right" style="font-size:11px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:0.6px;">Amount</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+              ${lineItems.map((item, idx) => {
+                  const isLast = idx === lineItems.length - 1;
+                  const rowBorder = isLast && !showSummaryRows
+                      ? 'border-bottom:1px solid #e2e8f0;'
+                      : 'border-bottom:1px dashed #e2e8f0;';
+                  const itemCurrency = item.currency || currency;
+                  const amtColor = item.amountCents < 0 ? '#059669' : '#1e293b';
+                  const descText = escapeHtml(item.description || 'Charge');
+                  const prorationBadge = item.isProration
+                      ? `<span style="display:inline-block;margin-left:6px;padding:1px 6px;font-size:10px;font-weight:700;color:#4f46e5;background:#eef2ff;border-radius:4px;vertical-align:middle;">Proration</span>`
+                      : '';
+                  return `
+              <tr>
+                <td style="padding:12px 24px;${rowBorder}">
+                  <table width="100%" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td style="font-size:13px;color:#334155;line-height:1.45;padding-right:12px;">${descText}${prorationBadge}</td>
+                      <td align="right" valign="top" style="font-size:13px;font-weight:700;color:${amtColor};white-space:nowrap;">${formatCurrency(item.amountCents, itemCurrency)}</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>`;
+              }).join('')}
+              ${showSummaryRows ? `
+              <tr>
+                <td style="padding:12px 24px;border-bottom:1px solid #e2e8f0;background:#ffffff;">
+                  <table width="100%" cellpadding="0" cellspacing="0">
+                    ${typeof subtotalCents === 'number' ? `
+                    <tr>
+                      <td style="font-size:13px;color:#64748b;padding:3px 0;">Subtotal</td>
+                      <td align="right" style="font-size:13px;color:#334155;font-weight:600;padding:3px 0;">${formatCurrency(subtotalCents, currency)}</td>
+                    </tr>` : ''}
+                    ${discountCents > 0 ? `
+                    <tr>
+                      <td style="font-size:13px;color:#059669;padding:3px 0;">Discount</td>
+                      <td align="right" style="font-size:13px;color:#059669;font-weight:600;padding:3px 0;">-${formatCurrency(discountCents, currency)}</td>
+                    </tr>` : ''}
+                    ${taxCents > 0 ? `
+                    <tr>
+                      <td style="font-size:13px;color:#64748b;padding:3px 0;">Tax</td>
+                      <td align="right" style="font-size:13px;color:#334155;font-weight:600;padding:3px 0;">${formatCurrency(taxCents, currency)}</td>
+                    </tr>` : ''}
+                    ${creditAppliedCents > 0 ? `
+                    <tr>
+                      <td style="font-size:13px;color:#059669;padding:3px 0;">Account Credit Applied</td>
+                      <td align="right" style="font-size:13px;color:#059669;font-weight:600;padding:3px 0;">-${formatCurrency(creditAppliedCents, currency)}</td>
+                    </tr>` : ''}
+                  </table>
+                </td>
+              </tr>` : ''}`
+        : '';
+
+    const pdfLinkHtml = invoicePdfUrl && invoicePdfUrl !== invoiceUrl
+        ? `<div style="margin-top:10px;"><a href="${invoicePdfUrl}" target="_blank" style="font-size:12px;color:#6366f1;text-decoration:underline;">Download PDF Receipt</a></div>`
+        : '';
+
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -52,7 +191,7 @@ function buildReceiptHtml(opts: {
           <td style="background:linear-gradient(135deg,#4f46e5,#7c3aed);padding:32px 40px;text-align:center;">
             <div style="font-size:28px;margin-bottom:8px;">✅</div>
             <div style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Payment Confirmed</div>
-            <div style="font-size:14px;color:#c4b5fd;margin-top:6px;">Pastoral Care for PCO – Subscription Receipt</div>
+            <div style="font-size:14px;color:#c4b5fd;margin-top:6px;">Pastoral Care for PCO – Payment Receipt</div>
           </td>
         </tr>
 
@@ -65,9 +204,9 @@ function buildReceiptHtml(opts: {
             </p>
 
             <!-- Receipt box -->
-            <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:28px;">
+            <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-bottom:28px;">
               <tr>
-                <td style="padding:20px 24px;border-bottom:1px solid #e2e8f0;">
+                <td style="padding:18px 24px;border-bottom:1px solid #e2e8f0;">
                   <table width="100%" cellpadding="0" cellspacing="0">
                     <tr>
                       <td style="font-size:13px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">${label}</td>
@@ -77,25 +216,26 @@ function buildReceiptHtml(opts: {
                 </td>
               </tr>
               <tr>
-                <td style="padding:20px 24px;border-bottom:1px solid #e2e8f0;">
+                <td style="padding:18px 24px;border-bottom:1px solid #e2e8f0;">
                   <table width="100%" cellpadding="0" cellspacing="0">
                     <tr>
-                      <td style="font-size:13px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">Billing Period</td>
-                      <td align="right" style="font-size:14px;color:#334155;">${periodStart} – ${periodEnd}</td>
+                      <td style="font-size:13px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">${periodLabel}</td>
+                      <td align="right" style="font-size:14px;color:#334155;">${periodValue}</td>
                     </tr>
                   </table>
                 </td>
               </tr>
               <tr>
-                <td style="padding:20px 24px;border-bottom:1px solid #e2e8f0;">
+                <td style="padding:18px 24px;border-bottom:1px solid #e2e8f0;">
                   <table width="100%" cellpadding="0" cellspacing="0">
                     <tr>
                       <td style="font-size:13px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">Invoice #</td>
-                      <td align="right" style="font-size:14px;color:#334155;font-family:monospace;">${invoiceNumber}</td>
+                      <td align="right" style="font-size:14px;color:#334155;font-family:monospace;">${safeInvoiceNumber}</td>
                     </tr>
                   </table>
                 </td>
               </tr>
+              ${breakdownRowsHtml}
               <tr>
                 <td style="padding:20px 24px;">
                   <table width="100%" cellpadding="0" cellspacing="0">
@@ -111,8 +251,9 @@ function buildReceiptHtml(opts: {
             <!-- Download button -->
             <div style="text-align:center;margin-bottom:28px;">
               <a href="${invoiceUrl}" target="_blank" style="display:inline-block;background:#4f46e5;color:#ffffff;font-size:14px;font-weight:700;padding:14px 32px;border-radius:10px;text-decoration:none;letter-spacing:0.2px;">
-                📄 View & Download Invoice
+                📄 View &amp; Download Invoice
               </a>
+              ${pdfLinkHtml}
             </div>
 
             <p style="margin:0;font-size:13px;color:#94a3b8;text-align:center;line-height:1.6;">
@@ -138,6 +279,277 @@ function buildReceiptHtml(opts: {
   </table>
 </body>
 </html>`;
+}
+
+export async function extractInvoiceBreakdown(
+    stripe: Stripe,
+    invoice: Stripe.Invoice
+): Promise<{
+    lineItems: ReceiptLineItem[];
+    subtotalCents: number;
+    discountCents: number;
+    taxCents: number;
+    creditAppliedCents: number;
+    currency: string;
+}> {
+    const currency = invoice.currency || 'usd';
+    let rawLines: any[] = invoice.lines?.data || [];
+
+    if (invoice.lines?.has_more && invoice.id) {
+        try {
+            const fullLines = await stripe.invoices.listLineItems(invoice.id, { limit: 100 });
+            if (fullLines?.data?.length) {
+                rawLines = fullLines.data;
+            }
+        } catch (err: any) {
+            console.warn(`[StripeWebhook] Could not paginate line items for ${invoice.id}:`, err?.message || err);
+        }
+    }
+
+    const lineItems: ReceiptLineItem[] = rawLines.map((line: any) => {
+        const rawDesc =
+            line.description ||
+            line.price?.nickname ||
+            line.plan?.nickname ||
+            'Subscription / Usage Charge';
+        return {
+            description: rawDesc,
+            quantity: line.quantity ?? null,
+            amountCents: typeof line.amount === 'number' ? line.amount : 0,
+            currency: line.currency || currency,
+            isProration: !!line.proration,
+        };
+    });
+
+    const subtotalCents =
+        typeof invoice.subtotal === 'number'
+            ? invoice.subtotal
+            : lineItems.reduce((sum, l) => sum + l.amountCents, 0);
+
+    const discountAmounts: any[] = (invoice as any).total_discount_amounts || [];
+    const discountCents = discountAmounts.reduce((sum, d) => sum + (Number(d?.amount) || 0), 0);
+
+    const taxAmounts: any[] = (invoice as any).total_tax_amounts || [];
+    const taxCents =
+        typeof (invoice as any).tax === 'number'
+            ? (invoice as any).tax
+            : taxAmounts.reduce((sum, t) => sum + (Number(t?.amount) || 0), 0);
+
+    const totalCents = typeof invoice.total === 'number' ? invoice.total : subtotalCents - discountCents + taxCents;
+    const creditAppliedCents =
+        totalCents > invoice.amount_paid && invoice.amount_paid >= 0
+            ? totalCents - invoice.amount_paid
+            : 0;
+
+    return {
+        lineItems,
+        subtotalCents,
+        discountCents,
+        taxCents,
+        creditAppliedCents,
+        currency,
+    };
+}
+
+export async function sendInvoiceReceiptEmail(params: {
+    db: any;
+    stripe: Stripe;
+    settings: Record<string, any>;
+    invoice: Stripe.Invoice;
+    churchId?: string;
+    overrideEmail?: string;
+}): Promise<{ toEmail: string; churchId: string; churchName: string; amountPaid: string; lineItemCount: number } | null> {
+    const { db, stripe, settings, invoice, overrideEmail } = params;
+
+    const customerId = typeof invoice.customer === 'string'
+        ? invoice.customer
+        : (invoice.customer as any)?.id;
+
+    let churchDoc: any = null;
+    if (params.churchId) {
+        const snap = await db.collection('churches').doc(params.churchId).get();
+        if (snap.exists) churchDoc = snap;
+    } else if (customerId) {
+        const churchSnap = await db.collection('churches')
+            .where('subscription.customerId', '==', customerId)
+            .limit(1)
+            .get();
+        if (!churchSnap.empty) churchDoc = churchSnap.docs[0];
+    }
+
+    if (!churchDoc) {
+        console.warn(`[StripeWebhook] invoice.paid: no church found for customer ${customerId || params.churchId}`);
+        return null;
+    }
+
+    const church = churchDoc.data() || {};
+    const churchName = church.name || 'Your Church';
+    const planId = church.subscription?.planId || 'growth';
+
+    // Get the billing admin's email — use override, then invoice customer_email, then Church Admin user
+    let toEmail = overrideEmail ||
+        invoice.customer_email ||
+        (typeof invoice.customer === 'object' ? (invoice.customer as any)?.email : null);
+
+    if (!toEmail) {
+        const adminSnap = await db.collection('users')
+            .where('churchId', '==', churchDoc.id)
+            .where('role', '==', 'Church Admin')
+            .limit(1)
+            .get();
+        if (!adminSnap.empty) toEmail = adminSnap.docs[0].data().email;
+    }
+
+    if (!toEmail) {
+        console.warn(`[StripeWebhook] invoice.paid: no email found for church ${churchDoc.id}`);
+        return null;
+    }
+
+    const breakdown = await extractInvoiceBreakdown(stripe, invoice);
+
+    // Format amounts and dates
+    const amountPaid = formatCurrency(invoice.amount_paid, breakdown.currency);
+    const fmt = (ts: number) => new Date(ts * 1000).toLocaleDateString('en-US', {
+        month: 'long', day: 'numeric', year: 'numeric'
+    });
+    const periodStart = fmt((invoice as any).period_start || invoice.created);
+    const periodEnd   = fmt((invoice as any).period_end   || invoice.created + 30 * 86400);
+    const invoiceUrl  = (invoice as any).hosted_invoice_url || 'https://billing.stripe.com';
+    const invoicePdfUrl = (invoice as any).invoice_pdf || undefined;
+    const invoiceNum  = invoice.number || invoice.id;
+
+    const isSubscription = !!((invoice as any).subscription || (invoice as any).parent?.subscription_details?.subscription);
+    let planName = PLAN_NAMES[planId] || 'Premium';
+    let planPrice = PLAN_PRICES[planId] || '';
+
+    if (!isSubscription) {
+        planName = breakdown.lineItems.map(line => line.description).filter(Boolean).join(', ') || 'One-Time Charge';
+        planPrice = '';
+    }
+
+    // Get email config from system settings (provider-aware)
+    const emailProvider = settings.emailProvider || 'sendgrid';
+    const sgKey      =
+        emailProvider === 'postmark'
+            ? (settings.postmarkApiKey || '').trim()
+            : (settings.sendGridApiKey || '').trim();
+    const fromEmail  =
+        emailProvider === 'postmark'
+            ? (settings.postmarkFromEmail || 'noreply@barnabassoftware.com').trim()
+            : (settings.sendGridFromEmail || 'noreply@barnabassoftware.com').trim();
+    const fromName   =
+        emailProvider === 'postmark'
+            ? (settings.postmarkFromName  || 'Pastoral Care for PCO').trim()
+            : (settings.sendGridFromName  || 'Pastoral Care for PCO').trim();
+
+    if (!sgKey) {
+        console.warn('[StripeWebhook] invoice.paid: Email provider not configured, skipping receipt email');
+        return null;
+    }
+
+    const html = buildReceiptHtml({
+        churchName,
+        planName,
+        planPrice,
+        amount: amountPaid,
+        invoiceNumber: invoiceNum,
+        periodStart,
+        periodEnd,
+        invoiceUrl,
+        invoicePdfUrl,
+        isSubscription,
+        lineItems: breakdown.lineItems,
+        subtotalCents: breakdown.subtotalCents,
+        discountCents: breakdown.discountCents,
+        taxCents: breakdown.taxCents,
+        creditAppliedCents: breakdown.creditAppliedCents,
+        currency: breakdown.currency,
+    });
+
+    const provider = await resolveEmailProvider(db);
+
+    // For Postmark, system-level emails need a Server token (the Account
+    // token cannot send mail). Use the church's tenant token if available,
+    // or fetch the first server's token from the Postmark account.
+    let systemTenantToken: string | undefined;
+    if (emailProvider === 'postmark') {
+        systemTenantToken = church.emailSettings?.postmarkServerToken;
+        if (!systemTenantToken) {
+            try {
+                const listRes = await fetch('https://api.postmarkapp.com/servers?count=1&offset=0', {
+                    headers: {
+                        'X-Postmark-Account-Token': sgKey,
+                        Accept: 'application/json',
+                    },
+                });
+                if (listRes.ok) {
+                    const listData = await listRes.json();
+                    const firstServer = listData.Servers?.[0];
+                    if (firstServer) {
+                        const detailRes = await fetch(`https://api.postmarkapp.com/servers/${firstServer.ID}`, {
+                            headers: {
+                                'X-Postmark-Account-Token': sgKey,
+                                Accept: 'application/json',
+                            },
+                        });
+                        if (detailRes.ok) {
+                            const detail = await detailRes.json();
+                            systemTenantToken = detail.ApiTokens?.[0] || undefined;
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn('[StripeWebhook] Could not fetch Postmark server token for receipt:', e);
+            }
+        }
+    }
+
+    const receiptSubject = isSubscription
+        ? `✅ Receipt: ${planName} Plan — ${amountPaid} – Pastoral Care for PCO`
+        : `✅ Receipt: ${planName} — ${amountPaid} – Pastoral Care for PCO`;
+
+    const sendOpts = {
+        apiKey: sgKey,
+        tenantToken: systemTenantToken,
+        stream: 'transactional' as const,
+    };
+
+    try {
+        await provider.send([{
+            to:      toEmail,
+            from:    { email: fromEmail, name: fromName },
+            subject: receiptSubject,
+            html,
+        }], sendOpts);
+    } catch (sendErr: any) {
+        const errMsg = String(sendErr?.message || '');
+        const fallbackFrom = 'noreply@barnabassoftware.com';
+        if (
+            emailProvider === 'postmark' &&
+            fromEmail.toLowerCase() !== fallbackFrom &&
+            (errMsg.includes('ErrorCode=400') || errMsg.includes('Sender Signature'))
+        ) {
+            console.warn(`[StripeWebhook] From address "${fromEmail}" is not a verified Postmark sender; retrying with "${fallbackFrom}"`);
+            await provider.send([{
+                to:      toEmail,
+                from:    { email: fallbackFrom, name: fromName },
+                subject: receiptSubject,
+                html,
+            }], sendOpts);
+        } else {
+            throw sendErr;
+        }
+    }
+
+    console.log(`[StripeWebhook] Receipt sent to ${toEmail} for church ${churchDoc.id} (${planName}, ${amountPaid}, ${breakdown.lineItems.length} line items)`);
+
+    return {
+        toEmail,
+        churchId: churchDoc.id,
+        churchName,
+        amountPaid,
+        lineItemCount: breakdown.lineItems.length,
+    };
 }
 
 // ─── Webhook Handler ───────────────────────────────────────────────────────────
@@ -383,151 +795,12 @@ export const handleStripeWebhook = async (req: any, res: any) => {
             const invoice = event.data.object as Stripe.Invoice;
 
             try {
-                const customerId = typeof invoice.customer === 'string'
-                    ? invoice.customer
-                    : (invoice.customer as any)?.id;
-
-                if (!customerId) break;
-
-                // Find the church by customerId
-                const churchSnap = await db.collection('churches')
-                    .where('subscription.customerId', '==', customerId)
-                    .limit(1)
-                    .get();
-
-                if (churchSnap.empty) {
-                    console.warn(`[StripeWebhook] invoice.paid: no church found for customer ${customerId}`);
-                    break;
-                }
-
-                const churchDoc = churchSnap.docs[0];
-                const church = churchDoc.data();
-                const churchName = church.name || 'Your Church';
-                const planId = church.subscription?.planId || 'growth';
-
-                // Get the billing admin's email — use the customer email on the invoice first
-                const customerEmail = invoice.customer_email ||
-                    (typeof invoice.customer === 'object' ? (invoice.customer as any)?.email : null);
-
-                // Fallback: find the church admin user
-                let toEmail = customerEmail;
-                if (!toEmail) {
-                    const adminSnap = await db.collection('users')
-                        .where('churchId', '==', churchDoc.id)
-                        .where('role', '==', 'Church Admin')
-                        .limit(1)
-                        .get();
-                    if (!adminSnap.empty) toEmail = adminSnap.docs[0].data().email;
-                }
-
-                if (!toEmail) {
-                    console.warn(`[StripeWebhook] invoice.paid: no email found for church ${churchDoc.id}`);
-                    break;
-                }
-
-                // Format amounts and dates
-                const amountPaid = `$${(invoice.amount_paid / 100).toFixed(2)}`;
-                const fmt = (ts: number) => new Date(ts * 1000).toLocaleDateString('en-US', {
-                    month: 'long', day: 'numeric', year: 'numeric'
+                await sendInvoiceReceiptEmail({
+                    db,
+                    stripe,
+                    settings,
+                    invoice,
                 });
-                const periodStart = fmt((invoice as any).period_start || invoice.created);
-                const periodEnd   = fmt((invoice as any).period_end   || invoice.created + 30 * 86400);
-                const invoiceUrl  = (invoice as any).hosted_invoice_url || 'https://billing.stripe.com';
-                const invoiceNum  = invoice.number || invoice.id;
-
-                const isSubscription = !!(invoice as any).subscription;
-                let planName = PLAN_NAMES[planId] || 'Premium';
-                let planPrice = PLAN_PRICES[planId] || '';
-
-                if (!isSubscription) {
-                    planName = invoice.lines?.data?.map(line => line.description).filter(Boolean).join(', ') || 'One-Time Charge';
-                    planPrice = '';
-                }
-
-                // Get email config from system settings (provider-aware)
-                const emailProvider = settings.emailProvider || 'sendgrid';
-                const sgKey      =
-                    emailProvider === 'postmark'
-                        ? (settings.postmarkApiKey || '').trim()
-                        : (settings.sendGridApiKey || '').trim();
-                const fromEmail  =
-                    emailProvider === 'postmark'
-                        ? (settings.postmarkFromEmail || 'noreply@barnabassoftware.com').trim()
-                        : (settings.sendGridFromEmail || 'noreply@barnabassoftware.com').trim();
-                const fromName   =
-                    emailProvider === 'postmark'
-                        ? (settings.postmarkFromName  || 'Pastoral Care for PCO').trim()
-                        : (settings.sendGridFromName  || 'Pastoral Care for PCO').trim();
-
-                if (!sgKey) {
-                    console.warn('[StripeWebhook] invoice.paid: Email provider not configured, skipping receipt email');
-                    break;
-                }
-
-                const html = buildReceiptHtml({
-                    churchName, planName, planPrice,
-                    amount: amountPaid,
-                    invoiceNumber: invoiceNum,
-                    periodStart, periodEnd,
-                    invoiceUrl,
-                    isSubscription,
-                });
-
-                const provider = await resolveEmailProvider(db);
-
-                // For Postmark, system-level emails need a Server token (the Account
-                // token cannot send mail). Use the church's tenant token if available,
-                // or fetch the first server's token from the Postmark account.
-                let systemTenantToken: string | undefined;
-                if (emailProvider === 'postmark') {
-                    // Try using the church's existing server token
-                    systemTenantToken = church.emailSettings?.postmarkServerToken;
-                    if (!systemTenantToken) {
-                        // Fallback: fetch the first server from the Postmark account
-                        try {
-                            const listRes = await fetch('https://api.postmarkapp.com/servers?count=1&offset=0', {
-                                headers: {
-                                    'X-Postmark-Account-Token': sgKey,
-                                    Accept: 'application/json',
-                                },
-                            });
-                            if (listRes.ok) {
-                                const listData = await listRes.json();
-                                const firstServer = listData.Servers?.[0];
-                                if (firstServer) {
-                                    const detailRes = await fetch(`https://api.postmarkapp.com/servers/${firstServer.ID}`, {
-                                        headers: {
-                                            'X-Postmark-Account-Token': sgKey,
-                                            Accept: 'application/json',
-                                        },
-                                    });
-                                    if (detailRes.ok) {
-                                        const detail = await detailRes.json();
-                                        systemTenantToken = detail.ApiTokens?.[0] || undefined;
-                                    }
-                                }
-                            }
-                        } catch (e) {
-                            console.warn('[StripeWebhook] Could not fetch Postmark server token for receipt:', e);
-                        }
-                    }
-                }
-
-                await provider.send([{
-                    to:      toEmail,
-                    from:    { email: fromEmail, name: fromName },
-                    subject: isSubscription
-                        ? `✅ Receipt: ${planName} Plan — ${amountPaid} – Pastoral Care for PCO`
-                        : `✅ Receipt: ${planName} — ${amountPaid} – Pastoral Care for PCO`,
-                    html,
-                }], {
-                    apiKey: sgKey,
-                    tenantToken: systemTenantToken,
-                    stream: 'transactional',
-                });
-
-                console.log(`[StripeWebhook] Receipt sent to ${toEmail} for church ${churchDoc.id} (${planName}, ${amountPaid})`);
-
             } catch (receiptErr: any) {
                 // Don't fail the webhook — Stripe needs a 200 back regardless
                 console.error('[StripeWebhook] Failed to send receipt email:', receiptErr?.message || receiptErr);
