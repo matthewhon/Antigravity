@@ -72,8 +72,10 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
     apiBaseUrl,
 }) => {
     const voiceNumbers = visibleNumbers.filter((n: any) => n.voiceEnabled);
-    const defaultCallerId = (activeNumber as any)?.voiceEnabled ? activeNumber!.id : (voiceNumbers[0]?.id || activeNumber?.id || '');
-    const [selectedNumberId, setSelectedNumberId] = useState<string>(defaultCallerId);
+    // Always follow the top header's activeNumber when voice-enabled, falling back to the first voice-enabled number
+    const selectedNumberId = (activeNumber as any)?.voiceEnabled
+        ? activeNumber!.id
+        : (voiceNumbers[0]?.id || '');
     const [dialInput, setDialInput] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
     const [people, setPeople] = useState<PersonMatch[]>([]);
@@ -89,12 +91,6 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
         return 'keypad';
     });
     const [vmFilter, setVmFilter] = useState<'all' | 'unread' | 'urgent'>('all');
-
-    useEffect(() => {
-        if (defaultCallerId && !selectedNumberId) {
-            setSelectedNumberId(defaultCallerId);
-        }
-    }, [defaultCallerId, selectedNumberId]);
 
     const voice = useVoice();
 
@@ -248,24 +244,15 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
                     </span>
                 </div>
 
-                {voiceNumbers.length > 0 ? (
-                    <select
-                        value={selectedNumberId}
-                        onChange={(e) => setSelectedNumberId(e.target.value)}
-                        aria-label="Caller ID Number"
-                        className="text-xs font-bold bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-100"
-                    >
-                        {voiceNumbers.map((n) => (
-                            <option key={n.id} value={n.id}>
-                                {n.friendlyLabel ? `${n.friendlyLabel} (${formatPhoneDisplay(n.phoneNumber)})` : formatPhoneDisplay(n.phoneNumber)}
-                            </option>
-                        ))}
-                    </select>
-                ) : (
+                {voiceNumbers.length === 0 ? (
                     <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                         Enable Voice on a number in Settings
                     </span>
-                )}
+                ) : selectedNumberObj && activeNumber && selectedNumberObj.id !== activeNumber.id ? (
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                        Calling from {selectedNumberObj.friendlyLabel || formatPhoneDisplay(selectedNumberObj.phoneNumber)}
+                    </span>
+                ) : null}
             </div>
 
             {/* Sub-tabs: Keypad vs Recents */}
