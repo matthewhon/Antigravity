@@ -49,6 +49,12 @@ export const SwipeStack = forwardRef<SwipeStackHandle, SwipeStackProps>(({ views
     viewsLengthRef.current = views.length;
     const pushingRef = useRef(false);
     const pushTimer = useRef<number | undefined>(undefined);
+    const backTimer = useRef<number | undefined>(undefined);
+
+    useEffect(() => () => {
+        window.clearTimeout(pushTimer.current);
+        window.clearTimeout(backTimer.current);
+    }, []);
 
     const scrollToIndex = useCallback((idx: number, behavior: ScrollBehavior) => {
         const el = stackRef.current;
@@ -61,10 +67,11 @@ export const SwipeStack = forwardRef<SwipeStackHandle, SwipeStackProps>(({ views
         const target = Math.max(0, viewsLengthRef.current - 2);
         scrollToIndex(target, 'auto');
         // Fallback in case the observer misses the settle (e.g. reduced motion jump)
-        window.setTimeout(() => {
+        window.clearTimeout(backTimer.current);
+        backTimer.current = window.setTimeout(() => {
             const el = stackRef.current;
-            if (!el) return;
-            const idx = Math.round(el.scrollLeft / (el.clientWidth || 1));
+            if (!el || pushingRef.current || el.clientWidth === 0) return;
+            const idx = Math.round(el.scrollLeft / el.clientWidth);
             if (idx < viewsLengthRef.current - 1) onPopRef.current(idx + 1);
         }, 600);
     }, [scrollToIndex]);
@@ -80,6 +87,11 @@ export const SwipeStack = forwardRef<SwipeStackHandle, SwipeStackProps>(({ views
         const prev = prevLength.current;
         prevLength.current = views.length;
         if (views.length > prev) {
+            // Cancel any pending goBack fallback so it cannot pop the newly pushed view
+            window.clearTimeout(backTimer.current);
+            // Make the new screen interactive immediately (avoids permanent inert lock
+            // if IntersectionObserver misses 0.98 on 3x subpixel screens or hidden tabs)
+            setActiveIndex(views.length - 1);
             // Ignore "earlier view is visible" signals until the push settles,
             // otherwise the observer would immediately pop the new screen.
             pushingRef.current = true;
@@ -90,7 +102,7 @@ export const SwipeStack = forwardRef<SwipeStackHandle, SwipeStackProps>(({ views
         } else if (views.length < prev) {
             // Parent removed views (e.g. after a pop) — make sure we sit on the last one
             const el = stackRef.current;
-            if (el && Math.round(el.scrollLeft / el.clientWidth) > views.length - 1) {
+            if (el && el.clientWidth > 0 && Math.round(el.scrollLeft / el.clientWidth) > views.length - 1) {
                 scrollToIndex(views.length - 1, 'instant' as ScrollBehavior);
             }
             setActiveIndex(views.length - 1);

@@ -228,14 +228,17 @@ export function usePushNotifications(user: User | null) {
             navigateToInbox(data);
         });
 
-        registerPush();
+        // Ensure the registration listener is attached before calling register()
+        registrationListener
+            .then(() => { if (!cancelled) return registerPush(); })
+            .catch(() => {});
 
         return () => {
             cancelled = true;
-            registrationListener.then(l => l.remove());
-            errorListener.then(l => l.remove());
-            foregroundListener.then(l => l.remove());
-            actionListener.then(l => l.remove());
+            registrationListener.then(l => l.remove()).catch(() => {});
+            errorListener.then(l => l.remove()).catch(() => {});
+            foregroundListener.then(l => l.remove()).catch(() => {});
+            actionListener.then(l => l.remove()).catch(() => {});
         };
     }, [user?.id]);
 }

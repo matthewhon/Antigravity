@@ -54,7 +54,10 @@ export const TeamChatProvider: React.FC<{
     const [loading, setLoading] = useState(true);
     const [viewingChannelId, setViewingChannelId] = useState<string | null>(null);
 
-    useEffect(() => { activeTeamChat.channelId = viewingChannelId; }, [viewingChannelId]);
+    useEffect(() => {
+        activeTeamChat.channelId = viewingChannelId;
+        return () => { activeTeamChat.channelId = null; };
+    }, [viewingChannelId]);
 
     useEffect(() => {
         if (!enabled || !church?.id || !currentUser?.id) {
@@ -63,14 +66,21 @@ export const TeamChatProvider: React.FC<{
             setLoading(false);
             return;
         }
+        let active = true;
         setLoading(true);
         ensureDefaultTeamChannels(church.id);
-        firestore.getUsersByChurch(church.id).then(setChurchUsers).catch(() => {});
+        firestore.getUsersByChurch(church.id)
+            .then(users => { if (active) setChurchUsers(users); })
+            .catch(() => {});
         const unsub = subscribeToTeamChannels(church.id, loaded => {
+            if (!active) return;
             setRawChannels(loaded);
             setLoading(false);
         });
-        return () => unsub();
+        return () => {
+            active = false;
+            unsub();
+        };
     }, [enabled, church?.id, currentUser?.id]);
 
     // Same visibility rules as the web TeamChatContext

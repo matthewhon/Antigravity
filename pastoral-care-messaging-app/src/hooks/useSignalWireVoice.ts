@@ -285,6 +285,8 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
             isMutedRef.current = false;
             setActiveCallInfo(null);
             setIsSpeakerOn(false);
+            if (Capacitor.getPlatform() === 'ios') VoipPush.endCall?.().catch(() => {});
+            if (Capacitor.getPlatform() === 'android') VoipCall.endCall?.().catch(() => {});
         });
     }, [logCallToServer]);
 
@@ -533,7 +535,9 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
                     if (isReady) {
                         setStatus('ready');
                         setError(null);
-                        if (!incomingSub && client.session?.incomingCalls$) {
+                        if (client.session?.incomingCalls$) {
+                            // Re-subscribe on every ready$ emission in case session was recreated on reconnect
+                            incomingSub?.unsubscribe?.();
                             incomingSub = client.session.incomingCalls$.subscribe((calls: Call[]) => {
                                 if (calls.length > 0 && !activeCallRef.current) {
                                     const incoming = calls[0];

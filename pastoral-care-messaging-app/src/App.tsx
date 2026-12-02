@@ -52,6 +52,7 @@ const App: React.FC = () => {
       setPeople([]);
       return;
     }
+    let cancelled = false;
     const cacheKey = `pc_people_cache_${church.id}`;
     const cached = localStorage.getItem(cacheKey);
     if (cached) {
@@ -63,6 +64,7 @@ const App: React.FC = () => {
     }
 
     firestore.getPeople(church.id).then(fresh => {
+      if (cancelled) return;
       setPeople(fresh);
       try {
         const serialized = JSON.stringify(fresh);
@@ -76,6 +78,7 @@ const App: React.FC = () => {
         // ignore quota errors
       }
     }).catch(err => console.warn('[Celebrations] Could not load people:', err));
+    return () => { cancelled = true; };
   }, [church?.id]);
 
   // Listen for celebration notification taps/events and settings changes
@@ -170,9 +173,7 @@ const App: React.FC = () => {
             } else {
               setUser(userProfile);
             }
-            if (churchProfile) {
-              setChurch(churchProfile);
-            }
+            setChurch(churchProfile ?? null);
           } else {
             setAuthError("Your account does not have access to Pastoral Care Messaging. Please contact your church admin.");
             setUser(null);

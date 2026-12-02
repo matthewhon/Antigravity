@@ -164,7 +164,7 @@ const NumberSelector: React.FC<{
             
             {/* Invisible native select overlay to trigger native choice menus */}
             <select
-                value={activeId || ''}
+                value={activeNum.id}
                 onChange={e => onChange(e.target.value)}
                 title="Select active phone number"
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer appearance-none"
@@ -306,6 +306,7 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
         return sessionStorage.getItem(SESSION_KEY) || null;
     });
 
+    const visibleNumberIdsKey = visibleNumbers.map(n => n.id).join(',');
     useEffect(() => {
         if (visibleNumbers.length === 0) return;
         const valid = activeNumberId && visibleNumbers.some(n => n.id === activeNumberId);
@@ -314,7 +315,7 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
             setActiveNumberId(def.id);
             sessionStorage.setItem(SESSION_KEY, def.id);
         }
-    }, [visibleNumbers.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [visibleNumberIdsKey, activeNumberId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleNumberChange = (id: string) => {
         setActiveNumberId(id);
@@ -465,10 +466,10 @@ const MobileSmsLayout: React.FC<MobileSmsLayoutProps> = ({
                 style={{ paddingTop: 'env(safe-area-inset-top)' }}
             >
                 <div className="flex items-center justify-between px-3 py-3 min-[375px]:px-4 gap-2 min-[375px]:gap-3">
-                    {/* Left: logo */}
-                    <div className="flex items-center gap-1.5 min-[375px]:gap-2.5 min-w-0">
-                        <img src={logoIconTransparent} alt="Logo" className="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 object-contain shrink-0" />
-                        <h1 style={{ fontSize: '13px' }} className="font-black text-slate-900 dark:text-white leading-tight truncate sm:!text-[17px]">
+                    {/* Left: logo (hide title on phones where space is tight; show on iPad/tablet) */}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <img src={logoIconTransparent} alt="Pastoral Care" className="w-8 h-8 object-contain shrink-0" />
+                        <h1 className="hidden sm:block text-[17px] font-black text-slate-900 dark:text-white leading-tight truncate">
                             Pastoral Care
                         </h1>
                     </div>

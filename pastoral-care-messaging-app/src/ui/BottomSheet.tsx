@@ -47,7 +47,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({ open, onClose, title, 
     useBackHandler(open, () => { requestClose(); return true; });
 
     // Drag-to-dismiss on the grab handle / header only (keeps content scrollable)
+    // Ignore taps on interactive controls (Cancel / headerAction buttons) so
+    // pointer capture on the parent doesn't swallow button clicks in WebViews.
     const onPointerDown = (e: React.PointerEvent) => {
+        if ((e.target as HTMLElement | null)?.closest('button, a, input, select, textarea')) return;
         drag.current = { startY: e.clientY, startT: performance.now() };
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     };

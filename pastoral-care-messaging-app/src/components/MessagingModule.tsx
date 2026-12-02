@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { db as firebaseDb } from '../services/firebase';
@@ -34,6 +35,7 @@ import { useVoice } from '../contexts/VoiceContext';
 import { VoiceDialerView } from './VoiceDialerView';
 import { AssignThreadSheet } from './AssignThreadSheet';
 import { hasMessagingAccess } from '../services/chatPermissions';
+import { useTwilioNumbers, canUserSeeNumber, canUserUseFeature } from '../hooks/useTwilioNumbers';
 
 // --- Constants --------------------------------------------------------------
 
@@ -2164,7 +2166,7 @@ const NewMessageComposer: React.FC<{
 
     // Success screen
     if (sentCount !== null) {
-        return (
+        return createPortal(
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
                 <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 w-full max-w-sm text-center shadow-2xl">
                     <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -2181,25 +2183,40 @@ const NewMessageComposer: React.FC<{
                         Done
                     </button>
                 </div>
-            </div>
+            </div>,
+            document.body
         );
     }
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[95vh]">
+    return createPortal(
+        <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4"
+            style={{
+                paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
+            }}
+            onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+        >
+            <div
+                className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl w-full max-w-2xl shadow-2xl flex flex-col overflow-hidden"
+                style={{
+                    maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - 12px)',
+                }}
+            >
 
                 {/* Header */}
-                <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-slate-200 dark:border-slate-700 shrink-0">
+                <div className="flex items-center justify-between px-5 sm:px-6 pt-5 pb-4 border-b border-slate-200 dark:border-slate-700 shrink-0">
                     <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
                         <Edit3 size={18} className="text-violet-500" /> New Message
                     </h2>
-                    <button onClick={onClose} title="Close" className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition">
+                    <button onClick={onClose} title="Close" className="p-1.5 -mr-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
                         <X size={20} />
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto overflow-x-hidden px-6 py-5 space-y-5">
+                <div
+                    className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y px-5 sm:px-6 py-4 sm:py-5 space-y-5"
+                    style={{ WebkitOverflowScrolling: 'touch' }}
+                >
 
                     {/* Recipient Mode */}
                     <div>
@@ -2279,7 +2296,7 @@ const NewMessageComposer: React.FC<{
                                     <button
                                         onClick={() => { setManualEntry(false); setPhone(''); setRecipientName(''); }}
                                         className="text-xs text-violet-500 hover:text-violet-700 font-semibold"
-                                    >? Search PCO people instead</button>
+                                    >← Search PCO people instead</button>
                                 </div>
                             ) : (
                                 /* Search box */
@@ -2292,7 +2309,6 @@ const NewMessageComposer: React.FC<{
                                             value={personSearch}
                                             onChange={e => setPersonSearch(e.target.value)}
                                             placeholder="Search by name or phone number..."
-                                            autoFocus
                                             className="w-full pl-8 pr-8 text-sm border-2 border-slate-200 dark:border-slate-600 rounded-xl px-4 py-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-violet-500"
                                         />
                                     </div>
@@ -2633,7 +2649,10 @@ const NewMessageComposer: React.FC<{
                 </div>
 
                 {/* Footer */}
-                <div className="px-6 pb-6 pt-4 border-t border-slate-200 dark:border-slate-700 shrink-0 flex gap-3">
+                <div
+                    className="px-5 sm:px-6 pt-3.5 border-t border-slate-200 dark:border-slate-700 shrink-0 flex gap-3 bg-white dark:bg-slate-900"
+                    style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom, 0px))' }}
+                >
                     <button onClick={onClose} className="flex-1 py-3 text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-2xl transition">
                         Cancel
                     </button>
@@ -2678,7 +2697,8 @@ const NewMessageComposer: React.FC<{
                     onClose={() => setShowFilePickerNM(false)}
                 />
             )}
-        </div>
+        </div>,
+        document.body
     );
 };
 
@@ -2777,6 +2797,8 @@ const SmsInbox: React.FC<{
     const [loadingMsgs, setLoadingMsgs] = useState(false);
     const [isSending, setIsSending] = useState(false);
     const [search, setSearch] = useState('');
+    const [showSearch, setShowSearch] = useState(false);
+    const searchInputRef = useRef<HTMLInputElement>(null);
     const [limitCount, setLimitCount] = useState(100);
     const [searchedConversations, setSearchedConversations] = useState<SmsConversation[]>([]);
     const [searchLoading, setSearchLoading] = useState(false);
@@ -2891,7 +2913,9 @@ const SmsInbox: React.FC<{
     // The backend may store the number reference under any of three field names
     // (smsNumberId, inboxId, or the older twilioNumberId alias) so we check all.
     // Conversations with no number field at all (legacy) appear in every inbox.
+    const allowedNumberIdsKey = (allowedNumberIds || []).join(',');
     useEffect(() => {
+        const allowedList = allowedNumberIdsKey ? allowedNumberIdsKey.split(',') : [];
         const baseQ = query(
             collection(firebaseDb, 'smsConversations'),
             where('churchId', '==', churchId),
@@ -2907,9 +2931,9 @@ const SmsInbox: React.FC<{
                 // Enforce number-level visibility permissions for all users
                 const userHasAccessToNumber = (() => {
                     if (!convNumberId) {
-                        return defaultNumberId ? (allowedNumberIds || []).includes(defaultNumberId) : false;
+                        return defaultNumberId ? allowedList.includes(defaultNumberId) : false;
                     }
-                    return (allowedNumberIds || []).includes(convNumberId);
+                    return allowedList.includes(convNumberId);
                 })();
                 if (!userHasAccessToNumber) return false;
 
@@ -2923,29 +2947,36 @@ const SmsInbox: React.FC<{
 
                 return true;
             });
-        setConversations(filtered);
+            setConversations(filtered);
 
-            // Keep open thread's assignment fields synced with real-time updates
+            // Keep open thread's assignment, tags, and opt-out state synced with real-time updates
             if (activeConvRef.current) {
                 const updatedActive = filtered.find(c => c.id === activeConvRef.current?.id);
-                if (updatedActive && (
-                    updatedActive.assignedTo !== activeConvRef.current.assignedTo ||
-                    updatedActive.assignedToName !== activeConvRef.current.assignedToName
-                )) {
-                    setActiveConv(prev => prev ? {
-                        ...prev,
-                        assignedTo: updatedActive.assignedTo ?? null,
-                        assignedToName: updatedActive.assignedToName ?? null,
-                        assignedAt: updatedActive.assignedAt ?? null,
-                        assignedBy: updatedActive.assignedBy ?? null,
-                    } : prev);
+                if (updatedActive) {
+                    const prev = activeConvRef.current;
+                    const tagsChanged = JSON.stringify(updatedActive.tags || []) !== JSON.stringify(prev.tags || []);
+                    if (
+                        updatedActive.assignedTo !== prev.assignedTo ||
+                        updatedActive.assignedToName !== prev.assignedToName ||
+                        updatedActive.isOptedOut !== prev.isOptedOut ||
+                        tagsChanged
+                    ) {
+                        setActiveConv(curr => curr ? {
+                            ...curr,
+                            assignedTo: updatedActive.assignedTo ?? null,
+                            assignedToName: updatedActive.assignedToName ?? null,
+                            assignedAt: updatedActive.assignedAt ?? null,
+                            assignedBy: updatedActive.assignedBy ?? null,
+                            tags: updatedActive.tags || [],
+                            isOptedOut: updatedActive.isOptedOut,
+                        } : curr);
+                    }
                 }
             }
 
             // Auto-open the conversation referenced by a push notification deep-link.
-            // We do this inside the snapshot callback so it runs once the list is
-            // populated — even when the app cold-starts from a tapped notification.
-            if (deepLinkConversationId && !activeConvRef.current) {
+            // Switch even if another thread is currently open so notification taps always land on the right thread.
+            if (deepLinkConversationId) {
                 const target = filtered.find(c => c.id === deepLinkConversationId);
                 if (target) {
                     setActiveConv(target);
@@ -2954,17 +2985,20 @@ const SmsInbox: React.FC<{
             }
         });
         return unsub;
-    }, [churchId, twilioNumberId, allowedNumberIds, defaultNumberId, isDefaultNumber, currentUser.roles, limitCount, deepLinkConversationId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [churchId, twilioNumberId, allowedNumberIdsKey, defaultNumberId, isDefaultNumber, limitCount, deepLinkConversationId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Search all conversations (including non-recent ones) by querying the people collection and fetching matches
     useEffect(() => {
         const queryTerm = search.trim();
         if (queryTerm.length < 2) {
             setSearchedConversations([]);
+            setSearchLoading(false);
             return;
         }
 
+        let cancelled = false;
         const delayDebounceFn = setTimeout(async () => {
+            if (cancelled) return;
             setSearchLoading(true);
             try {
                 const resultsMap = new Map<string, SmsConversation>();
@@ -3051,20 +3085,29 @@ const SmsInbox: React.FC<{
                     });
                 }
 
-                setSearchedConversations(Array.from(resultsMap.values()));
+                if (!cancelled) {
+                    setSearchedConversations(Array.from(resultsMap.values()));
+                }
             } catch (err) {
-                console.error("Error searching all conversations:", err);
+                if (!cancelled) console.error("Error searching all conversations:", err);
             } finally {
-                setSearchLoading(false);
+                if (!cancelled) setSearchLoading(false);
             }
         }, 400);
 
-        return () => clearTimeout(delayDebounceFn);
-    }, [search, churchId, twilioNumberId, allowedNumberIds, isDefaultNumber]);
+        return () => {
+            cancelled = true;
+            clearTimeout(delayDebounceFn);
+        };
+    }, [search, churchId, twilioNumberId, allowedNumberIdsKey, isDefaultNumber]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Load messages for active conversation
     useEffect(() => {
-        if (!activeConv) return;
+        if (!activeConv) {
+            setMessages([]);
+            return;
+        }
+        setMessages([]);
         setLoadingMsgs(true);
         const q = query(
             collection(firebaseDb, 'smsConversations', activeConv.id, 'messages'),
@@ -3073,6 +3116,9 @@ const SmsInbox: React.FC<{
         );
         const unsub = onSnapshot(q, snap => {
             setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() } as SmsMessage)).reverse());
+            setLoadingMsgs(false);
+        }, err => {
+            console.error('[SmsInbox] messages listener error:', err);
             setLoadingMsgs(false);
         });
         // Mark as read
@@ -3299,6 +3345,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
     };
 
     const handleSidebarScroll = (e: React.UIEvent<HTMLDivElement>) => {
+        if (conversations.length < limitCount) return;
         const target = e.currentTarget;
         if (target.scrollHeight - target.scrollTop <= target.clientHeight + 50) {
             setLimitCount(prev => prev + 100);
@@ -3517,19 +3564,44 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                         <h2 className="font-black text-slate-900 dark:text-white text-sm flex items-center gap-2">
                             <Inbox size={16} className="text-violet-500" /> Inbox
                         </h2>
-                        <button
-                            onClick={() => setShowComposer(true)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition shadow-sm"
-                        >
-                            <Plus size={12} /> New
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowSearch(prev => {
+                                        const next = !prev;
+                                        if (next) {
+                                            requestAnimationFrame(() => searchInputRef.current?.focus());
+                                        } else {
+                                            setSearch('');
+                                        }
+                                        return next;
+                                    });
+                                }}
+                                aria-label={showSearch ? 'Close search' : 'Search conversations'}
+                                title={showSearch ? 'Close search' : 'Search conversations'}
+                                className={`w-8 h-8 flex items-center justify-center rounded-xl border transition ${
+                                    showSearch || search
+                                        ? 'bg-violet-50 dark:bg-violet-900/30 text-violet-600 dark:text-violet-300 border-violet-200 dark:border-violet-700'
+                                        : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-violet-400 hover:text-violet-600'
+                                }`}
+                            >
+                                <Search size={14} />
+                            </button>
+                            <button
+                                onClick={() => setShowComposer(true)}
+                                className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition shadow-sm"
+                            >
+                                <Plus size={12} /> New
+                            </button>
+                        </div>
                     </div>
 
                     {/* Assignment scope switcher: Mine (default) | Unassigned | All */}
                     <div
                         role="tablist"
                         aria-label="Inbox assignment filter"
-                        className="grid grid-cols-3 gap-1 p-1 mb-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70"
+                        className="grid grid-cols-3 gap-1 p-1 mb-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70"
                     >
                         {([
                             { id: 'mine', label: 'Mine', count: mineCount },
@@ -3567,16 +3639,27 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                         })}
                     </div>
 
-                    <div className="relative mb-2">
-                        <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input
-                            type="text"
-                            placeholder="Search..."
-                            value={search}
-                            onChange={e => setSearch(e.target.value)}
-                            className="w-full pl-8 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500"
-                        />
-                    </div>
+                    {(showSearch || search) && (
+                        <div className="relative mb-2">
+                            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                                ref={searchInputRef}
+                                type="text"
+                                placeholder="Search name or phone..."
+                                value={search}
+                                onChange={e => setSearch(e.target.value)}
+                                className="w-full pl-8 pr-8 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => { setSearch(''); setShowSearch(false); }}
+                                aria-label="Clear and close search"
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
+                            >
+                                <X size={14} />
+                            </button>
+                        </div>
+                    )}
 
                     {/* Filter chips: All + Unread + Tags */}
                     <div className="flex flex-wrap gap-1.5 mt-1">
@@ -9132,47 +9215,6 @@ const SmsSetupWizard: React.FC<{
         </div>
     );
 };
-
-// --- useTwilioNumbers ---------------------------------------------------------
-// Real-time listener for all phone numbers owned by this church.
-// NOTE: An identical copy lives in hooks/useTwilioNumbers.ts for use by
-// MobileSmsLayout.  Keep both in sync if the query changes.
-
-function useTwilioNumbers(churchId: string) {
-    const [numbers, setNumbers] = useState<TwilioPhoneNumber[]>([]);
-    const [loading, setLoading] = useState(true);
-    useEffect(() => {
-        const q = query(
-            collection(firebaseDb, 'smsNumbers'),
-            where('churchId', '==', churchId),
-            orderBy('createdAt', 'asc')
-        );
-        const unsub = onSnapshot(q, snap => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as TwilioPhoneNumber));
-            list.sort((a, b) => {
-                if (a.isDefault && !b.isDefault) return -1;
-                if (!a.isDefault && b.isDefault) return 1;
-                return 0;
-            });
-            setNumbers(list);
-            setLoading(false);
-        });
-        return unsub;
-    }, [churchId]);
-    return { numbers, loading };
-}
-
-/** Returns true if the current user is allowed to see/use a given number. */
-function canUserSeeNumber(num: TwilioPhoneNumber, user: User): boolean {
-    return !num.allowedUserIds || num.allowedUserIds.length === 0 || num.allowedUserIds.includes(user.id);
-}
-
-function canUserUseFeature(num: TwilioPhoneNumber | null | undefined, user: User, featureKey: keyof NonNullable<TwilioPhoneNumber['permissions']>): boolean {
-    if (!num) return false;
-    if (num.allowedUserIds && num.allowedUserIds.length > 0 && !num.allowedUserIds.includes(user.id)) return false;
-    const featureIds = num.permissions?.[featureKey] || [];
-    return featureIds.length === 0 || featureIds.includes(user.id);
-}
 
 // --- NumberManager -----------------------------------------------------------
 // Admin-only panel for managing provisioned numbers.
