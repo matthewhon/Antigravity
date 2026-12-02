@@ -1145,10 +1145,12 @@ const RoleAdminView: React.FC<RoleAdminViewProps> = ({
   }, [church]);
 
   useEffect(() => {
-      if (initialTab === 'SMS') {
+      const urlTab = new URLSearchParams(window.location.search).get('tab');
+      const targetTab = urlTab || initialTab;
+      if (targetTab === 'SMS') {
           setActiveTab('Voip / Messaging');
-      } else if (initialTab && ['Team', 'Organization', 'Planning Center', 'Community', 'Widget Directory', 'Risk Profiles', 'Subscription', 'Mail Settings', 'Voip / Messaging'].includes(initialTab)) {
-          setActiveTab(initialTab as any);
+      } else if (targetTab && ['Team', 'Organization', 'Planning Center', 'Community', 'Widget Directory', 'Risk Profiles', 'Subscription', 'Mail Settings', 'Voip / Messaging'].includes(targetTab)) {
+          setActiveTab(targetTab as any);
       }
   }, [initialTab]);
 

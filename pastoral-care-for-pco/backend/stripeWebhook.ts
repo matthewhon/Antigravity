@@ -61,6 +61,8 @@ export function buildReceiptHtml(opts: {
     periodEnd: string;      // formatted date string
     invoiceUrl: string;     // Stripe-hosted invoice URL
     invoicePdfUrl?: string; // Optional direct PDF URL
+    logoUrl?: string;       // Application logo URL
+    subscriptionUrl?: string; // Deep link to church's subscription page in the app
     isSubscription?: boolean;
     lineItems?: ReceiptLineItem[];
     subtotalCents?: number;
@@ -79,6 +81,8 @@ export function buildReceiptHtml(opts: {
         periodEnd,
         invoiceUrl,
         invoicePdfUrl,
+        logoUrl = 'https://pastoralcare.barnabassoftware.com/logo-icon.png',
+        subscriptionUrl = 'https://pastoralcare.barnabassoftware.com/settings?tab=Subscription',
         isSubscription = true,
         lineItems = [],
         subtotalCents,
@@ -189,7 +193,9 @@ export function buildReceiptHtml(opts: {
         <!-- Header -->
         <tr>
           <td style="background:linear-gradient(135deg,#4f46e5,#7c3aed);padding:32px 40px;text-align:center;">
-            <div style="font-size:28px;margin-bottom:8px;">✅</div>
+            <div style="display:inline-block;background:#ffffff;border-radius:16px;padding:10px 14px;margin-bottom:14px;box-shadow:0 4px 14px rgba(15,23,42,0.18);">
+              <img src="${logoUrl}" alt="Pastoral Care for PCO" width="48" height="48" style="display:block;width:48px;height:48px;object-fit:contain;" />
+            </div>
             <div style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Payment Confirmed</div>
             <div style="font-size:14px;color:#c4b5fd;margin-top:6px;">Pastoral Care for PCO – Payment Receipt</div>
           </td>
@@ -248,17 +254,20 @@ export function buildReceiptHtml(opts: {
               </tr>
             </table>
 
-            <!-- Download button -->
+            <!-- Action buttons -->
             <div style="text-align:center;margin-bottom:28px;">
-              <a href="${invoiceUrl}" target="_blank" style="display:inline-block;background:#4f46e5;color:#ffffff;font-size:14px;font-weight:700;padding:14px 32px;border-radius:10px;text-decoration:none;letter-spacing:0.2px;">
+              <a href="${invoiceUrl}" target="_blank" style="display:inline-block;background:#4f46e5;color:#ffffff;font-size:14px;font-weight:700;padding:13px 26px;border-radius:10px;text-decoration:none;letter-spacing:0.2px;margin:4px 6px;">
                 📄 View &amp; Download Invoice
+              </a>
+              <a href="${subscriptionUrl}" target="_blank" style="display:inline-block;background:#ffffff;color:#4f46e5;border:1.5px solid #4f46e5;font-size:14px;font-weight:700;padding:12px 24px;border-radius:10px;text-decoration:none;letter-spacing:0.2px;margin:4px 6px;">
+                View Current Subscription
               </a>
               ${pdfLinkHtml}
             </div>
 
             <p style="margin:0;font-size:13px;color:#94a3b8;text-align:center;line-height:1.6;">
-              Questions about your subscription? Reply to this email or visit<br>
-              <a href="https://pastoralcare.barnabassoftware.com" style="color:#6366f1;">pastoralcare.barnabassoftware.com</a>
+              Questions about your subscription? Reply to this email or manage your plan at<br>
+              <a href="${subscriptionUrl}" style="color:#6366f1;">pastoralcare.barnabassoftware.com</a>
             </p>
 
           </td>
@@ -447,6 +456,10 @@ export async function sendInvoiceReceiptEmail(params: {
         return null;
     }
 
+    const appBaseUrl = (settings.apiBaseUrl || 'https://pastoralcare.barnabassoftware.com').trim().replace(/\/+$/, '');
+    const logoUrl = `${appBaseUrl}/logo-icon.png`;
+    const subscriptionUrl = `${appBaseUrl}/settings?tab=Subscription`;
+
     const html = buildReceiptHtml({
         churchName,
         planName,
@@ -457,6 +470,8 @@ export async function sendInvoiceReceiptEmail(params: {
         periodEnd,
         invoiceUrl,
         invoicePdfUrl,
+        logoUrl,
+        subscriptionUrl,
         isSubscription,
         lineItems: breakdown.lineItems,
         subtotalCents: breakdown.subtotalCents,
