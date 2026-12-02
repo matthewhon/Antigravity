@@ -1,4 +1,4 @@
-import { createHmac, createSign } from 'crypto';
+import { createHmac, createSign, randomUUID } from 'crypto';
 import http2 from 'http2';
 import { getAuth } from 'firebase-admin/auth';
 import { getMessaging } from 'firebase-admin/messaging';
@@ -670,11 +670,17 @@ export const handleVoiceRecordingStatus = async (req: any, res: any) => {
             const bucket = getStorage().bucket();
             const filePath = `voiceRecordings/${churchId}/${callSid}.mp3`;
             const file = bucket.file(filePath);
-            await file.save(media.buffer, { contentType: media.contentType || 'audio/mpeg' });
-            const [signedUrl] = await file.getSignedUrl({
-                action: 'read',
-                expires: Date.now() + 1000 * 60 * 60 * 24 * 365 * 5,
+            const downloadToken = randomUUID();
+            await file.save(media.buffer, {
+                contentType: media.contentType || 'audio/mpeg',
+                metadata: {
+                    cacheControl: 'public, max-age=31536000',
+                    metadata: {
+                        firebaseStorageDownloadTokens: downloadToken,
+                    },
+                },
             });
+            const signedUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(filePath)}?alt=media&token=${downloadToken}`;
 
             if (isVoicemail) {
                 const geminiResult = await transcribeVoicemailWithGemini(media.buffer, media.contentType || 'audio/mpeg');
