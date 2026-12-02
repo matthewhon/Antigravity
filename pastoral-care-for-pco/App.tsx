@@ -78,6 +78,7 @@ import { PublicFormView } from './components/PublicFormView';
 import { PublicCalendarView } from './components/PublicCalendarView';
 import { PublicContactView } from './components/PublicContactView';
 import { PublicGroupCareView } from './components/PublicGroupCareView';
+import { PublicGroupAttendanceView } from './components/PublicGroupAttendanceView';
 import { PublicVolunteerHistoryView } from './components/PublicVolunteerHistoryView';
 import { PublicBulletinView } from './components/PublicBulletinView';
 import { PublicGiftsTestView } from './components/PublicGiftsTestView';
@@ -1111,6 +1112,17 @@ const App: React.FC = () => {
   const groupCareMatch = window.location.pathname.match(/^\/group-care\/([^/]+)$/);
   if (groupCareMatch) {
     return <PublicGroupCareView sessionId={groupCareMatch[1]} />;
+  }
+
+  // ─── Public Group Leader Attendance Route (no auth required) ─────────────────
+  const groupAttendanceMatch = window.location.pathname.match(/^\/group-attendance\/([^/]+)(?:\/([^/]+))?$/);
+  if (groupAttendanceMatch) {
+    return (
+      <PublicGroupAttendanceView
+        churchId={groupAttendanceMatch[1]}
+        initialGroupId={groupAttendanceMatch[2]}
+      />
+    );
   }
 
   // ─── Public Volunteer History Route (no auth required) ───────────────────────

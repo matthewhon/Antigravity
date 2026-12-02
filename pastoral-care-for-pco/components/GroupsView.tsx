@@ -11,6 +11,8 @@ import { WidgetWrapper, StatCard } from './SharedUI';
 import { generateGroupsStrategy, generateGroupRiskAnalysis } from '../services/geminiService';
 import { calculateGroupHealth, DEFAULT_GROUP_RISK_SETTINGS } from '../services/riskService';
 import { pcoService } from '../services/pcoService';
+import { GroupAttendanceAdminModal } from './GroupAttendanceAdminModal';
+import { ClipboardCheck } from 'lucide-react';
 
 interface GroupsViewProps {
   data: GroupsDashboardData;
@@ -88,6 +90,7 @@ const GroupsView: React.FC<GroupsViewProps> = ({
   const [pcoLists, setPcoLists] = useState<{ id: string; name: string; totalPeople: number }[]>([]);
   const [selectedListId, setSelectedListId] = useState<string>('');
   const [isLoadingLists, setIsLoadingLists] = useState(false);
+  const [showAttendanceModal, setShowAttendanceModal] = useState(false);
 
   useEffect(() => {
       if (pcoConnected && churchId) {
@@ -1679,6 +1682,16 @@ const GroupsView: React.FC<GroupsViewProps> = ({
                 </button>
             )}
             
+            {pcoConnected && churchId && (
+                <button
+                    onClick={() => setShowAttendanceModal(true)}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] uppercase tracking-wide shadow-sm shadow-emerald-500/20 transition-colors"
+                >
+                    <ClipboardCheck size={14} />
+                    <span>Leader Attendance Link</span>
+                </button>
+            )}
+
             {pcoConnected && onSyncGroups && (
                 <button 
                     onClick={onSyncGroups}
@@ -1727,6 +1740,16 @@ const GroupsView: React.FC<GroupsViewProps> = ({
               </div>
           )}
       </div>
+
+      {churchId && (
+        <GroupAttendanceAdminModal
+          isOpen={showAttendanceModal}
+          onClose={() => setShowAttendanceModal(false)}
+          churchId={churchId}
+          groups={data.allGroups || []}
+          isDark={isDark}
+        />
+      )}
     </div>
   );
 };

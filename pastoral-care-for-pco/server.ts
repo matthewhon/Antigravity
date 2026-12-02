@@ -72,6 +72,20 @@ import { handleCanvaOAuthCallback, handleGetCanvaDesigns, handleTriggerCanvaExpo
 import { getVapidPublicKey, savePushSubscription, removePushSubscription, sendPushToUser } from './backend/webPushService';
 import { notifyTeamChatMessage } from './backend/teamChatNotify';
 import { handleFileProxy } from './backend/fileProxy';
+import {
+  getGroupAttendancePublicInfo,
+  lookupGroupAttendanceLeader,
+  getLeaderSessionData,
+  getGroupAttendanceRoster,
+  getGroupEventAttendance,
+  searchPeopleForVisitor,
+  submitGroupEventAttendance,
+  getGroupAttendanceSettings,
+  saveGroupAttendanceSettings,
+  listGroupAttendanceWorkflows,
+  listGroupAttendanceSubmissions,
+  retryGroupAttendanceSync
+} from './backend/groupAttendance.js';
 import { videoProcessingQueue } from './services/jobQueue.js';
 import { listForms, saveForm, deleteForm, getPublicForm, submitForm, syncAllSubmissions } from './backend/pcoForms.js';
 import { emailServicePlan } from './backend/servicePlanEmail.js';
@@ -506,6 +520,20 @@ async function startServer() {
     app.delete('/api/forms/:churchId/:formId', deleteForm);
     app.get('/api/public/form/:churchId/:formId', getPublicForm);
     app.post('/api/public/form/:churchId/:formId/submit', express.json(), submitForm);
+
+    // ─── Group Leader Attendance & Visitor Endpoints ─────────────────
+    app.get('/api/public/group-attendance/:churchId/info', getGroupAttendancePublicInfo);
+    app.post('/api/public/group-attendance/:churchId/auth/lookup', express.json(), lookupGroupAttendanceLeader);
+    app.get('/api/public/group-attendance/:churchId/session', getLeaderSessionData);
+    app.get('/api/public/group-attendance/:churchId/groups/:groupId/roster', getGroupAttendanceRoster);
+    app.get('/api/public/group-attendance/:churchId/groups/:groupId/events/:eventId/attendance', getGroupEventAttendance);
+    app.get('/api/public/group-attendance/:churchId/people-search', searchPeopleForVisitor);
+    app.post('/api/public/group-attendance/:churchId/groups/:groupId/events/:eventId/submit', express.json(), submitGroupEventAttendance);
+    app.get('/api/group-attendance/:churchId/settings', getGroupAttendanceSettings);
+    app.post('/api/group-attendance/:churchId/settings', express.json(), saveGroupAttendanceSettings);
+    app.get('/api/group-attendance/:churchId/workflows', listGroupAttendanceWorkflows);
+    app.get('/api/group-attendance/:churchId/submissions', listGroupAttendanceSubmissions);
+    app.post('/api/group-attendance/:churchId/submissions/:submissionId/retry-sync', express.json(), retryGroupAttendanceSync);
 
     // ─── Church Helper — Info Update Campaigns & Sessions ────────────
     app.get('/api/info-update-campaigns', async (req: any, res: any) => {

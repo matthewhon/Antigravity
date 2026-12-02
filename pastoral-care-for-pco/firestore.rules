@@ -14,6 +14,12 @@ rules_version = '2';
 //   - messages/{messageId}, aiSuggestions/{suggestionId}
 // - voiceCalls/{callSid}: churchId, smsNumberId, personId, direction, from, to,
 //   status, durationSec, recordingUrl, handledByUserId, createdAt, endedAt (server-only)
+// - group_attendance_sessions/{sessionId}: churchId, leaderPersonId, leaderPhone,
+//   groupIds, expiresAt, createdAt (server-only via Admin SDK)
+// - group_attendance_submissions/{submissionId}: churchId, groupId, meetingDate,
+//   attendees, visitors, submittedBy, submittedAt (server-only via Admin SDK)
+// - group_attendance_settings/{churchId}: churchId, defaultVisitorWorkflowId,
+//   defaultVisitorWorkflowName, defaultAddVisitorToGroup, updatedAt (server-managed writes)
 // - Tenant-scoped collections: all include `churchId` (string)
 // ===============================================================
 
@@ -597,6 +603,22 @@ service cloud.firestore {
         request.resource.data.status in ['pending', 'contacted', 'no-answer', 'released']
       );
       allow delete: if isDocInUserChurch();
+    }
+
+    // ===============================================================
+    // Group Leader Attendance (Server-Managed via Admin SDK)
+    // ===============================================================
+    match /group_attendance_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    match /group_attendance_submissions/{submissionId} {
+      allow read, write: if false;
+    }
+
+    match /group_attendance_settings/{churchId} {
+      allow read: if isSameChurch(churchId);
+      allow write: if false;
     }
 
     // ===============================================================
