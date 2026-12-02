@@ -58,15 +58,15 @@ export const VoiceToolView: React.FC<VoiceToolViewProps> = ({
     }
 
     return (
-        <div className="flex-1 overflow-y-auto p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-4">
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+        <div className="flex-1 min-h-0 flex flex-col w-full overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between px-4 lg:px-6 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
                         <PhoneCall className="w-5 h-5" />
                     </div>
-                    <div>
-                        <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">Voice Call Flows</h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="min-w-0">
+                        <h2 className="text-base font-black text-slate-900 dark:text-white tracking-tight truncate">Voice Call Flows</h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                             Build drag-and-drop IVR menus, voice agent recordings, extension routing, and voicemail fallbacks.
                         </p>
                     </div>

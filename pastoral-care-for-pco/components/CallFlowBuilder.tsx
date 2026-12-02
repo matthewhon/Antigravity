@@ -632,9 +632,9 @@ const CallFlowBuilderInner: React.FC<CallFlowBuilderProps> = ({
     const selectedData = (selectedNode?.data?.nodeData as Record<string, any>) || {};
 
     return (
-        <div className="flex flex-col h-[760px] rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-xl">
+        <div className="flex-1 min-h-0 flex flex-col w-full overflow-hidden bg-white dark:bg-slate-950">
             {/* Top Bar */}
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-3">
+            <div className="shrink-0 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                     <select
                         value={activeFlowId}
@@ -731,9 +731,9 @@ const CallFlowBuilderInner: React.FC<CallFlowBuilderProps> = ({
             </div>
 
             {/* Body: Palette + Canvas + Inspector */}
-            <div className="flex-1 flex min-h-0">
+            <div className="flex-1 flex min-h-0 overflow-hidden">
                 {/* Left Palette */}
-                <div className="w-56 border-r border-slate-200 dark:border-slate-800 p-3 space-y-2 overflow-y-auto bg-slate-50/70 dark:bg-slate-900/50">
+                <div className="w-56 shrink-0 border-r border-slate-200 dark:border-slate-800 p-3 space-y-2 overflow-y-auto bg-slate-50/70 dark:bg-slate-900/50">
                     <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 px-1">
                         Drag Blocks to Canvas
                     </p>
@@ -788,7 +788,7 @@ const CallFlowBuilderInner: React.FC<CallFlowBuilderProps> = ({
                 </div>
 
                 {/* Center Canvas */}
-                <div ref={reactFlowWrapper} className="flex-1 relative">
+                <div ref={reactFlowWrapper} className="flex-1 min-w-0 h-full relative">
                     {!activeFlowId ? (
                         <div className="h-full flex flex-col items-center justify-center text-center p-8">
                             <Bot className="w-12 h-12 text-indigo-300 mb-3" />
@@ -881,7 +881,7 @@ const CallFlowBuilderInner: React.FC<CallFlowBuilderProps> = ({
 
                 {/* Right Inspector */}
                 {selectedEdge && !selectedNode && (
-                    <div className="w-80 border-l border-slate-200 dark:border-slate-800 p-4 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/50 space-y-4">
+                    <div className="w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 p-4 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/50 space-y-4">
                         <div className="flex items-center justify-between">
                             <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
                                 Selected Link
@@ -927,7 +927,7 @@ const CallFlowBuilderInner: React.FC<CallFlowBuilderProps> = ({
                 )}
 
                 {selectedNode && selectedType && (
-                    <div className="w-80 border-l border-slate-200 dark:border-slate-800 p-4 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/50 space-y-4">
+                    <div className="w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 p-4 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/50 space-y-4">
                         <div className="flex items-center justify-between">
                             <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
                                 {NODE_META[selectedType].title}
