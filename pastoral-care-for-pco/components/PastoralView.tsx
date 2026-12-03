@@ -4,7 +4,8 @@ import {
     AttendanceData, PeopleDashboardData, GivingAnalytics, GroupsDashboardData, 
     CensusStats, PcoPerson, User, Church, PastoralNote, PrayerRequest,
     DetailedDonation, ServicesDashboardData, PcoCheckInRecord,
-    SmsConversation, SmsTag, CareFollowUpLog, StatusChangeRecord
+    SmsConversation, SmsTag, CareFollowUpLog, StatusChangeRecord,
+    LifeStressEvent, LifeStressAssessment
 } from '../types';
 import { MembershipHistoryWidget } from './MembershipHistoryWidget';
 import { db } from '../services/firebase';
@@ -42,6 +43,9 @@ import { CareVulnerabilityWidget } from './widgets/CareVulnerabilityWidget';
 import { CareCoverageVelocityWidget } from './widgets/CareCoverageVelocityWidget';
 import { DiscipleshipPathwayWidget } from './widgets/DiscipleshipPathwayWidget';
 import { PastoralEngagementModal } from './PastoralEngagementModal';
+import { StressWeatherMapWidget } from './widgets/StressWeatherMapWidget';
+import { SendAssessmentModal } from './SendAssessmentModal';
+import { lifeStressService } from '../services/lifeStressService';
 import Markdown from 'react-markdown';
 
 interface PastoralViewProps {
@@ -437,6 +441,21 @@ export const PastoralView: React.FC<PastoralViewProps> = ({
   const [isAddingNote, setIsAddingNote] = useState(false);
   const [isAddingPrayer, setIsAddingPrayer] = useState(false);
 
+  // Holmes-Rahe Life Stress & Pastoral Care State
+  const [lifeStressEvents, setLifeStressEvents] = useState<LifeStressEvent[]>([]);
+  const [lifeStressAssessments, setLifeStressAssessments] = useState<LifeStressAssessment[]>([]);
+  const [showSendLifeCheckModal, setShowSendLifeCheckModal] = useState(false);
+
+  const canAccessLifeStress = !!(
+    user?.roles?.some(r => ['Church Admin', 'Pastor', 'Pastoral Care', 'System Administration'].includes(r))
+  );
+
+  const refreshLifeStressData = () => {
+    if (!church?.id || !canAccessLifeStress) return;
+    lifeStressService.getEventsForChurch(church.id).then(setLifeStressEvents).catch(() => {});
+    lifeStressService.getAssessmentsForChurch(church.id).then(setLifeStressAssessments).catch(() => {});
+  };
+
   // Assessment Analytics & Pastoral Engagement State
   const [assessmentAnalytics, setAssessmentAnalytics] = useState<AssessmentAggregates | null>(null);
   const [selectedEngagementPerson, setSelectedEngagementPerson] = useState<{
@@ -552,6 +571,10 @@ export const PastoralView: React.FC<PastoralViewProps> = ({
           });
           firestore.getPrayerRequests(church.id, 'Active').then(setPrayerRequests);
           firestore.getCareFollowUpLog(church.id).then(setFollowUpLog);
+          if (canAccessLifeStress) {
+              lifeStressService.getEventsForChurch(church.id).then(setLifeStressEvents).catch(() => {});
+              lifeStressService.getAssessmentsForChurch(church.id).then(setLifeStressAssessments).catch(() => {});
+          }
 
           // Fetch SMS conversations + tags for Recommended Follow-Ups (prayer detection signal)
           import('firebase/firestore').then(({ collection, query, where, getDocs }) => {
@@ -1838,6 +1861,23 @@ export const PastoralView: React.FC<PastoralViewProps> = ({
                   </div>
               );
           
+          case 'care_stress_weather_map':
+              if (!canAccessLifeStress) return null;
+              return (
+                  <StressWeatherMapWidget
+                      churchId={church.id}
+                      events={lifeStressEvents}
+                      assessments={lifeStressAssessments}
+                      allPeople={peopleData?.allPeople || []}
+                      settings={church.lifeStressSettings}
+                      currentUser={user}
+                      onRefresh={refreshLifeStressData}
+                      onSendCheckIn={() => setShowSendLifeCheckModal(true)}
+                      onOpenPersonProfile={(pid) => window.dispatchEvent(new CustomEvent('openPersonProfile', { detail: pid }))}
+                      onRemove={() => handleRemoveWidget(id)}
+                  />
+              );
+
           case 'care_recommended_followups':
               return (
                   <RecommendedFollowUpsWidget
@@ -1847,6 +1887,8 @@ export const PastoralView: React.FC<PastoralViewProps> = ({
                       conversations={smsConversations}
                       smsTags={smsTags}
                       followUpLog={followUpLog}
+                      lifeStressEvents={canAccessLifeStress ? lifeStressEvents : []}
+                      lifeStressSettings={church.lifeStressSettings}
                       onMarkFollowedUp={handleMarkFollowedUp}
                       onDismiss={handleDismiss}
                       onRemove={() => handleRemoveWidget(id)}
@@ -1950,6 +1992,7 @@ export const PastoralView: React.FC<PastoralViewProps> = ({
           <div className="h-[calc(100vh-250px)] min-h-[600px]">
               <PastoralCalendar 
                   people={peopleData?.allPeople || []} 
+                  lifeStressEvents={canAccessLifeStress ? lifeStressEvents : []}
                   headerControl={
                       <button 
                           onClick={() => setIsEmbedModalOpen(true)}
@@ -2190,6 +2233,17 @@ export const PastoralView: React.FC<PastoralViewProps> = ({
           discStyle={selectedEngagementPerson.discStyle}
           mbtiType={selectedEngagementPerson.mbtiType}
           onClose={() => setSelectedEngagementPerson(null)}
+        />
+      )}
+
+      {showSendLifeCheckModal && (
+        <SendAssessmentModal
+          isOpen={showSendLifeCheckModal}
+          onClose={() => setShowSendLifeCheckModal(false)}
+          assessmentType="life_stress"
+          church={church}
+          user={user}
+          allPeople={peopleData?.allPeople || []}
         />
       )}
 

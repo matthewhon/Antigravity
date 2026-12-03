@@ -3,7 +3,10 @@ import { createPortal } from 'react-dom';
 import { Drawer } from './Drawer';
 import { firestore } from '../services/firestoreService';
 import { pcoService } from '../services/pcoService';
-import { PcoPerson, RiskChangeRecord, PastoralNote, PcoGroup, PrayerRequest, DetailedDonation, User, ServicesTeam, PcoRegistrationEvent, PcoRegistrationAttendee, GiftsTestResponse, MbtiTestResponse, DiscTestResponse } from '../types';
+import { PcoPerson, RiskChangeRecord, PastoralNote, PcoGroup, PrayerRequest, DetailedDonation, User, ServicesTeam, PcoRegistrationEvent, PcoRegistrationAttendee, GiftsTestResponse, MbtiTestResponse, DiscTestResponse, LifeStressEvent } from '../types';
+import { lifeStressService } from '../services/lifeStressService';
+import { LifeEventsPanel } from './LifeEventsPanel';
+import { SendAssessmentModal } from './SendAssessmentModal';
 import { SPIRITUAL_GIFTS_DEFINITIONS, SPIRITUAL_GIFTS_QUESTIONS } from '../constants/spiritualGiftsTestData';
 import { MBTI_TYPE_PROFILES, MBTI_QUESTIONS } from '../constants/mbtiTestData';
 import { DISC_PROFILES, DISC_QUESTIONS, DISC_DIMENSIONS_INFO, DiscDimension } from '../constants/discTestData';
@@ -154,7 +157,13 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({ person
   const [selectedDiscModal, setSelectedDiscModal] = useState<DiscTestResponse | null>(null);
   const [copiedDiscLink, setCopiedDiscLink] = useState(false);
   const [showEngagementModal, setShowEngagementModal] = useState<boolean>(false);
+  const [lifeStressEvents, setLifeStressEvents] = useState<LifeStressEvent[]>([]);
+  const [showSendLifeCheckModal, setShowSendLifeCheckModal] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
+
+  const canAccessLifeStress = !!(
+    user?.roles?.some(r => ['Church Admin', 'Pastor', 'Pastoral Care', 'System Administration'].includes(r))
+  );
 
   // Suggestion selections & actions
   const [showNextStepsModal, setShowNextStepsModal] = useState<boolean>(false);
@@ -337,8 +346,9 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({ person
       setGiftsResponses([]);
       setMbtiResponses([]);
       setDiscResponses([]);
+      setLifeStressEvents([]);
       try {
-        const [people, changes, personNotes, outreachSlots, fetchedGroups, fetchedPrayers, fetchedDonations, fetchedTeams, fetchedRegistrations, fetchedAttendees, fetchedGifts, fetchedMbti, fetchedDisc] = await Promise.all([
+        const [people, changes, personNotes, outreachSlots, fetchedGroups, fetchedPrayers, fetchedDonations, fetchedTeams, fetchedRegistrations, fetchedAttendees, fetchedGifts, fetchedMbti, fetchedDisc, fetchedLifeStress] = await Promise.all([
           firestore.getPeople(churchId),
           firestore.getPersonRiskTimeline(churchId, personId),
           firestore.getPastoralNotes(churchId, personId),
@@ -352,7 +362,9 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({ person
           firestore.getGiftsTestResponses(churchId),
           firestore.getMbtiResponses(churchId),
           firestore.getDiscResponses(churchId),
+          canAccessLifeStress ? lifeStressService.getEventsForPerson(churchId, personId) : Promise.resolve([]),
         ]);
+        setLifeStressEvents(fetchedLifeStress || []);
         setAllPeople(people);
         setGroups(fetchedGroups);
         setPrayerRequests(fetchedPrayers);
@@ -2021,6 +2033,34 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({ person
                 </div>
               )}
             </div>
+          )}
+
+          {/* ── Holmes-Rahe Life Stress & Pastoral Care ── */}
+          {canAccessLifeStress && person && (
+            <LifeEventsPanel
+              churchId={churchId}
+              person={person}
+              allPeople={allPeople}
+              events={lifeStressEvents}
+              onEventsChange={setLifeStressEvents}
+              settings={church?.lifeStressSettings}
+              currentUser={user}
+              recentNotes={notes}
+              recentPrayers={personPrayerRequests}
+              onSendCheckIn={() => setShowSendLifeCheckModal(true)}
+            />
+          )}
+
+          {showSendLifeCheckModal && church && user && person && (
+            <SendAssessmentModal
+              isOpen={showSendLifeCheckModal}
+              onClose={() => setShowSendLifeCheckModal(false)}
+              assessmentType="life_stress"
+              church={church}
+              user={user}
+              allPeople={allPeople}
+              initialPersonId={person.id}
+            />
           )}
 
           {/* ── Prayer Requests ── */}

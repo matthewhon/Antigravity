@@ -84,6 +84,7 @@ import { PublicBulletinView } from './components/PublicBulletinView';
 import { PublicGiftsTestView } from './components/PublicGiftsTestView';
 import { PublicMbtiTestView } from './components/PublicMbtiTestView';
 import { PublicDiscTestView } from './components/PublicDiscTestView';
+import { PublicLifeStressView } from './components/PublicLifeStressView';
 import { PublicNewsletterView } from './components/PublicNewsletterView';
 import { ToolsView } from './components/ToolsView';
 import { SmsWorkflowsManager } from './components/MessagingModule';
@@ -1149,6 +1150,13 @@ const App: React.FC = () => {
   const discMatch = window.location.pathname.match(/^\/disc-test\/([^/]+)/);
   if (discMatch) {
     return <PublicDiscTestView churchId={discMatch[1]} />;
+  }
+
+  // ─── Public Life Season & Care Check-In Route (Holmes-Rahe, no auth required) ──
+  const lifeCheckMatch = window.location.pathname.match(/^\/life-check\/([^/]+)/);
+  if (lifeCheckMatch) {
+    const isEmbedded = window.location.search.includes('embedded=true');
+    return <PublicLifeStressView churchId={lifeCheckMatch[1]} isEmbedded={isEmbedded} />;
   }
 
   // ─── Public Newsletter / Subscribe Route (no auth required) ─────────────────

@@ -1,11 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
     Users, AlertTriangle, ShieldAlert, Heart, Calendar, 
     Clock, Sparkles, ChevronRight, MessageSquare, Download,
     CheckCircle2, Flame, UserX, UserCheck, Layers, Coffee
 } from 'lucide-react';
 import { useTenantData } from '../contexts/TenantDataContext';
-import { PcoPerson, ServicesTeam, ServicePlanSnapshot } from '../types';
+import { PcoPerson, ServicesTeam, ServicePlanSnapshot, LifeStressEvent } from '../types';
+import { lifeStressService, computeAllPersonStressSummaries } from '../services/lifeStressService';
 
 interface VolunteerFatigueWidgetProps {
     onSelectPerson?: (personId: string) => void;
@@ -16,10 +17,29 @@ export const VolunteerFatigueWidget: React.FC<VolunteerFatigueWidgetProps> = ({
     onSelectPerson,
     onSendMessage
 }) => {
-    const { church, people = [], teams = [], servicesData } = useTenantData();
+    const { church, user, people = [], teams = [], servicesData } = useTenantData();
 
     const [riskFilter, setRiskFilter] = useState<'all' | 'high' | 'multi_role' | 'consecutive'>('all');
     const [searchQuery, setSearchQuery] = useState('');
+    const [lifeStressEvents, setLifeStressEvents] = useState<LifeStressEvent[]>([]);
+
+    const canAccessLifeStress = !!(
+        user?.roles?.some(r => ['Church Admin', 'Pastor', 'Pastoral Care', 'System Administration'].includes(r))
+    );
+
+    useEffect(() => {
+        if (!church?.id || !canAccessLifeStress) return;
+        let mounted = true;
+        lifeStressService.getEventsForChurch(church.id).then(evs => {
+            if (mounted) setLifeStressEvents(evs);
+        });
+        return () => { mounted = false; };
+    }, [church?.id, canAccessLifeStress]);
+
+    const stressSummaryMap = useMemo(
+        () => computeAllPersonStressSummaries(lifeStressEvents, church?.lifeStressSettings),
+        [lifeStressEvents, church?.lifeStressSettings]
+    );
 
     const consecutiveWeeksLimit = church?.riskSettings?.targets?.burnoutConsecutiveWeeks ?? 3;
     const max90DayServing = church?.riskSettings?.targets?.burnout90DayMax ?? 6;
@@ -51,11 +71,15 @@ export const VolunteerFatigueWidget: React.FC<VolunteerFatigueWidgetProps> = ({
             const uniqueTeams = new Set(recent.map(s => s.teamName).filter(Boolean));
             const isMultiRole = uniqueTeams.size >= multiTeamLimit || servingCount90 >= (max90DayServing + 2);
 
-            // Calculate fatigue score (0-100)
-            let fatigueScore = Math.min(100, Math.round((servingCount90 / 12) * 60 + (isMultiRole ? 25 : 0) + (isConsecutiveHeavy ? 20 : 0)));
+            // Calculate fatigue score (0-100), boosted if volunteer carries heavy Holmes-Rahe life stress
+            const stress = stressSummaryMap[p.id];
+            const hasLifeStressGuardrail = !!(stress && stress.needsPastoralCare);
+            const lifeStressBoost = stress?.tier === 'urgent' ? 30 : stress?.tier === 'priority' ? 25 : stress?.tier === 'moderate' ? 15 : 0;
+
+            let fatigueScore = Math.min(100, Math.round((servingCount90 / 12) * 60 + (isMultiRole ? 25 : 0) + (isConsecutiveHeavy ? 20 : 0) + lifeStressBoost));
             if (fatigueScore === 0) fatigueScore = 15;
 
-            const isHighRisk = fatigueScore >= 70 || stats.riskLevel === 'High';
+            const isHighRisk = fatigueScore >= 70 || stats.riskLevel === 'High' || stress?.tier === 'urgent' || stress?.tier === 'priority';
 
             if (isHighRisk) highRiskCount++;
             if (isMultiRole) multiRoleCount++;
@@ -73,6 +97,8 @@ export const VolunteerFatigueWidget: React.FC<VolunteerFatigueWidgetProps> = ({
                 isMultiRole,
                 isHighRisk,
                 fatigueScore,
+                lifeStressLcu: stress?.rollingLcu || 0,
+                hasLifeStressGuardrail,
                 riskLevel: isHighRisk ? 'Critical / High' : fatigueScore >= 45 ? 'Moderate' : 'Healthy',
                 nextServiceDate: stats.nextServiceDate || 'Upcoming Sunday'
             });
@@ -87,7 +113,7 @@ export const VolunteerFatigueWidget: React.FC<VolunteerFatigueWidgetProps> = ({
             multiRoleCount,
             consecutiveCount
         };
-    }, [people]);
+    }, [people, stressSummaryMap]);
 
     // Forward-Looking Roster Coverage Forecast
     const rosterCoverage = useMemo(() => {
@@ -315,11 +341,19 @@ export const VolunteerFatigueWidget: React.FC<VolunteerFatigueWidgetProps> = ({
                                                     {v.name.charAt(0)}
                                                 </div>
                                                 <div>
-                                                    <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                                    <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
                                                         {v.name}
                                                         {v.isConsecutiveHeavy && (
                                                             <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-500 font-bold">
                                                                 Consecutive
+                                                            </span>
+                                                        )}
+                                                        {v.hasLifeStressGuardrail && (
+                                                            <span
+                                                                className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 font-black"
+                                                                title="High Holmes-Rahe Life Stress — consider offering a serving break"
+                                                            >
+                                                                ❤️‍🩹 {v.lifeStressLcu} LCU · Offer Break
                                                             </span>
                                                         )}
                                                     </p>

@@ -13,6 +13,7 @@ import ChurchRiskSettingsView from './ChurchRiskSettingsView';
 import GroupRiskSettingsView from './GroupRiskSettingsView';
 import DonorLifecycleSettingsView from './DonorLifecycleSettingsView';
 import NeedsAttentionSettingsView from './NeedsAttentionSettingsView';
+import { LifeStressSettingsView } from './LifeStressSettingsView';
 import { SubscriptionSettingsView } from './SubscriptionSettingsView';
 import { TenantVariablesPanel } from './TenantVariablesManager';
 import { ALL_WIDGETS } from '../constants/widgetRegistry';
@@ -2899,6 +2900,11 @@ const RoleAdminView: React.FC<RoleAdminViewProps> = ({
                 <NeedsAttentionSettingsView
                     settings={church.needsAttentionSettings}
                     onSave={(s) => onUpdateChurch && onUpdateChurch({ needsAttentionSettings: s })}
+                />
+
+                <LifeStressSettingsView
+                    settings={church.lifeStressSettings}
+                    onSave={(s) => onUpdateChurch && onUpdateChurch({ lifeStressSettings: s })}
                 />
             </div>
         )}

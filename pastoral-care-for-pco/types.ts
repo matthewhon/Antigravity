@@ -359,6 +359,7 @@ export interface Church {
     groupRiskSettings?: GroupRiskSettings;
     donorLifecycleSettings?: DonorLifecycleSettings;
     needsAttentionSettings?: NeedsAttentionSettings;
+    lifeStressSettings?: LifeStressSettings;
     subscription?: { status: string, planId: string, currentPeriodEnd?: number, customerId?: string };
     /** Number of unique people active in the last 60 days (gave, served, checked-in, or attended a group). */
     activePeopleCount?: number;
@@ -3600,3 +3601,143 @@ export interface ReportRecipe extends RecipeBase {
 
 export type Recipe = WorkflowRecipe | FormRecipe | ReportRecipe;
 
+
+// ============================================================================
+// Holmes-Rahe Stress Scale & Pastoral Care Types
+// ============================================================================
+
+export type LifeStressCategory =
+    | 'loss_grief'
+    | 'family_marriage'
+    | 'health'
+    | 'work_finance'
+    | 'legal_crisis'
+    | 'transitions'
+    | 'lifestyle_church';
+
+export type LifeStressTier = 'low' | 'moderate' | 'priority' | 'urgent';
+
+export type LifeStressEventSource =
+    | 'staff'
+    | 'self_assessment'
+    | 'ai_suggested'
+    | 'pco_detected';
+
+export interface HolmesRaheEventDefinition {
+    id: string;
+    rank: number;
+    label: string;
+    lcu: number;
+    category: LifeStressCategory;
+    defaultImmediateCare: boolean;
+    isSensitive: boolean;
+    householdPropagatable: boolean;
+    isModernExtension?: boolean;
+    /** Day offsets for Grief & Milestone "Echo" reminders on PastoralCalendar (e.g. [14, 30, 90, 365]). */
+    echoFollowUpDays?: number[];
+    /** Practical pastoral care playbook steps suggested when this event is logged. */
+    carePlaybook?: string[];
+}
+
+export interface LifeStressSettings {
+    enabled: boolean;
+    /** Rolling window in months (standard Holmes-Rahe is 12). */
+    windowMonths: number;
+    /** 'rolling' = full LCU within window; 'gradual_decay' = 100% first half, 50% second half. */
+    decayMode: 'rolling' | 'gradual_decay';
+    /** Default 150 (Moderate Risk). */
+    moderateThreshold: number;
+    /** Default 300 (High Risk). */
+    highThreshold: number;
+    /** Include modern & ministry-specific extensions alongside classic 43 items. */
+    enableModernExtensions: boolean;
+    /** Event IDs that immediately trigger Priority Pastoral Care even if rolling LCU < moderateThreshold. */
+    immediateCareEventIds: string[];
+    notifyOnCareRequest?: boolean;
+    notifyOnHighTier?: boolean;
+}
+
+export interface LifeStressEvent {
+    id: string;
+    churchId: string;
+    personId: string;
+    personName: string;
+    eventId: string;
+    eventLabel: string;
+    lcu: number;
+    category: LifeStressCategory;
+    /** YYYY-MM-DD when the life event occurred */
+    occurredAt: string;
+    /** Epoch ms when logged */
+    loggedAt: number;
+    updatedAt?: number;
+    loggedByUserId: string;
+    loggedByName: string;
+    source: LifeStressEventSource;
+    notes?: string;
+    isConfidential: boolean;
+    careRequested?: boolean;
+    preferredContactMethod?: 'sms' | 'call' | 'visit' | 'prayer_only';
+    assessmentId?: string;
+    propagatedFromPersonId?: string;
+    status: 'active' | 'resolved' | 'archived';
+}
+
+export interface LifeStressAssessment {
+    id: string;
+    churchId: string;
+    personId?: string | null;
+    name: string;
+    email?: string | null;
+    phone?: string | null;
+    selectedEventIds: string[];
+    totalLcu: number;
+    tier: LifeStressTier;
+    wantsPastoralCare: boolean;
+    preferredContactMethod?: 'sms' | 'call' | 'visit' | 'prayer_only';
+    memberNote?: string | null;
+    submittedAt: number;
+    reviewedBy?: string | null;
+    reviewedAt?: number | null;
+    convertedToEvents?: boolean;
+}
+
+export interface PersonStressSummary {
+    personId: string;
+    personName: string;
+    rollingLcu: number;
+    tier: LifeStressTier;
+    needsPastoralCare: boolean;
+    hasImmediateCareEvent: boolean;
+    hasCareRequest: boolean;
+    immediateEventLabels: string[];
+    activeEventCount: number;
+    activeEvents: LifeStressEvent[];
+    latestEventDate: string | null;
+    recommendedPlaybook: string[];
+}
+
+export interface CongregationalStressSummary {
+    totalCongregationCount: number;
+    trackedPeopleCount: number;
+    flaggedPeopleCount: number;
+    totalActiveEvents: number;
+    averageLcuOfTracked: number;
+    tierCounts: Record<LifeStressTier, number>;
+    categoryCounts: Record<LifeStressCategory, number>;
+    topEvents: Array<{ eventId: string; label: string; count: number; lcu: number }>;
+    windowMonths: number;
+}
+
+export interface GriefEchoReminder {
+    id: string;
+    sourceEventId: string;
+    personId: string;
+    personName: string;
+    eventLabel: string;
+    milestoneLabel: string;
+    offsetDays: number;
+    date: string; // YYYY-MM-DD
+    lcu: number;
+    isOverdue: boolean;
+}

@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { PeopleDashboardData, PcoGroup, GivingAnalytics, SmsConversation, SmsTag, LifecycleDonor, CareFollowUpLog } from '../types';
+import { PeopleDashboardData, PcoGroup, GivingAnalytics, SmsConversation, SmsTag, LifecycleDonor, CareFollowUpLog, LifeStressEvent, LifeStressSettings } from '../types';
+import { computeAllPersonStressSummaries, getStressTierMeta } from '../services/lifeStressService';
 import { WidgetWrapper } from './SharedUI';
 import { MessageSquare, Check, X, RotateCcw, Mail, Phone, User } from 'lucide-react';
 
@@ -7,7 +8,7 @@ import { MessageSquare, Check, X, RotateCcw, Mail, Phone, User } from 'lucide-re
 // Types
 // ---------------------------------------------------------------------------
 
-type SignalType = 'prayer' | 'birthday' | 'anniversary' | 'lapsed' | 'inactive' | 'group_absence';
+type SignalType = 'life_stress' | 'prayer' | 'birthday' | 'anniversary' | 'lapsed' | 'inactive' | 'group_absence';
 type FilterType = 'all' | SignalType;
 type Priority = 'high' | 'medium_high' | 'medium';
 
@@ -62,6 +63,7 @@ const SIGNAL_META: Record<SignalType, {
     badgeBg: string;
     badgeText: string;
 }> = {
+    life_stress:   { label: 'Life Stress',    emoji: '❤️‍🩹', badgeBg: 'bg-rose-100 dark:bg-rose-950/60',      badgeText: 'text-rose-700 dark:text-rose-300'   },
     prayer:        { label: 'Needs Prayer',   emoji: '🙏', badgeBg: 'bg-violet-100 dark:bg-violet-950/40', badgeText: 'text-violet-700 dark:text-violet-300' },
     inactive:      { label: 'Inactive Donor', emoji: '🚨', badgeBg: 'bg-rose-100 dark:bg-rose-950/40',    badgeText: 'text-rose-700 dark:text-rose-400'   },
     group_absence: { label: 'Group Absence',  emoji: '👥', badgeBg: 'bg-amber-100 dark:bg-amber-950/40',  badgeText: 'text-amber-700 dark:text-amber-400' },
@@ -74,6 +76,7 @@ const PRIORITY_ORDER: Record<Priority, number> = { high: 0, medium_high: 1, medi
 
 const FILTERS: { key: FilterType; label: string }[] = [
     { key: 'all',          label: 'All' },
+    { key: 'life_stress',  label: '❤️‍🩹 Life Stress' },
     { key: 'prayer',       label: '🙏 Prayer' },
     { key: 'inactive',     label: '🚨 Inactive Donor' },
     { key: 'group_absence',label: '👥 Group Absence' },
@@ -227,6 +230,8 @@ interface RecommendedFollowUpsWidgetProps {
     conversations: SmsConversation[];
     smsTags: SmsTag[];
     followUpLog: CareFollowUpLog[];
+    lifeStressEvents?: LifeStressEvent[];
+    lifeStressSettings?: LifeStressSettings;
     onMarkFollowedUp: (personId: string) => void;
     onDismiss: (personId: string, signal: SignalType) => void;
     onRemove: () => void;
@@ -243,6 +248,8 @@ export const RecommendedFollowUpsWidget: React.FC<RecommendedFollowUpsWidgetProp
     conversations,
     smsTags,
     followUpLog,
+    lifeStressEvents = [],
+    lifeStressSettings,
     onMarkFollowedUp,
     onDismiss,
     onRemove,
@@ -435,11 +442,40 @@ export const RecommendedFollowUpsWidget: React.FC<RecommendedFollowUpsWidgetProp
     }, [groups, peopleData, personMap]);
 
     // -----------------------------------------------------------------------
+    // 0. Holmes-Rahe Life Stress — urgent/priority/moderate care flags
+    // -----------------------------------------------------------------------
+    const lifeStressItems = useMemo<FollowUpItem[]>(() => {
+        if (!lifeStressEvents || lifeStressEvents.length === 0) return [];
+        const summaries = Object.values(
+            computeAllPersonStressSummaries(lifeStressEvents, lifeStressSettings)
+        ).filter(s => s.needsPastoralCare);
+
+        return summaries.map(s => {
+            const person = peopleData?.allPeople.find(p => p.id === s.personId);
+            const contact = personMap.get(s.personId);
+            const tierMeta = getStressTierMeta(s.tier);
+            const topEvent = s.activeEvents[0]?.eventLabel || 'Life transition';
+            return {
+                personId: s.personId,
+                personName: person?.name || s.personName,
+                personAvatar: person?.avatar,
+                signal: 'life_stress' as SignalType,
+                priority: (s.tier === 'urgent' || s.tier === 'priority' ? 'high' : 'medium_high') as Priority,
+                badgeLabel: `${tierMeta.shortLabel} · ${s.rollingLcu} LCU`,
+                detail: s.hasCareRequest
+                    ? `Requested pastoral care • ${topEvent}`
+                    : `${s.activeEventCount} life ${s.activeEventCount === 1 ? 'event' : 'events'} (e.g., ${topEvent})`,
+                ...contact,
+            };
+        });
+    }, [lifeStressEvents, lifeStressSettings, peopleData, personMap]);
+
+    // -----------------------------------------------------------------------
     // Merge & deduplicate — highest priority signal per person
     // -----------------------------------------------------------------------
     const allItems = useMemo<FollowUpItem[]>(() => {
         const combined = [
-            ...prayerItems, ...inactiveItems, ...groupAbsenceItems,
+            ...lifeStressItems, ...prayerItems, ...inactiveItems, ...groupAbsenceItems,
             ...lapsedItems, ...birthdayItems, ...anniversaryItems,
         ];
         const byPerson = new Map<string, FollowUpItem>();
@@ -452,7 +488,7 @@ export const RecommendedFollowUpsWidget: React.FC<RecommendedFollowUpsWidgetProp
         return Array.from(byPerson.values()).sort(
             (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
         );
-    }, [prayerItems, inactiveItems, groupAbsenceItems, lapsedItems, birthdayItems, anniversaryItems]);
+    }, [lifeStressItems, prayerItems, inactiveItems, groupAbsenceItems, lapsedItems, birthdayItems, anniversaryItems]);
 
     // -----------------------------------------------------------------------
     // Apply follow-up / dismiss filtering

@@ -20,6 +20,15 @@ rules_version = '2';
 //   attendees, visitors, submittedBy, submittedAt (server-only via Admin SDK)
 // - group_attendance_settings/{churchId}: churchId, defaultVisitorWorkflowId,
 //   defaultVisitorWorkflowName, defaultAddVisitorToGroup, updatedAt (server-managed writes)
+// - life_stress_events/{docId}: id, churchId, personId, personName, eventId, eventLabel,
+//   lcu (1..150), category, occurredAt, loggedAt, updatedAt, loggedByUserId, loggedByName,
+//   source ('staff'|'self_assessment'|'ai_suggested'|'pco_detected'), notes, isConfidential,
+//   careRequested, preferredContactMethod, assessmentId, propagatedFromPersonId,
+//   status ('active'|'resolved'|'archived')
+// - life_stress_assessments/{docId}: id, churchId, personId, name, email, phone,
+//   selectedEventIds (list, max 60), totalLcu (0..3000), tier ('low'|'moderate'|'priority'|'urgent'),
+//   wantsPastoralCare, preferredContactMethod, memberNote (max 2000), submittedAt,
+//   reviewedBy, reviewedAt, convertedToEvents (public create with strict validation; pastoral care read/update/delete)
 // - Tenant-scoped collections: all include `churchId` (string)
 // ===============================================================
 
@@ -82,6 +91,10 @@ service cloud.firestore {
 
     function isPastor() {
       return isChurchAdmin() || hasRole('Pastor');
+    }
+
+    function hasPastoralCareRole() {
+      return isPastor() || hasRole('Pastoral Care');
     }
 
     function isSameChurch(churchId) {
@@ -147,6 +160,72 @@ service cloud.firestore {
         (!('voipToken' in data) || data.voipToken == null || (data.voipToken is string && data.voipToken.size() <= 4096)) &&
         (!('fcmToken' in data) || data.fcmToken == null || (data.fcmToken is string && data.fcmToken.size() <= 4096)) &&
         (!('updatedAt' in data) || data.updatedAt is number || data.updatedAt is timestamp);
+    }
+
+    function isValidLifeStressEvent(data) {
+      return data.keys().hasOnly([
+          'id', 'churchId', 'personId', 'personName', 'eventId', 'eventLabel',
+          'lcu', 'category', 'occurredAt', 'loggedAt', 'updatedAt',
+          'loggedByUserId', 'loggedByName', 'source', 'notes', 'isConfidential',
+          'careRequested', 'preferredContactMethod', 'assessmentId',
+          'propagatedFromPersonId', 'status'
+        ]) &&
+        data.keys().hasAll([
+          'id', 'churchId', 'personId', 'personName', 'eventId', 'eventLabel',
+          'lcu', 'category', 'occurredAt', 'loggedAt', 'loggedByUserId',
+          'loggedByName', 'source', 'isConfidential', 'status'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128 &&
+        data.personId is string && data.personId.size() > 0 && data.personId.size() <= 128 &&
+        data.personName is string && data.personName.size() > 0 && data.personName.size() <= 200 &&
+        data.eventId is string && data.eventId.size() > 0 && data.eventId.size() <= 128 &&
+        data.eventLabel is string && data.eventLabel.size() > 0 && data.eventLabel.size() <= 200 &&
+        data.lcu is number && data.lcu >= 1 && data.lcu <= 150 &&
+        data.category is string && data.category.size() > 0 && data.category.size() <= 100 &&
+        data.occurredAt is string && data.occurredAt.size() > 0 && data.occurredAt.size() <= 64 &&
+        data.loggedAt is number && data.loggedAt > 0 &&
+        (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is number && data.updatedAt > 0)) &&
+        data.loggedByUserId is string && data.loggedByUserId.size() > 0 && data.loggedByUserId.size() <= 128 &&
+        data.loggedByName is string && data.loggedByName.size() > 0 && data.loggedByName.size() <= 200 &&
+        data.source in ['staff', 'self_assessment', 'ai_suggested', 'pco_detected'] &&
+        (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 5000)) &&
+        data.isConfidential is bool &&
+        (!('careRequested' in data) || data.careRequested == null || data.careRequested is bool) &&
+        (!('preferredContactMethod' in data) || data.preferredContactMethod == null || (data.preferredContactMethod is string && data.preferredContactMethod.size() <= 64)) &&
+        (!('assessmentId' in data) || data.assessmentId == null || (data.assessmentId is string && data.assessmentId.size() <= 128)) &&
+        (!('propagatedFromPersonId' in data) || data.propagatedFromPersonId == null || (data.propagatedFromPersonId is string && data.propagatedFromPersonId.size() <= 128)) &&
+        data.status in ['active', 'resolved', 'archived'];
+    }
+
+    function isValidLifeStressAssessment(data) {
+      return data.keys().hasOnly([
+          'id', 'churchId', 'personId', 'name', 'email', 'phone',
+          'selectedEventIds', 'totalLcu', 'tier', 'wantsPastoralCare',
+          'preferredContactMethod', 'memberNote', 'submittedAt',
+          'reviewedBy', 'reviewedAt', 'convertedToEvents'
+        ]) &&
+        data.keys().hasAll([
+          'id', 'churchId', 'name', 'selectedEventIds', 'totalLcu',
+          'tier', 'wantsPastoralCare', 'submittedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128 &&
+        (!('personId' in data) || data.personId == null || (data.personId is string && data.personId.size() <= 128)) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 254)) &&
+        (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 40)) &&
+        data.selectedEventIds is list && data.selectedEventIds.size() <= 60 &&
+        (data.selectedEventIds.size() == 0 || (data.selectedEventIds[0] is string && data.selectedEventIds[0].size() > 0 && data.selectedEventIds[0].size() <= 128)) &&
+        data.totalLcu is number && data.totalLcu >= 0 && data.totalLcu <= 3000 &&
+        data.tier in ['low', 'moderate', 'priority', 'urgent'] &&
+        data.wantsPastoralCare is bool &&
+        (!('preferredContactMethod' in data) || data.preferredContactMethod == null || (data.preferredContactMethod is string && data.preferredContactMethod.size() <= 64)) &&
+        (!('memberNote' in data) || data.memberNote == null || (data.memberNote is string && data.memberNote.size() <= 2000)) &&
+        data.submittedAt is number && data.submittedAt > 0 &&
+        (!('reviewedBy' in data) || data.reviewedBy == null || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        (!('reviewedAt' in data) || data.reviewedAt == null || (data.reviewedAt is number && data.reviewedAt > 0)) &&
+        (!('convertedToEvents' in data) || data.convertedToEvents == null || data.convertedToEvents is bool);
     }
 
     // ===============================================================
@@ -299,6 +378,34 @@ service cloud.firestore {
       allow read, delete: if isDocInUserChurch();
       allow create: if isNewDocInUserChurch();
       allow update: if isDocInUserChurch() && churchIdNotModified();
+    }
+
+    match /life_stress_events/{docId} {
+      allow read, delete: if isDocInUserChurch() && hasPastoralCareRole();
+      allow create: if isNewDocInUserChurch() &&
+        hasPastoralCareRole() &&
+        isValidLifeStressEvent(request.resource.data);
+      allow update: if isDocInUserChurch() &&
+        hasPastoralCareRole() &&
+        isValidLifeStressEvent(request.resource.data) &&
+        request.resource.data.churchId == resource.data.churchId &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.loggedAt == resource.data.loggedAt &&
+        request.resource.data.loggedByUserId == resource.data.loggedByUserId;
+    }
+
+    match /life_stress_assessments/{docId} {
+      allow read, delete: if isDocInUserChurch() && hasPastoralCareRole();
+      allow create: if isValidLifeStressAssessment(request.resource.data) &&
+        (!('reviewedBy' in request.resource.data) || request.resource.data.reviewedBy == null) &&
+        (!('reviewedAt' in request.resource.data) || request.resource.data.reviewedAt == null) &&
+        (!('convertedToEvents' in request.resource.data) || request.resource.data.convertedToEvents == null || request.resource.data.convertedToEvents == false);
+      allow update: if isDocInUserChurch() &&
+        hasPastoralCareRole() &&
+        isValidLifeStressAssessment(request.resource.data) &&
+        request.resource.data.churchId == resource.data.churchId &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.submittedAt == resource.data.submittedAt;
     }
 
     match /people/{docId} {

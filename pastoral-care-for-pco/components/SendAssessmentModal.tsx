@@ -11,7 +11,7 @@ import { Church, User as UserType, PcoPerson } from '../types';
 interface SendAssessmentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  assessmentType: 'gifts' | 'mbti' | 'disc';
+  assessmentType: 'gifts' | 'mbti' | 'disc' | 'life_stress';
   church: Church;
   user: UserType;
   allPeople: PcoPerson[];
@@ -65,17 +65,22 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
   const isGifts = assessmentType === 'gifts';
   const isMbti = assessmentType === 'mbti';
   const isDisc = assessmentType === 'disc';
+  const isLifeStress = assessmentType === 'life_stress';
 
   const assessmentName = isGifts 
     ? 'Spiritual Gifts Test' 
     : isMbti 
     ? 'Myers-Briggs Personality Assessment' 
+    : isLifeStress
+    ? 'Life Season & Care Check-In (Holmes-Rahe)'
     : 'Faith-Based DISC Assessment';
 
   const basePath = isGifts 
     ? '/gifts-test' 
     : isMbti 
     ? '/mbti-test' 
+    : isLifeStress
+    ? '/life-check'
     : '/disc-test';
 
   const basePublicUrl = useMemo(() => {
@@ -191,12 +196,16 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
       setSmsBody(`Hi ${recipientGreeting}! Please take ${churchName}'s Myers-Briggs (MBTI) Personality Assessment to discover your 16 personality profile: ${targetUrl}`);
       setEmailSubject(`Discover Your Personality Profile, ${recipientGreeting} – ${churchName}`);
       setEmailBody(`Hi ${recipientGreeting},\n\nWe invite you to take our Myers-Briggs Personality Assessment. Understanding how God has wired your personality, communication style, and strengths helps us grow and serve together in unity.\n\nPlease click the link below to take the 5-minute assessment online:\n${targetUrl}\n\nBlessings,\n${churchName}`);
+    } else if (isLifeStress) {
+      setSmsBody(`Hi ${recipientGreeting}, we care about how you're doing! Take 2 minutes to share what season of life you're walking through so our pastors can pray for & support you confidentially: ${targetUrl}`);
+      setEmailSubject(`Checking In on You, ${recipientGreeting} – ${churchName}`);
+      setEmailBody(`Hi ${recipientGreeting},\n\nLife brings seasons of both joy and heavy transitions, and we never want anyone in our church family to walk through them alone.\n\nWould you take 2 minutes to complete our confidential Life Season & Care Check-In? It helps our pastoral team know how to pray for and support you:\n${targetUrl}\n\nWarmly,\n${churchName}`);
     } else {
       setSmsBody(`Hi ${recipientGreeting}! Please take ${churchName}'s Faith-Based DISC Personality Assessment (KJV) to discover your biblical leadership & ministry style: ${targetUrl}`);
       setEmailSubject(`Discover Your Biblical DISC Ministry Style, ${recipientGreeting} – ${churchName}`);
       setEmailBody(`Hi ${recipientGreeting},\n\nWe invite you to take our church Faith-Based DISC Personality Assessment. Grounded in Scripture (King James Version) and Christian fellowship, this tool helps us understand how God has uniquely equipped you with leadership, relational, service, and administrative strengths for the body of Christ (1 Corinthians 12:4–7).\n\nPlease click the link below to take the 5-minute assessment online:\n${targetUrl}\n\nBlessings,\n${churchName}`);
     }
-  }, [isGifts, isMbti, isDisc, church.name, selectedPerson, recipientMode, targetUrl]);
+  }, [isGifts, isMbti, isDisc, isLifeStress, church.name, selectedPerson, recipientMode, targetUrl]);
 
   // Filtered search people
   const searchResults = useMemo(() => {

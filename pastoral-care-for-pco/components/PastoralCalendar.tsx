@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { PcoPerson } from '../types';
+import { PcoPerson, LifeStressEvent } from '../types';
+import { generateGriefEchoReminders } from '../services/lifeStressService';
 import { 
     format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, 
     eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, 
@@ -9,10 +10,11 @@ import {
 
 interface PastoralCalendarProps {
     people: PcoPerson[];
+    lifeStressEvents?: LifeStressEvent[];
     headerControl?: React.ReactNode;
 }
 
-type EventType = 'birthday' | 'anniversary' | 'salvation' | 'baptism';
+type EventType = 'birthday' | 'anniversary' | 'salvation' | 'baptism' | 'care_echo';
 
 interface CalendarEvent {
     id: string;
@@ -23,12 +25,13 @@ interface CalendarEvent {
     originalDate: Date;
     type: EventType;
     years?: number; // Turning age or years since event
+    label?: string;
     phone?: string;
     email?: string;
     avatar?: string | null;
 }
 
-export const PastoralCalendar: React.FC<PastoralCalendarProps> = ({ people, headerControl }) => {
+export const PastoralCalendar: React.FC<PastoralCalendarProps> = ({ people, lifeStressEvents = [], headerControl }) => {
     const [currentDate, setCurrentDate] = useState(new Date());
     const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
 
@@ -70,8 +73,31 @@ export const PastoralCalendar: React.FC<PastoralCalendarProps> = ({ people, head
             addEvent(person.baptismDate, 'baptism');
         });
 
+        // Add Grief & Milestone "Echo" Reminders (14d / 30d / 90d / 1-yr) from Holmes-Rahe Life Stress Events
+        if (lifeStressEvents.length > 0) {
+            const echoes = generateGriefEchoReminders(lifeStressEvents, Date.now(), 366);
+            echoes.forEach(echo => {
+                const d = parseISO(echo.date);
+                if (!isValid(d)) return;
+                const person = people.find(p => p.id === echo.personId);
+                allEvents.push({
+                    id: echo.id,
+                    personId: echo.personId,
+                    personName: echo.personName,
+                    householdName: person?.householdName,
+                    date: d,
+                    originalDate: d,
+                    type: 'care_echo',
+                    label: `${echo.milestoneLabel}: ${echo.eventLabel}`,
+                    phone: person?.phone,
+                    email: person?.email,
+                    avatar: person?.avatar,
+                });
+            });
+        }
+
         return allEvents.sort((a, b) => a.date.getTime() - b.date.getTime());
-    }, [people, currentDate]);
+    }, [people, lifeStressEvents, currentDate]);
 
     const filteredEvents = useMemo(() => {
         let start, end;
@@ -122,6 +148,7 @@ export const PastoralCalendar: React.FC<PastoralCalendarProps> = ({ people, head
             case 'anniversary': return 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800';
             case 'salvation': return 'bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-300 dark:border-indigo-800';
             case 'baptism': return 'bg-cyan-100 text-cyan-700 border-cyan-200 dark:bg-cyan-900/30 dark:text-cyan-300 dark:border-cyan-800';
+            case 'care_echo': return 'bg-violet-100 text-violet-800 border-violet-300 dark:bg-violet-950/50 dark:text-violet-200 dark:border-violet-700';
             default: return 'bg-slate-100 text-slate-700 border-slate-200';
         }
     };
@@ -132,6 +159,7 @@ export const PastoralCalendar: React.FC<PastoralCalendarProps> = ({ people, head
             case 'anniversary': return '💍';
             case 'salvation': return '✝️';
             case 'baptism': return '🌊';
+            case 'care_echo': return '🕊️';
             default: return '📅';
         }
     };

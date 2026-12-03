@@ -307,6 +307,30 @@
         { "fieldPath": "churchId",  "order": "ASCENDING" },
         { "fieldPath": "updatedAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "life_stress_events",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "churchId",   "order": "ASCENDING" },
+        { "fieldPath": "occurredAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "life_stress_events",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "churchId",   "order": "ASCENDING" },
+        { "fieldPath": "personId",   "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "life_stress_assessments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "churchId",    "order": "ASCENDING" },
+        { "fieldPath": "submittedAt", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

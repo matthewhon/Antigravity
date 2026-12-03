@@ -205,6 +205,7 @@ export const PASTORAL_COMMUNITY_WIDGETS: WidgetDefinition[] = [
 ];
 
 export const PASTORAL_CARE_WIDGETS: WidgetDefinition[] = [
+    { id: 'care_stress_weather_map', label: 'Holmes-Rahe Stress Radar', icon: '❤️‍🩹', size: 'full', description: 'Track 12-month Life Change Units (LCU), care queue, and congregational stress weather map.' },
     { id: 'care_coverage_velocity', label: 'Care Coverage & Velocity', icon: '📈', size: 'lg', description: 'Pastoral touch velocity, channel breakdown, and 30/90-day coverage reach.' },
     { id: 'care_recommended_followups', label: 'Recommended Follow-Ups', icon: '✨', size: 'full', description: 'AI-recommended people to follow up with.' },
     { id: 'care_log', label: 'Care Log', icon: '📝', size: 'lg', description: 'Log of pastoral care interactions.' },
@@ -308,7 +309,7 @@ export const getRoleBasedDefaults = (roles: string[]): Record<string, string[]> 
             : ['member_headline_stats', 'member_pastoral_briefing', 'member_history_chart', 'member_map'],
         pastoral_community: ['censusHero', 'culturalMosaic', 'ministrySignals', 'economicHealth'],
         pastoral_care: isCare
-            ? ['care_log', 'prayer_requests', 'follow_ups', 'care_ai_agent', 'care_people_list']
+            ? ['care_stress_weather_map', 'care_recommended_followups', 'care_log', 'prayer_requests', 'follow_ups', 'care_ai_agent', 'care_people_list']
             : ['care_log', 'prayer_requests', 'care_people_list'],
     };
 };
@@ -328,7 +329,7 @@ export const getDefaultWidgets = (view: string): string[] => {
         case 'giving_donor': return ['topGivers', 'demographics', 'donorLifecycle'];
         case 'pastoral': return ['church_growth_stats', 'church_spiritual_stats', 'member_headline_stats', 'member_map'];
         case 'pastoral_membership': return ['member_headline_stats', 'member_pastoral_briefing', 'member_gift_placement_gap', 'member_care_vulnerability_index', 'member_discipleship_pathway', 'member_history_chart', 'member_map'];
-        case 'pastoral_care': return ['care_log', 'prayer_requests', 'follow_ups', 'care_ai_agent', 'care_people_list'];
+        case 'pastoral_care': return ['care_stress_weather_map', 'care_recommended_followups', 'care_log', 'prayer_requests', 'follow_ups', 'care_ai_agent', 'care_people_list'];
         case 'metrics': return ['census_pop', 'census_income', 'census_age', 'census_poverty', 'missional_gap', 'city_penetration'];
         default: return [];
     }
