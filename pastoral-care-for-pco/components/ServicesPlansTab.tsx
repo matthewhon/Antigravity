@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ServicePlanSnapshot, ServicesTeam, PcoPerson, Church } from '../types';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 
 interface ServicesPlansTabProps {
   futurePlans: ServicePlanSnapshot[];
@@ -497,7 +498,7 @@ export const ServicesPlansTab: React.FC<ServicesPlansTabProps> = ({
                                   {item.description && (
                                     <div 
                                       className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold mt-0.5"
-                                      dangerouslySetInnerHTML={{ __html: item.description }}
+                                      dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }}
                                     />
                                   )}
                                 </div>
@@ -545,7 +546,7 @@ export const ServicesPlansTab: React.FC<ServicesPlansTabProps> = ({
                                     {item.description && (
                                       <div 
                                         className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-2 border-l border-slate-200 dark:border-slate-700 pl-2"
-                                        dangerouslySetInnerHTML={{ __html: item.description }}
+                                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }}
                                       />
                                     )}
                                   </div>
@@ -843,7 +844,7 @@ export const ServicesPlansTab: React.FC<ServicesPlansTabProps> = ({
                           type="email"
                           value={emailInput}
                           onChange={e => setEmailInput(e.target.value)}
-                          onKeyDown={e => { if (e.key === 'Enter' && emailInput.includes('@')) sendPlanEmail(false, emailInput); }}
+                          onKeyDown={e => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === 'Enter' && emailInput.includes('@')) sendPlanEmail(false, emailInput); }}
                           placeholder="pastor@church.com"
                           className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700
                             rounded-xl text-sm text-slate-900 dark:text-white outline-none

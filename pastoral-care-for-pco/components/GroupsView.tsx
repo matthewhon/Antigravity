@@ -9,6 +9,7 @@ import WidgetsController from './WidgetsController';
 import { GROUPS_WIDGETS, getWidgetSpan } from '../constants/widgetRegistry';
 import { WidgetWrapper, StatCard } from './SharedUI';
 import { generateGroupsStrategy, generateGroupRiskAnalysis } from '../services/geminiService';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 import { calculateGroupHealth, DEFAULT_GROUP_RISK_SETTINGS } from '../services/riskService';
 import { pcoService } from '../services/pcoService';
 import { GroupAttendanceAdminModal } from './GroupAttendanceAdminModal';
@@ -642,7 +643,7 @@ const GroupsView: React.FC<GroupsViewProps> = ({
                           <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 space-y-4">
                               {riskReport ? (
                                   <div className="prose prose-sm prose-violet dark:prose-invert max-w-none bg-white/60 dark:bg-slate-800/60 p-4 rounded-xl shadow-inner border border-white/50 dark:border-slate-700">
-                                      <div dangerouslySetInnerHTML={{ __html: riskReport.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+                                      <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(riskReport.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')) }} />
                                   </div>
                               ) : (
                                   <div className="flex flex-col items-center justify-center h-48 text-center p-4">
@@ -694,7 +695,7 @@ const GroupsView: React.FC<GroupsViewProps> = ({
                           <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 space-y-4">
                               {strategyReport ? (
                                   <div className="prose prose-sm prose-orange dark:prose-invert max-w-none bg-white/60 dark:bg-slate-800/60 p-4 rounded-xl shadow-inner border border-white/50 dark:border-slate-700">
-                                      <div dangerouslySetInnerHTML={{ __html: strategyReport.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+                                      <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(strategyReport.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')) }} />
                                   </div>
                               ) : (
                                   <div className="flex flex-col items-center justify-center h-48 text-center p-4">

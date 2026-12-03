@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ChurchNote, TemplateSettings } from '../types';
 import { firestore } from '../services/firestoreService';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -192,8 +193,7 @@ export const PublicNoteView: React.FC<{ noteId: string }> = ({ noteId }) => {
           {/* Content */}
           <div
             className="note-content"
-            // Safe: content is authored by admin, not user-submitted
-            dangerouslySetInnerHTML={{ __html: note.content.replace(/\n/g, '<br/>') }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.content.replace(/\n/g, '<br/>')) }}
           />
         </div>
 

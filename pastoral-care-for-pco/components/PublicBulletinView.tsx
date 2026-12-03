@@ -5,6 +5,7 @@ import { EmailBlock } from './EmailBuilder';
 import { TemplateSettings } from '../types';
 import { PublicFormView } from './PublicFormView';
 import { firestore } from '../services/firestoreService';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 
 // ─── Default template settings ────────────────────────────────────────────────
 
@@ -144,8 +145,7 @@ const EmbeddedNote: React.FC<{ itemId: string }> = ({ itemId }) => {
       </div>
       <div
         style={{ padding: '16px 20px', fontSize: 14, color: '#334155', lineHeight: 1.7 }}
-        // Safe: note content is admin-authored, not user-submitted
-        dangerouslySetInnerHTML={{ __html: note.content }}
+        dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.content) }}
       />
     </div>
   );

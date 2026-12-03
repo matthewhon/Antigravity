@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { PcoPerson, RiskSettings, RiskChangeRecord } from '../types';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend, AreaChart, Area, XAxis, YAxis, CartesianGrid, BarChart, Bar } from 'recharts';
 
@@ -131,6 +132,7 @@ export const RiskFactorsWidget: React.FC<RiskProps> = ({ people, currentTheme = 
 };
 
 export const AtRiskListWidget: React.FC<RiskProps> = ({ people }) => {
+  const navigate = useNavigate();
   // Filter for 'At Risk' and sort by score (lowest first)
   const atRiskPeople = people
     .filter(p => p.riskProfile?.category === 'At Risk')
@@ -147,10 +149,11 @@ export const AtRiskListWidget: React.FC<RiskProps> = ({ people }) => {
         <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-3">
             {atRiskPeople.length > 0 ? (
                 atRiskPeople.map(p => (
-                    <div 
+                    <button
+                        type="button"
                         key={p.id} 
                         onClick={() => window.dispatchEvent(new CustomEvent('openPersonProfile', { detail: p.id }))}
-                        className="p-3 rounded-2xl bg-amber-50/50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-900/30 flex items-center gap-3 group hover:bg-amber-50 dark:hover:bg-amber-900/30 transition-colors cursor-pointer text-left"
+                        className="w-full p-3 rounded-2xl bg-amber-50/50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-900/30 flex items-center gap-3 group hover:bg-amber-50 dark:hover:bg-amber-900/30 transition-colors cursor-pointer text-left"
                     >
                         <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 flex items-center justify-center text-amber-500 font-black text-sm shadow-sm">
                             {p.riskProfile?.score}
@@ -165,7 +168,7 @@ export const AtRiskListWidget: React.FC<RiskProps> = ({ people }) => {
                                 ))}
                             </div>
                         </div>
-                    </div>
+                    </button>
                 ))
             ) : (
                 <div className="h-full flex items-center justify-center text-center p-4">
@@ -175,7 +178,13 @@ export const AtRiskListWidget: React.FC<RiskProps> = ({ people }) => {
         </div>
         
         <div className="mt-6 pt-4 border-t border-slate-50 dark:border-slate-800 text-right">
-            <button className="text-[10px] font-bold uppercase tracking-wide text-indigo-500 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300">View Full List →</button>
+            <button
+                type="button"
+                onClick={() => navigate('/people/risk')}
+                className="text-[10px] font-bold uppercase tracking-wide text-indigo-500 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
+            >
+                View Full List →
+            </button>
         </div>
     </div>
   );

@@ -6,6 +6,7 @@ import {
     PastoralNote, PrayerRequest 
 } from '../types';
 import { askPastorAI } from '../services/geminiService';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 import { 
     Sparkles, Copy, Check, MessageSquare, FileText, 
     TrendingUp, Award, ShieldAlert, Compass, Users, 
@@ -236,6 +237,7 @@ Include the following sections with clear markdown headers and bullet points:
     };
 
     const handleKeyPress = (e: React.KeyboardEvent) => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSend();
@@ -339,7 +341,7 @@ Include the following sections with clear markdown headers and bullet points:
                                     <div 
                                         className="markdown-content space-y-2 whitespace-pre-wrap break-words"
                                         dangerouslySetInnerHTML={{ 
-                                            __html: msg.text.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') 
+                                            __html: sanitizeHtml(msg.text.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')) 
                                         }} 
                                     />
                                     <p className={`text-[10px] mt-2 font-bold uppercase tracking-wide ${
@@ -452,7 +454,7 @@ Include the following sections with clear markdown headers and bullet points:
                             <div 
                                 className="markdown-content text-xs sm:text-sm text-slate-800 dark:text-slate-200 space-y-4 leading-relaxed whitespace-pre-wrap"
                                 dangerouslySetInnerHTML={{ 
-                                    __html: briefingText.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') 
+                                    __html: sanitizeHtml(briefingText.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')) 
                                 }}
                             />
                         </div>

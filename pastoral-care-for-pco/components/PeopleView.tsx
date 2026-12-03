@@ -1186,7 +1186,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                     className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 font-bold text-[10px] uppercase tracking-wide hover:bg-indigo-100 dark:hover:bg-indigo-900/30 transition-colors disabled:opacity-50"
                 >
                     <span className={isSyncing ? 'animate-spin' : ''}>↻</span>
-                    <span>{isSyncing ? 'Refresh from PCO' : 'Refresh from PCO'}</span>
+                    <span>{isSyncing ? 'Syncing...' : 'Refresh from PCO'}</span>
                 </button>
             )}
 

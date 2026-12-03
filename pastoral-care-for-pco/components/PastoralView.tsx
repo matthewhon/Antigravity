@@ -8,6 +8,7 @@ import {
     LifeStressEvent, LifeStressAssessment
 } from '../types';
 import { MembershipHistoryWidget } from './MembershipHistoryWidget';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 import { db } from '../services/firebase';
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -1534,7 +1535,7 @@ export const PastoralView: React.FC<PastoralViewProps> = ({
                       <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 space-y-4 relative z-10">
                           {strategyReport ? (
                               <div className="prose prose-sm prose-invert max-w-none">
-                                  <div dangerouslySetInnerHTML={{ __html: strategyReport.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+                                  <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(strategyReport.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')) }} />
                               </div>
                           ) : (
                               <div className="flex flex-col items-center justify-center h-48 text-center p-4">

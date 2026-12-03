@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
         }
       },
       build: {
-        chunkSizeWarningLimit: 1600,
+        chunkSizeWarningLimit: 600,
         rollupOptions: {
           output: {
             manualChunks(id) {
@@ -35,8 +35,14 @@ export default defineConfig(({ mode }) => {
               if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
                 return 'firebase';
               }
-              if (id.includes('node_modules/recharts') || id.includes('node_modules/lucide-react')) {
-                return 'ui-vendor';
+              if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) {
+                return 'charts-vendor';
+              }
+              if (id.includes('node_modules/lucide-react')) {
+                return 'icons-vendor';
+              }
+              if (id.includes('node_modules/@tiptap') || id.includes('node_modules/prosemirror')) {
+                return 'editor-vendor';
               }
               if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/react-router-dom')) {
                 return 'react-vendor';

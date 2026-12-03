@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ChurchNote, NoteStatus, Church, User } from '../types';
 import { firestore } from '../services/firestoreService';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 import { storage } from '../services/firebase';
 import { ref as storageRef, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { pcoService } from '../services/pcoService';
@@ -751,7 +752,7 @@ const NoteEditor: React.FC<{
           ) : note.content ? (
             <div
               className="w-full min-h-[360px] text-base leading-[1.8] text-slate-600 dark:text-slate-300"
-              dangerouslySetInnerHTML={{ __html: upgradeLegacyPcoCards(note.content) }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(upgradeLegacyPcoCards(note.content)) }}
             />
           ) : (
             <p className="w-full min-h-[360px] text-base text-slate-400 dark:text-slate-500">Nothing to preview yet.</p>

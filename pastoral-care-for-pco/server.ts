@@ -57,7 +57,8 @@ import {
     logClientCall,
     handleVoiceFlowStep,
     handleVoiceWhisper,
-    handleMarkVoicemailRead
+    handleMarkVoicemailRead,
+    handleDeleteVoicemail
 } from './backend/voiceWebhooks';
 import { handleUploadVoiceAudio, handleGenerateVoiceAudio } from './backend/voiceAudioService';
 import { handleInboundSms } from './backend/smsInbound';
@@ -149,6 +150,30 @@ async function startServer() {
     app.options('/pco/token', cors());
     app.options('/pco/proxy', cors());
     app.options('/pco/webhook', cors());
+
+    // Security headers middleware
+    const EMBEDDABLE_PATH_PREFIXES = ['/embed', '/widget', '/form/', '/poll/', '/calendar/', '/newsletter/', '/bulletin/', '/note/', '/contact/', '/stress-check/', '/disc/', '/mbti/', '/gifts/'];
+    app.use((req, res, next) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+      res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=(self)');
+      if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      }
+      const isEmbeddable =
+        req.query.embedded === 'true' ||
+        EMBEDDABLE_PATH_PREFIXES.some(prefix => req.path.startsWith(prefix));
+      if (!isEmbeddable) {
+        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      }
+      const frameAncestors = isEmbeddable ? 'frame-ancestors *' : "frame-ancestors 'self'";
+      res.setHeader(
+        'Content-Security-Policy-Report-Only',
+        `default-src 'self'; base-uri 'self'; object-src 'none'; ${frameAncestors}; img-src 'self' data: blob: https:; font-src 'self' https://fonts.gstatic.com data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self' 'unsafe-inline' https://js.stripe.com https://apis.google.com; connect-src 'self' https: wss:; frame-src 'self' https://js.stripe.com https://*.firebaseapp.com https://accounts.google.com;`
+      );
+      next();
+    });
 
 
     // 2. Immediate Health Check (For Cloud Run + App Config Test button)
@@ -712,6 +737,7 @@ async function startServer() {
     app.post('/api/voice/upload-audio',         express.json({ limit: '25mb' }), handleUploadVoiceAudio);
     app.post('/api/voice/generate-audio',       express.json(), handleGenerateVoiceAudio);
     app.post('/api/voice/mark-voicemail-read',  express.json(), handleMarkVoicemailRead);
+    app.post('/api/voice/delete-voicemail',     express.json(), handleDeleteVoicemail);
     app.post('/api/admin/backfill-voice-webhooks', express.json(), backfillVoiceWebhooks);
 
     // Quick-send routes used by the NewMessageComposer modal (sends to a PCO List or Group
@@ -2225,15 +2251,20 @@ Return ONLY the JSON object, no markdown, no explanation:`;
                 const fullTitle = churchName ? `${churchName} - ${title}` : title;
                 const description = 'Check out our latest updates and service plan!';
                 
+                const escapeAttr = (val: string) =>
+                  val.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                const safeTitle = escapeAttr(fullTitle);
+                const safeLogoUrl = /^https?:\/\/|^\//i.test(logoUrl) ? escapeAttr(logoUrl) : '';
+
                 const ogTags = `
-    <meta property="og:title" content="${fullTitle.replace(/"/g, '&quot;')}">
+    <meta property="og:title" content="${safeTitle}">
     <meta property="og:description" content="${description}">
-    ${logoUrl ? `<meta property="og:image" content="${logoUrl}">` : ''}
+    ${safeLogoUrl ? `<meta property="og:image" content="${safeLogoUrl}">` : ''}
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="${fullTitle.replace(/"/g, '&quot;')}">
+    <meta name="twitter:title" content="${safeTitle}">
     <meta name="twitter:description" content="${description}">
-    ${logoUrl ? `<meta name="twitter:image" content="${logoUrl}">` : ''}
+    ${safeLogoUrl ? `<meta name="twitter:image" content="${safeLogoUrl}">` : ''}
 `;
                 html = html.replace('</head>', `${ogTags}</head>`);
               }

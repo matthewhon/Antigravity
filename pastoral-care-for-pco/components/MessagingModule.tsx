@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { db as firebaseDb } from '../services/firebase';
 import {
     collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc,
@@ -46,6 +47,7 @@ interface MessagingModuleProps {
 }
 
 const MessagingModule: React.FC<MessagingModuleProps> = ({ churchId, church, currentUser, onUpdateChurch, controlledTab, initialNumberId, hideNumberSelector, activeNumberId: propActiveNumberId, onActiveNumberIdChange: propOnActiveNumberIdChange }) => {
+    const navigate = useNavigate();
     const smsEnabled = church.smsSettings?.smsEnabled;
 
     type Tab = 'campaigns' | 'inbox' | 'phone' | 'keywords' | 'analytics' | 'workflows' | 'agent' | 'permissions' | 'files';
@@ -346,7 +348,11 @@ const MessagingModule: React.FC<MessagingModuleProps> = ({ churchId, church, cur
                             <ArrowLeft size={14} aria-hidden="true" /> Back
                         </button>
                         <button
-                            onClick={() => setShowSetup(false)}
+                            type="button"
+                            onClick={() => {
+                                setShowSetup(false);
+                                navigate('/settings');
+                            }}
                             className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 text-sm font-black text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition shadow-md shadow-indigo-200 dark:shadow-indigo-900/30"
                         >
                             Open Settings → SMS <ChevronRight size={14} aria-hidden="true" />

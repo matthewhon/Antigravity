@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { Calendar, Clock, ExternalLink, MapPin } from 'lucide-react';
+import { sanitizeHtml } from '../../services/sanitizeHtml';
 import {
   AddToCalendarButtons,
   EventFeaturedHero,
@@ -618,7 +619,7 @@ export const EventsTableWidget: React.FC<EventsTableWidgetProps> = ({
               {selectedEvent.description && (
                 <div
                   className="prose dark:prose-invert prose-sm max-w-none text-slate-600 dark:text-slate-400"
-                  dangerouslySetInnerHTML={{ __html: selectedEvent.description }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(selectedEvent.description) }}
                 />
               )}
               <AddToCalendarButtons event={selectedEvent} />

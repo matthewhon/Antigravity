@@ -347,7 +347,7 @@ export const handleGenerateVoiceAudio = async (req: any, res: any) => {
         const rawAudioBuffer = Buffer.from(inlineData.data, 'base64');
         const rawMime = String(inlineData.mimeType || 'audio/L16;rate=24000').toLowerCase();
 
-        let transcodeInput = rawAudioBuffer;
+        let transcodeInput: Buffer = rawAudioBuffer;
         let transcodeMime = rawMime;
         if (rawMime.includes('l16') || rawMime.includes('pcm')) {
             const rateMatch = /rate=(\d+)/i.exec(rawMime);

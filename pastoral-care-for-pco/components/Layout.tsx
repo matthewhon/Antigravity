@@ -5,7 +5,7 @@ import {
   TrendingUp, Wrench, SlidersHorizontal, Home, AlertTriangle, FileText, Palette,
   MapPin, User as UserIcon, Calendar, Smartphone, BarChart3, Briefcase, Church as ChurchIcon,
   Building2, Phone, ClipboardList, Pencil, Settings, MessageSquare,
-  Sparkles, Brain, Compass, ChevronDown, LogOut, Target, Landmark, Sun, Moon,
+  Sparkles, Brain, Compass, ChevronDown, LogOut, Target, Landmark, Sun, Moon, PartyPopper,
   type LucideIcon,
 } from 'lucide-react';
 import { TOOL_META, type ToolId } from './tool-shell';
@@ -33,6 +33,8 @@ interface LayoutProps {
   subNavItems?: { label: string; view: string; icon: React.ReactNode }[];
   /** Remove the content padding wrapper so full-height panels can fill the space */
   noPadding?: boolean;
+  todayCelebrationsCount?: number;
+  onOpenCelebrations?: () => void;
 }
 
 // ── Nav model ────────────────────────────────────────────────────────────────
@@ -80,6 +82,8 @@ const Layout: React.FC<LayoutProps> = ({
   isSyncing,
   subNavItems,
   noPadding,
+  todayCelebrationsCount = 0,
+  onOpenCelebrations,
 }) => {
 
   const { campuses, selectedCampusId, setSelectedCampusId } = useTenantData();
@@ -312,10 +316,10 @@ const Layout: React.FC<LayoutProps> = ({
   const isDarkTheme = user.theme === 'dark';
 
   return (
-    <div className="flex flex-col h-screen bg-slate-50 dark:bg-slate-950 transition-colors duration-300">
+    <div className="flex flex-col h-dvh bg-slate-50 dark:bg-slate-950 transition-colors duration-300">
 
       {/* Top Navigation Bar */}
-      <header className="bg-slate-900 dark:bg-black text-white shadow-xl z-50 flex-none print:hidden">
+      <header className="bg-slate-900 dark:bg-black text-white shadow-xl z-50 flex-none print:hidden pt-[env(safe-area-inset-top)]">
         <div className="flex items-center justify-between px-4 lg:px-6 py-3 gap-4">
 
             {/* Logo & Title */}
@@ -506,6 +510,24 @@ const Layout: React.FC<LayoutProps> = ({
                 </button>
                 )}
 
+                {/* Today's Celebrations Button */}
+                {onOpenCelebrations && (
+                    <button
+                        type="button"
+                        onClick={onOpenCelebrations}
+                        title={todayCelebrationsCount > 0 ? `Today's Celebrations (${todayCelebrationsCount})` : "Today's Celebrations"}
+                        aria-label={todayCelebrationsCount > 0 ? `Open today's celebrations (${todayCelebrationsCount})` : "Open today's celebrations"}
+                        className="relative w-8 h-8 flex items-center justify-center rounded-full border bg-slate-800 border-slate-700 text-slate-300 hover:text-amber-300 hover:bg-slate-700 transition-all"
+                    >
+                        <PartyPopper size={14} strokeWidth={2.5} aria-hidden="true" />
+                        {todayCelebrationsCount > 0 && (
+                            <span className="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[16px] h-4 px-1 text-[9px] font-black rounded-full bg-amber-500 text-white">
+                                {todayCelebrationsCount}
+                            </span>
+                        )}
+                    </button>
+                )}
+
                 {/* Light / Dark Theme Toggle */}
                 {onUpdateTheme && (
                     <button
@@ -565,7 +587,7 @@ const Layout: React.FC<LayoutProps> = ({
 
       {/* Main Content Area */}
       <main className={`flex-1 print:overflow-visible bg-slate-50 dark:bg-slate-950 transition-colors duration-300 relative ${
-        noPadding ? 'overflow-hidden flex flex-col min-h-0' : 'overflow-y-auto scroll-smooth'
+        noPadding ? 'overflow-hidden flex flex-col min-h-0' : 'overflow-y-auto motion-safe:scroll-smooth'
       }`}>
 
         {/* Page Context Header (Sticky) */}

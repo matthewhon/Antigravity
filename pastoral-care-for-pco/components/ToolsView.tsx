@@ -1,28 +1,28 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { EmailBuilder } from './EmailBuilder';
-import { EmailBlock } from './EmailBuilder';
-import { TemplateSettingsEditor } from './TemplateSettingsEditor';
-import { EmailPreview } from './EmailPreview';
+import React, { useState, useEffect, useCallback, useRef, lazy } from 'react';
+import type { EmailBlock } from './EmailBuilder';
 import { Drawer } from './Drawer';
 import { pcoService } from '../services/pcoService';
 import { firestore } from '../services/firestoreService';
 import { storage } from '../services/firebase';
 import { ref as storageRef, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
-import { DataChartSelector } from './DataChartSelector';
-import { PollsManager } from './PollsManager';
-import { WebsiteWidgetsManager } from './WebsiteWidgetsManager';
-import { NotesManager } from './NotesManager';
-
-import { PcoImportModal } from './PcoImportModal';
-import MessagingModule from './MessagingModule';
-import QrCodeGenerator from './QrCodeGenerator';
-import { FileManager } from './FileManager';
-import { FormsManager } from './FormsManager';
-import { BulletinManager } from './BulletinManager';
-import { ChurchHelperView } from './ChurchHelperView';
-import { NewsletterWidgetManager } from './NewsletterWidgetManager';
-import { VoiceToolView } from './VoiceToolView';
 import { hasModuleAccess } from '../services/permissionService';
+
+const EmailBuilder = lazy(() => import('./EmailBuilder').then(m => ({ default: m.EmailBuilder })));
+const TemplateSettingsEditor = lazy(() => import('./TemplateSettingsEditor').then(m => ({ default: m.TemplateSettingsEditor })));
+const EmailPreview = lazy(() => import('./EmailPreview').then(m => ({ default: m.EmailPreview })));
+const DataChartSelector = lazy(() => import('./DataChartSelector').then(m => ({ default: m.DataChartSelector })));
+const PollsManager = lazy(() => import('./PollsManager').then(m => ({ default: m.PollsManager })));
+const WebsiteWidgetsManager = lazy(() => import('./WebsiteWidgetsManager').then(m => ({ default: m.WebsiteWidgetsManager })));
+const NotesManager = lazy(() => import('./NotesManager').then(m => ({ default: m.NotesManager })));
+const PcoImportModal = lazy(() => import('./PcoImportModal').then(m => ({ default: m.PcoImportModal })));
+const MessagingModule = lazy(() => import('./MessagingModule'));
+const QrCodeGenerator = lazy(() => import('./QrCodeGenerator'));
+const FileManager = lazy(() => import('./FileManager').then(m => ({ default: m.FileManager })));
+const FormsManager = lazy(() => import('./FormsManager').then(m => ({ default: m.FormsManager })));
+const BulletinManager = lazy(() => import('./BulletinManager').then(m => ({ default: m.BulletinManager })));
+const ChurchHelperView = lazy(() => import('./ChurchHelperView').then(m => ({ default: m.ChurchHelperView })));
+const NewsletterWidgetManager = lazy(() => import('./NewsletterWidgetManager').then(m => ({ default: m.NewsletterWidgetManager })));
+const VoiceToolView = lazy(() => import('./VoiceToolView').then(m => ({ default: m.VoiceToolView })));
 import { EmailCampaign, TemplateSettings, PcoList, Church, User, EmailUnsubscribe, SmsOptOut, hasBroadcastAccess, TenantFile } from '../types';
 import { 
   Trash2, Eye, Pencil, Loader2, X, UserMinus, Search, Copy, BarChart2, MessageSquare, Phone,
@@ -1484,7 +1484,7 @@ const NewCampaignModal: React.FC<NewCampaignModalProps> = ({
           placeholder="e.g. Weekly Update, Easter Invite…"
           value={name}
           onChange={e => setName(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && name.trim()) onConfirm(name.trim()); }}
+          onKeyDown={e => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === 'Enter' && name.trim()) onConfirm(name.trim()); }}
           autoFocus
         />
         <div className="flex gap-2">
@@ -1525,7 +1525,7 @@ const SendTestModal: React.FC<SendTestModalProps> = ({ onConfirm, onCancel, isSe
           placeholder="you@example.com"
           value={email}
           onChange={e => setEmail(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && email.trim()) onConfirm(email.trim()); }}
+          onKeyDown={e => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === 'Enter' && email.trim()) onConfirm(email.trim()); }}
           autoFocus
         />
         <div className="flex gap-2">

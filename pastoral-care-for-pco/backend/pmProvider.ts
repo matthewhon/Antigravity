@@ -302,7 +302,7 @@ export class PostmarkProvider implements EmailProvider {
                 serverToken = result.serverToken;
             } catch (serverErr: any) {
                 log.error(`Failed to auto-create Postmark Server: ${serverErr.message}`, 'system', { churchId }, churchId);
-                throw new Error(`Postmark Server creation is required before domain setup: ${serverErr.message}`);
+                throw new Error(`Postmark Server creation is required before domain setup: ${serverErr.message}`, { cause: serverErr });
             }
         }
 

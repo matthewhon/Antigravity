@@ -16,6 +16,7 @@ import { CanvaPickerModal } from './CanvaPickerModal';
 import { GLOBAL_VARIABLES } from '../constants/globalVariables';
 import { VariablePicker } from './VariablePicker';
 import { Poll, ChurchNote } from '../types';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 import {
   Type, Heading as HeadingIcon, Image as ImageIcon, MousePointerClick, File,
   Minus, Video, Code, Users, Calendar, ClipboardList, GripVertical, Trash2,
@@ -96,7 +97,7 @@ const BlockThumbnail: React.FC<{ block: EmailBlock }> = ({ block }) => {
       return (
         <div
           className="text-sm text-slate-700 dark:text-slate-300 line-clamp-3 prose prose-sm max-w-none pointer-events-none"
-          dangerouslySetInnerHTML={{ __html: c.text || c.html || '' }}
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.text || c.html || '') }}
         />
       );
     case 'image':
@@ -134,7 +135,7 @@ const BlockThumbnail: React.FC<{ block: EmailBlock }> = ({ block }) => {
       return (
         <div
           className="pointer-events-none"
-          dangerouslySetInnerHTML={{ __html: c.html || '' }}
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.html || '') }}
         />
       );
     case 'pco_registration':
@@ -172,7 +173,7 @@ const BlockThumbnail: React.FC<{ block: EmailBlock }> = ({ block }) => {
             {c.description && (
               <div
                 className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed prose prose-xs max-w-none line-clamp-3 mt-1"
-                dangerouslySetInnerHTML={{ __html: c.description }}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
               />
             )}
             {c.url && (
@@ -335,7 +336,7 @@ const BlockThumbnail: React.FC<{ block: EmailBlock }> = ({ block }) => {
               <div className="text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Pledge Campaign</div>
               <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{c.headline || c.name || 'Pledge Campaign'}</div>
               {c.description && (
-                <div className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-1" dangerouslySetInnerHTML={{ __html: c.description }} />
+                <div className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-1" dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }} />
               )}
             </div>
 
@@ -863,7 +864,7 @@ const InlineTextEditor: React.FC<{
             type="url"
             value={linkUrl}
             onChange={e => setLinkUrl(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') handleInsertLink(); if (e.key === 'Escape') setShowLinkInput(false); }}
+            onKeyDown={e => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') handleInsertLink(); if (e.key === 'Escape') setShowLinkInput(false); }}
             placeholder="https://…"
             title="Link URL input"
             className="flex-1 text-xs border border-indigo-200 dark:border-indigo-700 rounded px-2 py-1 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none"
@@ -1576,7 +1577,7 @@ const MiniBlockView: React.FC<{ b: { id: string; type: string; content: any } }>
   const c = b.content || {};
   if (b.type === 'text') return (
     <div className="text-xs text-slate-700 dark:text-slate-300 prose prose-xs max-w-none pointer-events-none line-clamp-3"
-      dangerouslySetInnerHTML={{ __html: c.text || '' }} />
+      dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.text || '') }} />
   );
   if (b.type === 'image') return c.src
     ? <img src={c.src} alt="" className="w-full rounded object-cover max-h-24" />
@@ -1593,7 +1594,7 @@ const MiniBlockView: React.FC<{ b: { id: string; type: string; content: any } }>
     );
   }
   if (b.type === 'html') {
-    return <div className="pointer-events-none" dangerouslySetInnerHTML={{ __html: c.html || '' }} />;
+    return <div className="pointer-events-none" dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.html || '') }} />;
   }
   return null;
 };
@@ -2696,6 +2697,7 @@ const EmailAIPanel: React.FC<{
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -2970,7 +2972,7 @@ const EmailAIPanel: React.FC<{
                     <div className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl rounded-tl-sm px-3 py-2.5">
                       <div
                         className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed prose prose-xs max-w-none"
-                        dangerouslySetInnerHTML={{ __html: msg.html || msg.text }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(msg.html || msg.text) }}
                       />
                     </div>
                     {/* Action row for latest model message */}

@@ -312,7 +312,7 @@ export const PublicFormView: React.FC<PublicFormViewProps> = ({ churchId, formId
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
         <div className="text-center space-y-2">
           <Loader2 className="animate-spin mx-auto text-indigo-600 dark:text-indigo-400" size={32} />
-          <p className="text-sm font-semibold text-slate-550 dark:text-slate-400">Loading connect form...</p>
+          <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">Loading connect form...</p>
         </div>
       </div>
     );
@@ -382,7 +382,7 @@ export const PublicFormView: React.FC<PublicFormViewProps> = ({ churchId, formId
             </div>
             <div className="space-y-2">
               <h2 className="text-2xl font-bold tracking-wide uppercase">Thank you!</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-450 max-w-md mx-auto leading-relaxed">
+              <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
                 Your information has been successfully received. We appreciate your connection!
               </p>
             </div>
@@ -409,13 +409,13 @@ export const PublicFormView: React.FC<PublicFormViewProps> = ({ churchId, formId
             <div className="mb-8">
               <h1 className="text-2xl font-bold uppercase tracking-wide mb-2" style={{ color: themeStyles.textColor }}>{config.name}</h1>
               {config.description && (
-                <p className="text-sm text-slate-550 dark:text-slate-450 leading-relaxed">{config.description}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">{config.description}</p>
               )}
             </div>
 
             {error && (
-              <div className="mb-6 p-4 bg-red-50 dark:bg-red-950/25 border border-red-200/50 dark:border-red-900/30 rounded-2xl flex items-start gap-2.5">
-                <AlertCircle size={18} className="text-red-550 shrink-0 mt-0.5" />
+              <div className="mb-6 p-4 bg-red-50 dark:bg-red-950/25 border border-red-200/50 dark:border-red-900/30 rounded-2xl flex items-start gap-2.5" role="alert">
+                <AlertCircle size={18} className="text-rose-500 shrink-0 mt-0.5" />
                 <p className="text-xs font-semibold text-red-700 dark:text-red-400 leading-relaxed">{error}</p>
               </div>
             )}

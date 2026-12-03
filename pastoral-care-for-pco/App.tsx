@@ -1,41 +1,65 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { auth } from './services/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { Inbox, Megaphone, KeyRound, Sparkles, ShieldCheck } from 'lucide-react';
 import { firestore } from './services/firestoreService';
-import { DashboardPage } from './components/pages/DashboardPage';
-import { PeoplePage } from './components/pages/PeoplePage';
-import { GroupsPage } from './components/pages/GroupsPage';
-import { ServicesPage } from './components/pages/ServicesPage';
-import { GivingPage } from './components/pages/GivingPage';
-import { CarePage } from './components/pages/CarePage';
 import { TenantDataProvider } from './contexts/TenantDataContext';
 import { TeamChatProvider } from './contexts/TeamChatContext';
-import { TeamChatDrawer } from './components/chat/TeamChatDrawer';
-import { TeamChatWorkspace } from './components/chat/TeamChatWorkspace';
 import { useRiskEnrichedPeople, usePeopleDashboardData, useGivingAnalyticsData, useGroupsDashboardData, useAttendanceChartData } from './hooks/useDashboardData';
 import { syncAllData, syncGroupsData, syncServicesData, syncRecentGiving } from './services/pcoSyncService';
 import { initializeWebhooks } from './services/pcoWebhookService';
 import { LoginView } from './components/LoginView';
-import { RegisterView } from './components/RegisterView';
 import Layout from './components/Layout';
-import { DashboardView } from './components/DashboardView';
-import { PeopleView } from './components/PeopleView';
-import GroupsView from './components/GroupsView';
-import ServicesView from './components/ServicesView';
-import { GivingView } from './components/GivingView';
-import { PastoralView } from './components/PastoralView';
-import RoleAdminView from './components/RoleAdminView';
-import { SystemSettingsView } from './components/SystemSettingsView';
-import { GlobalAdminManager } from './components/GlobalAdminManager';
-import { PastorAIView } from './components/PastorAIView';
-import { MetricsView } from './components/MetricsView';
-import WelcomeLayoutModal from './components/WelcomeLayoutModal';
-import GuidedTour, { TourStep } from './components/GuidedTour';
-import { ForceChangePasswordModal } from './components/ForceChangePasswordModal';
-import { TodayCelebrationsModal } from './components/TodayCelebrationsModal';
+import type { TourStep } from './components/GuidedTour';
 import { getTodayCelebrations, TodayCelebration } from './services/celebrationService';
+
+// Route-level & overlay code splitting
+const DashboardPage = lazy(() => import('./components/pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
+const PeoplePage = lazy(() => import('./components/pages/PeoplePage').then(m => ({ default: m.PeoplePage })));
+const GroupsPage = lazy(() => import('./components/pages/GroupsPage').then(m => ({ default: m.GroupsPage })));
+const ServicesPage = lazy(() => import('./components/pages/ServicesPage').then(m => ({ default: m.ServicesPage })));
+const GivingPage = lazy(() => import('./components/pages/GivingPage').then(m => ({ default: m.GivingPage })));
+const CarePage = lazy(() => import('./components/pages/CarePage').then(m => ({ default: m.CarePage })));
+const TeamChatDrawer = lazy(() => import('./components/chat/TeamChatDrawer').then(m => ({ default: m.TeamChatDrawer })));
+const TeamChatWorkspace = lazy(() => import('./components/chat/TeamChatWorkspace').then(m => ({ default: m.TeamChatWorkspace })));
+const RegisterView = lazy(() => import('./components/RegisterView').then(m => ({ default: m.RegisterView })));
+const RoleAdminView = lazy(() => import('./components/RoleAdminView'));
+const SystemSettingsView = lazy(() => import('./components/SystemSettingsView').then(m => ({ default: m.SystemSettingsView })));
+const GlobalAdminManager = lazy(() => import('./components/GlobalAdminManager').then(m => ({ default: m.GlobalAdminManager })));
+const PastorAIView = lazy(() => import('./components/PastorAIView').then(m => ({ default: m.PastorAIView })));
+const MetricsView = lazy(() => import('./components/MetricsView').then(m => ({ default: m.MetricsView })));
+const WelcomeLayoutModal = lazy(() => import('./components/WelcomeLayoutModal'));
+const GuidedTour = lazy(() => import('./components/GuidedTour'));
+const ForceChangePasswordModal = lazy(() => import('./components/ForceChangePasswordModal').then(m => ({ default: m.ForceChangePasswordModal })));
+const TodayCelebrationsModal = lazy(() => import('./components/TodayCelebrationsModal').then(m => ({ default: m.TodayCelebrationsModal })));
+const ToolsView = lazy(() => import('./components/ToolsView').then(m => ({ default: m.ToolsView })));
+const SmsWorkflowsManager = lazy(() => import('./components/MessagingModule').then(m => ({ default: m.SmsWorkflowsManager })));
+const MobileSmsLayout = lazy(() => import('./components/MobileSmsLayout'));
+const PersonProfileDrawer = lazy(() => import('./components/PersonProfileDrawer').then(m => ({ default: m.PersonProfileDrawer })));
+
+// Public unauthenticated routes (loaded only on matching URL)
+const PublicPollView = lazy(() => import('./components/PublicPollView').then(m => ({ default: m.PublicPollView })));
+const PollProjectorView = lazy(() => import('./components/PollProjectorView').then(m => ({ default: m.PollProjectorView })));
+const PublicNoteView = lazy(() => import('./components/PublicNoteView').then(m => ({ default: m.PublicNoteView })));
+const PublicFormView = lazy(() => import('./components/PublicFormView').then(m => ({ default: m.PublicFormView })));
+const PublicCalendarView = lazy(() => import('./components/PublicCalendarView').then(m => ({ default: m.PublicCalendarView })));
+const PublicContactView = lazy(() => import('./components/PublicContactView').then(m => ({ default: m.PublicContactView })));
+const PublicGroupCareView = lazy(() => import('./components/PublicGroupCareView').then(m => ({ default: m.PublicGroupCareView })));
+const PublicGroupAttendanceView = lazy(() => import('./components/PublicGroupAttendanceView').then(m => ({ default: m.PublicGroupAttendanceView })));
+const PublicVolunteerHistoryView = lazy(() => import('./components/PublicVolunteerHistoryView').then(m => ({ default: m.PublicVolunteerHistoryView })));
+const PublicBulletinView = lazy(() => import('./components/PublicBulletinView').then(m => ({ default: m.PublicBulletinView })));
+const PublicGiftsTestView = lazy(() => import('./components/PublicGiftsTestView').then(m => ({ default: m.PublicGiftsTestView })));
+const PublicMbtiTestView = lazy(() => import('./components/PublicMbtiTestView').then(m => ({ default: m.PublicMbtiTestView })));
+const PublicDiscTestView = lazy(() => import('./components/PublicDiscTestView').then(m => ({ default: m.PublicDiscTestView })));
+const PublicLifeStressView = lazy(() => import('./components/PublicLifeStressView').then(m => ({ default: m.PublicLifeStressView })));
+const PublicNewsletterView = lazy(() => import('./components/PublicNewsletterView').then(m => ({ default: m.PublicNewsletterView })));
+
+const PageLoader: React.FC = () => (
+    <div className="flex min-h-[240px] flex-1 items-center justify-center p-8 text-sm font-medium text-slate-500 dark:text-slate-400">
+        Loading...
+    </div>
+);
 
 // Steps for the first-run guided tour, shown once on the dashboard after a new
 // user accepts their suggested layout. Targets are `data-tour` anchors; steps
@@ -71,25 +95,6 @@ const FIRST_RUN_TOUR_STEPS: TourStep[] = [
         body: 'Your dashboard shows what you have access to — it changes with your role. Welcome aboard!',
     },
 ];
-import { PublicPollView } from './components/PublicPollView';
-import { PollProjectorView } from './components/PollProjectorView';
-import { PublicNoteView } from './components/PublicNoteView';
-import { PublicFormView } from './components/PublicFormView';
-import { PublicCalendarView } from './components/PublicCalendarView';
-import { PublicContactView } from './components/PublicContactView';
-import { PublicGroupCareView } from './components/PublicGroupCareView';
-import { PublicGroupAttendanceView } from './components/PublicGroupAttendanceView';
-import { PublicVolunteerHistoryView } from './components/PublicVolunteerHistoryView';
-import { PublicBulletinView } from './components/PublicBulletinView';
-import { PublicGiftsTestView } from './components/PublicGiftsTestView';
-import { PublicMbtiTestView } from './components/PublicMbtiTestView';
-import { PublicDiscTestView } from './components/PublicDiscTestView';
-import { PublicLifeStressView } from './components/PublicLifeStressView';
-import { PublicNewsletterView } from './components/PublicNewsletterView';
-import { ToolsView } from './components/ToolsView';
-import { SmsWorkflowsManager } from './components/MessagingModule';
-import MobileSmsLayout from './components/MobileSmsLayout';
-import { PersonProfileDrawer } from './components/PersonProfileDrawer';
 import { useTwilioNumbers, canUserSeeNumber, canUserUseFeature } from './hooks/useTwilioNumbers';
 import { 
   User, Church, PeopleDashboardData, GivingAnalytics, GroupsDashboardData, 
@@ -552,18 +557,24 @@ const App: React.FC = () => {
   }, [church?.city, church?.state, church?.communityLocations]);
 
   const loadTenantData = async (churchId: string) => {
+      const opts = {
+          isStarterPlan,
+          communicationEnabled: systemSettings?.enabledModules?.communication !== false,
+      };
+      const may = (area: DashboardArea) => !user || canReadArea(user, area, opts);
+
       const [p, g, a, d, f, b, t, rc, sc, notes, prayers, ci, camp] = await Promise.all([
           firestore.getPeople(churchId),
-          firestore.getGroups(churchId),
-          firestore.getAttendance(churchId),
-          firestore.getDetailedDonations(churchId),
-          firestore.getFunds(churchId),
-          firestore.getBudgets(churchId),
-          firestore.getServicesTeams(churchId),
+          may('groups') || may('care') ? firestore.getGroups(churchId) : Promise.resolve([]),
+          may('groups') || may('care') ? firestore.getAttendance(churchId) : Promise.resolve([]),
+          may('giving') ? firestore.getDetailedDonations(churchId) : Promise.resolve([]),
+          may('giving') ? firestore.getFunds(churchId) : Promise.resolve([]),
+          may('giving') ? firestore.getBudgets(churchId) : Promise.resolve([]),
+          may('services') || may('care') ? firestore.getServicesTeams(churchId) : Promise.resolve([]),
           firestore.getRecentRiskChanges(churchId),
           firestore.getRecentStatusChanges(churchId),
-          firestore.getPastoralNotes(churchId),
-          firestore.getPrayerRequests(churchId),
+          may('care') || may('people') ? firestore.getPastoralNotes(churchId) : Promise.resolve([]),
+          may('care') || may('people') ? firestore.getPrayerRequests(churchId) : Promise.resolve([]),
           firestore.getCheckIns(churchId),
           firestore.getCampuses(churchId)
       ]);
@@ -1057,68 +1068,91 @@ const App: React.FC = () => {
       }
   };
 
-  // --- Render ---
+  // Memoized TenantDataProvider value — prevents tree-wide re-renders on unrelated App UI state changes
+  const tenantDataValue = useMemo(() => ({
+      user, church, allChurches, systemSettings, widgets,
+      people: visiblePeople, groups: visibleGroups, attendance: visibleAttendance, donations: visibleDonations, funds, budgets, teams: visibleTeams,
+      recentRiskChanges: visibleRecentRiskChanges, recentStatusChanges: visibleRecentStatusChanges, servicesData: visibleServicesData, checkIns: visibleCheckIns,
+      campuses, selectedCampusId, setSelectedCampusId: handleSelectCampus,
+      smsConversations, smsUsage, emailCampaigns, emailUnsubscribes,
+      outreachSessions, outreachSlots, groupCareSessions, groupCareSlots,
+      pastoralNotes, prayerRequests,
+      setPeople, setGroups, setAttendance, setDonations, setFunds, setBudgets,
+      setTeams, setRecentRiskChanges, setRecentStatusChanges, setServicesData, setCheckIns
+  }), [
+      user, church, allChurches, systemSettings, widgets,
+      visiblePeople, visibleGroups, visibleAttendance, visibleDonations, funds, budgets, visibleTeams,
+      visibleRecentRiskChanges, visibleRecentStatusChanges, visibleServicesData, visibleCheckIns,
+      campuses, selectedCampusId,
+      smsConversations, smsUsage, emailCampaigns, emailUnsubscribes,
+      outreachSessions, outreachSlots, groupCareSessions, groupCareSlots,
+      pastoralNotes, prayerRequests,
+  ]);
 
-  // â”€â”€ Public Poll Route (no auth required) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // --- Render ---
+  const renderLazy = (node: React.ReactNode) => (
+    <Suspense fallback={<PageLoader />}>{node}</Suspense>
+  );
+
+  // Public Poll Route (no auth required)
   const pollMatch = window.location.pathname.match(/^\/poll\/([^/]+)/);
   if (pollMatch) {
-    // Sub-path: /poll/:id/live â€” Live Projector Display
     if (window.location.pathname.includes('/live')) {
-      return <PollProjectorView pollId={pollMatch[1]} />;
+      return renderLazy(<PollProjectorView pollId={pollMatch[1]} />);
     }
-    return <PublicPollView pollId={pollMatch[1]} />;
+    return renderLazy(<PublicPollView pollId={pollMatch[1]} />);
   }
 
   // ─── Public Note Route (no auth required) ──────────────────────────────────
   const noteMatch = window.location.pathname.match(/^\/note\/([^/]+)/);
   if (noteMatch) {
-    return <PublicNoteView noteId={noteMatch[1]} />;
+    return renderLazy(<PublicNoteView noteId={noteMatch[1]} />);
   }
 
   // ── Public Form Route (no auth required) ──────────────────────────────────
   const formMatch = window.location.pathname.match(/^\/form\/([^/]+)\/([^/]+)/);
   if (formMatch) {
     const isEmbedded = window.location.search.includes('embedded=true');
-    return <PublicFormView churchId={formMatch[1]} formId={formMatch[2]} isEmbedded={isEmbedded} />;
+    return renderLazy(<PublicFormView churchId={formMatch[1]} formId={formMatch[2]} isEmbedded={isEmbedded} />);
   }
 
   // ── Public Bulletin Route (no auth required) ───────────────────────────
   const latestBulletinMatch = window.location.pathname.match(/^\/bulletin\/latest\/([^/]+)/);
   if (latestBulletinMatch) {
-    return <PublicBulletinView latestForChurchId={latestBulletinMatch[1]} />;
+    return renderLazy(<PublicBulletinView latestForChurchId={latestBulletinMatch[1]} />);
   }
   const bulletinMatch = window.location.pathname.match(/^\/bulletin\/([^/]+)/);
   if (bulletinMatch) {
-    return <PublicBulletinView bulletinId={bulletinMatch[1]} />;
+    return renderLazy(<PublicBulletinView bulletinId={bulletinMatch[1]} />);
   }
 
   // ─── Public Calendar Route (no auth required) ──────────────────────────────────
   const calendarMatch = window.location.pathname.match(/^\/embed\/calendar\/([^/]+)/);
   if (calendarMatch) {
-    return <PublicCalendarView churchId={calendarMatch[1]} />;
+    return renderLazy(<PublicCalendarView churchId={calendarMatch[1]} />);
   }
 
   // ─── Public Contact / Outreach Volunteer Route (no auth required) ────────────
   // Follow-up route must match first (more specific path)
   const followupMatch = window.location.pathname.match(/^\/contact\/([^/]+)\/followup/);
   if (followupMatch) {
-    return <PublicContactView sessionId={followupMatch[1]} mode="followup" />;
+    return renderLazy(<PublicContactView sessionId={followupMatch[1]} mode="followup" />);
   }
   const contactMatch = window.location.pathname.match(/^\/contact\/([^/]+)$/);
   if (contactMatch) {
-    return <PublicContactView sessionId={contactMatch[1]} />;
+    return renderLazy(<PublicContactView sessionId={contactMatch[1]} />);
   }
 
   // ─── Public Group Care Route (no auth required) ──────────────────────────────
   const groupCareMatch = window.location.pathname.match(/^\/group-care\/([^/]+)$/);
   if (groupCareMatch) {
-    return <PublicGroupCareView sessionId={groupCareMatch[1]} />;
+    return renderLazy(<PublicGroupCareView sessionId={groupCareMatch[1]} />);
   }
 
   // ─── Public Group Leader Attendance Route (no auth required) ─────────────────
   const groupAttendanceMatch = window.location.pathname.match(/^\/group-attendance\/([^/]+)(?:\/([^/]+))?$/);
   if (groupAttendanceMatch) {
-    return (
+    return renderLazy(
       <PublicGroupAttendanceView
         churchId={groupAttendanceMatch[1]}
         initialGroupId={groupAttendanceMatch[2]}
@@ -1129,53 +1163,53 @@ const App: React.FC = () => {
   // ─── Public Volunteer History Route (no auth required) ───────────────────────
   const volunteerHistoryMatch = window.location.pathname.match(/^\/volunteer-history\/([^/]+)$/);
   if (volunteerHistoryMatch) {
-    return <PublicVolunteerHistoryView churchId={volunteerHistoryMatch[1]} />;
+    return renderLazy(<PublicVolunteerHistoryView churchId={volunteerHistoryMatch[1]} />);
   }
 
   // ─── Public Spiritual Gifts Test Route (no auth required) ───────────────────
   const giftsTestMatch = window.location.pathname.match(/^\/gifts-test\/([^/]+)/);
   if (giftsTestMatch) {
     const isEmbedded = window.location.search.includes('embedded=true');
-    return <PublicGiftsTestView churchId={giftsTestMatch[1]} isEmbedded={isEmbedded} />;
+    return renderLazy(<PublicGiftsTestView churchId={giftsTestMatch[1]} isEmbedded={isEmbedded} />);
   }
 
   // ─── Public Myers-Briggs (MBTI) Test Route (no auth required) ───────────────
   const mbtiMatch = window.location.pathname.match(/^\/mbti-test\/([^/]+)/);
   if (mbtiMatch) {
     const isEmbedded = window.location.search.includes('embedded=true');
-    return <PublicMbtiTestView churchId={mbtiMatch[1]} isEmbedded={isEmbedded} />;
+    return renderLazy(<PublicMbtiTestView churchId={mbtiMatch[1]} isEmbedded={isEmbedded} />);
   }
 
   // ─── Public Faith-Based DISC Assessment Route (no auth required) ───────────
   const discMatch = window.location.pathname.match(/^\/disc-test\/([^/]+)/);
   if (discMatch) {
-    return <PublicDiscTestView churchId={discMatch[1]} />;
+    return renderLazy(<PublicDiscTestView churchId={discMatch[1]} />);
   }
 
   // ─── Public Life Season & Care Check-In Route (Holmes-Rahe, no auth required) ──
   const lifeCheckMatch = window.location.pathname.match(/^\/life-check\/([^/]+)/);
   if (lifeCheckMatch) {
     const isEmbedded = window.location.search.includes('embedded=true');
-    return <PublicLifeStressView churchId={lifeCheckMatch[1]} isEmbedded={isEmbedded} />;
+    return renderLazy(<PublicLifeStressView churchId={lifeCheckMatch[1]} isEmbedded={isEmbedded} />);
   }
 
   // ─── Public Newsletter / Subscribe Route (no auth required) ─────────────────
   const newsletterMatch = window.location.pathname.match(/^\/(?:newsletter|subscribe)\/([^/]+)/);
   if (newsletterMatch) {
     const isEmbedded = window.location.search.includes('embedded=true');
-    return <PublicNewsletterView churchId={newsletterMatch[1]} isEmbedded={isEmbedded} />;
+    return renderLazy(<PublicNewsletterView churchId={newsletterMatch[1]} isEmbedded={isEmbedded} />);
   }
 
   if (loading) {
-    return <div className="flex h-screen items-center justify-center text-slate-400 font-bold text-sm bg-slate-50 dark:bg-slate-950">Loading Pastoral Care...</div>;
+    return <div className="flex h-dvh items-center justify-center text-slate-400 font-bold text-sm bg-slate-50 dark:bg-slate-950">Loading Pastoral Care...</div>;
   }
 
   if (!user) {
     return isRegistering 
-        ? <RegisterView onCancel={() => {
+        ? renderLazy(<RegisterView onCancel={() => {
             window.history.pushState({}, '', '/');
             setIsRegistering(false);
-          }} /> 
+          }} />) 
         : <LoginView onRegister={() => {
             window.history.pushState({}, '', '/register');
             setIsRegistering(true);
@@ -1183,7 +1217,7 @@ const App: React.FC = () => {
   }
 
   if (user.mustChangePassword) {
-    return (
+    return renderLazy(
       <ForceChangePasswordModal
         user={user}
         onSuccess={() => {
@@ -1194,12 +1228,12 @@ const App: React.FC = () => {
   }
 
   if (!church) {
-      return <div className="flex h-screen items-center justify-center text-slate-400">No Church Organization Found. Contact Admin.</div>;
+      return <div className="flex h-dvh items-center justify-center text-slate-400">No Church Organization Found. Contact Admin.</div>;
   }
 
   // ─── Mobile SMS App Route ──────────────────────────────────────────────────
   if (window.location.pathname.startsWith('/mobile/sms')) {
-      return (
+      return renderLazy(
           <MobileSmsLayout
               churchId={church.id}
               church={church}
@@ -1242,6 +1276,7 @@ const App: React.FC = () => {
 
   return (
     <>
+    <Suspense fallback={null}>
     {layoutSuggestion !== null && (
         <WelcomeLayoutModal
             user={user}
@@ -1256,6 +1291,7 @@ const App: React.FC = () => {
         <GuidedTour onClose={handleFinishTour} steps={FIRST_RUN_TOUR_STEPS} />
     )}
 
+    {showCelebrationsModal && (
     <TodayCelebrationsModal
         isOpen={showCelebrationsModal}
         onClose={handleCloseCelebrationsModal}
@@ -1266,20 +1302,12 @@ const App: React.FC = () => {
         onToggleDontShowAgainToday={setDontShowCelebrationsAgainToday}
         onOpenProfile={handleOpenCelebrationPerson}
     />
+    )}
+    </Suspense>
     
-        <TenantDataProvider value={{
-            user, church, allChurches, systemSettings, widgets,
-            people: visiblePeople, groups: visibleGroups, attendance: visibleAttendance, donations: visibleDonations, funds, budgets, teams: visibleTeams,
-            recentRiskChanges: visibleRecentRiskChanges, recentStatusChanges: visibleRecentStatusChanges, servicesData: visibleServicesData, checkIns: visibleCheckIns,
-            campuses, selectedCampusId, setSelectedCampusId: handleSelectCampus,
-            smsConversations, smsUsage, emailCampaigns, emailUnsubscribes,
-            outreachSessions, outreachSlots, groupCareSessions, groupCareSlots,
-            pastoralNotes, prayerRequests,
-            setPeople, setGroups, setAttendance, setDonations, setFunds, setBudgets,
-            setTeams, setRecentRiskChanges, setRecentStatusChanges, setServicesData, setCheckIns
-        }}>
+        <TenantDataProvider value={tenantDataValue}>
             <TeamChatProvider>
-            <div inert={isOverlayOpen ? true : undefined} className="flex flex-col min-h-screen">
+            <div inert={isOverlayOpen ? true : undefined} className="flex flex-col min-h-dvh">
                 <Layout 
                 user={user} 
                 church={church} 
@@ -1303,6 +1331,7 @@ const App: React.FC = () => {
                     (user && (user.roles.includes('Church Admin') || user.roles.includes('System Administration'))) ? { label: 'Permissions', view: 'tools-sms-permissions', icon: <ShieldCheck size={14} aria-hidden="true" /> } : null
                 ].filter(Boolean) as any : undefined}
             >
+            <Suspense fallback={<PageLoader />}>
             <Routes>
                 <Route path="/" element={
                     <DashboardPage
@@ -1479,10 +1508,12 @@ const App: React.FC = () => {
                 {/* Fallback route */}
                 <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </Suspense>
             </Layout>
             </div>
             
             {/* Global Slide-Over Team Chat Drawer */}
+            <Suspense fallback={null}>
             {hasPermission('tools-team-chat') && <TeamChatDrawer />}
 
             {/* Global Profile Drawer Overlay */}
@@ -1493,6 +1524,7 @@ const App: React.FC = () => {
                     onClose={() => setSelectedPersonId(null)}
                 />
             )}
+            </Suspense>
             </TeamChatProvider>
         </TenantDataProvider>
     </>

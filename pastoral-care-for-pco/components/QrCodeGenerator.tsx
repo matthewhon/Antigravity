@@ -486,7 +486,7 @@ const QrCodeGenerator: React.FC<{ churchId?: string }> = ({ churchId }) => {
                     value={label}
                     onChange={e => setLabel(e.target.value)}
                     onBlur={() => setEditingLabel(false)}
-                    onKeyDown={e => { if (e.key === 'Enter') setEditingLabel(false); }}
+                    onKeyDown={e => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') setEditingLabel(false); }}
                     placeholder="QR Code Name"
                   />
                 ) : (

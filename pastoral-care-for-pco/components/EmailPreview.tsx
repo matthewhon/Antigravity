@@ -3,6 +3,7 @@ import { EmailBlock, ColumnLayout } from './EmailBuilder';
 import { TemplateSettings, ServicePlanSnapshot } from '../types';
 import { AnalyticsWidgetBlock, AnalyticsWidgetId } from './DataChartSelector';
 import { CalendarDays, Users, ClipboardList, Image as ImageIcon, Megaphone, Folder, ChevronDown } from 'lucide-react';
+import { sanitizeHtml } from '../services/sanitizeHtml';
 
 // ─── YouTube helper ───────────────────────────────────────────────────────────
 
@@ -135,7 +136,7 @@ function columnWidths(layout: ColumnLayout): string[] {
 const MiniBlockPreview: React.FC<{ b: { id: string; type: string; content: any }; primaryColor: string }> = ({ b, primaryColor }) => {
   const c = b.content || {};
   if (b.type === 'text') {
-    return <div style={{ fontSize: 14, lineHeight: 1.6, color: '#1f2937' }} dangerouslySetInnerHTML={{ __html: resolveMergeTags(c.text || '') }} />;
+    return <div style={{ fontSize: 14, lineHeight: 1.6, color: '#1f2937' }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(resolveMergeTags(c.text || '')) }} />;
   }
   if (b.type === 'image') {
     return c.src
@@ -158,7 +159,7 @@ const MiniBlockPreview: React.FC<{ b: { id: string; type: string; content: any }
     );
   }
   if (b.type === 'html') {
-    return <div dangerouslySetInnerHTML={{ __html: c.html || '' }} />;
+    return <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.html || '') }} />;
   }
   return null;
 };
@@ -233,7 +234,7 @@ const PcoServicePlanCard = ({ block, primaryColor, textColor }: { block: EmailBl
                         {item.description && (
                           <div 
                             style={{ fontSize: 9, color: '#94a3b8', marginTop: 2, fontWeight: 600 }}
-                            dangerouslySetInnerHTML={{ __html: item.description }}
+                            dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }}
                           />
                         )}
                       </td>
@@ -275,7 +276,7 @@ const PcoServicePlanCard = ({ block, primaryColor, textColor }: { block: EmailBl
                               {item.description && (
                                 <div 
                                   style={{ fontSize: 10, color: '#64748b', marginTop: 6, paddingLeft: 6, borderLeft: '2px solid #cbd5e1', lineHeight: 1.4 }}
-                                  dangerouslySetInnerHTML={{ __html: item.description }}
+                                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }}
                                 />
                               )}
                             </td>
@@ -440,7 +441,7 @@ const PcoContentCard = ({ block, primaryColor }: { block: EmailBlock; primaryCol
         {c.description && (
           <div
             style={{ fontSize: 13, color: '#64748b', lineHeight: 1.5, marginBottom: 8 }}
-            dangerouslySetInnerHTML={{ __html: c.description }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
           />
         )}
         {c.meta && <div style={{ fontSize: 11, color: '#94a3b8' }}>{stripTags(c.meta)}</div>}
@@ -483,7 +484,7 @@ const PledgeCampaignCard = ({ block, primaryColor }: { block: EmailBlock; primar
         {c.description && (
           <div
             style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, marginBottom: 12 }}
-            dangerouslySetInnerHTML={{ __html: c.description }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
           />
         )}
 
@@ -658,7 +659,7 @@ const RenderPreviewBlock: React.FC<{ block: EmailBlock; settings: TemplateSettin
       <div
         className="ep-prose"
         style={{ fontSize: 15, lineHeight: 1.65, color: settings.textColor || '#1f2937' }}
-        dangerouslySetInnerHTML={{ __html: resolveMergeTags(block.content?.text || '') }}
+        dangerouslySetInnerHTML={{ __html: sanitizeHtml(resolveMergeTags(block.content?.text || '')) }}
       />
     );
   }
@@ -667,7 +668,7 @@ const RenderPreviewBlock: React.FC<{ block: EmailBlock; settings: TemplateSettin
       <div
         className="ep-prose"
         style={{ color: settings.primaryColor || '#4f46e5' }}
-        dangerouslySetInnerHTML={{ __html: resolveMergeTags(block.content?.text || '') }}
+        dangerouslySetInnerHTML={{ __html: sanitizeHtml(resolveMergeTags(block.content?.text || '')) }}
       />
     );
   }
@@ -802,19 +803,14 @@ const RenderPreviewBlock: React.FC<{ block: EmailBlock; settings: TemplateSettin
   }
   if (block.type === 'pco_registrations_widget') {
     return (
-      <div className="p-4 bg-white border rounded-lg">
-        <link rel="stylesheet" href="https://pcochef-static.s3.amazonaws.com/plusapi/css/t-events.css" media="print" onLoad={(e: any) => e.target.media='all'} />
-        <link rel="stylesheet" href="https://pcochef-static.s3.amazonaws.com/plusapi/css/s-events.css" media="print" onLoad={(e: any) => e.target.media='all'} />
-        <script src="https://pcochef-static.s3.amazonaws.com/plusapi/js/htmx.min.js" defer></script>
-        <div hx-get="https://pcochef.com/plusapi/oVRle6Z/hxregistrations/?style=ts&filter=this_month&tags=" hx-trigger="load" hx-params="*" hx-swap="innerHTML">
-          <img alt="Result loading..." className="htmx-indicator" width="150" src="https://htmx.org/img/bars.svg"/>
-        </div>
-        <script type="text/javascript" src="https://pcochef-static.s3.amazonaws.com/plusapi/js/css-events.js"></script>
+      <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg text-center space-y-1">
+        <div className="text-xs font-semibold text-slate-700">PCO Registrations Widget</div>
+        <div className="text-xs text-slate-500">Live third-party widget scripts are disabled in preview for security.</div>
       </div>
     );
   }
   if (block.type === 'html') {
-    return <div dangerouslySetInnerHTML={{ __html: block.content?.html || '' }} />;
+    return <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.content?.html || '') }} />;
   }
   if (block.type === 'columns') {
     const layout: ColumnLayout = block.content?.layout || '2';
@@ -900,15 +896,7 @@ const RenderPreviewBlock: React.FC<{ block: EmailBlock; settings: TemplateSettin
 export const EmailPreview: React.FC<Props> = ({ blocks = [], settings, churchLogoUrl, contentType = 'blocks', content }) => {
   useEffect(() => {
     ensureProseStyles();
-    if (blocks.some(b => b.type === 'pco_groups_widget' || b.type === 'pco_registrations_widget')) {
-      const script = document.createElement('script');
-      script.src = '//pcochef-static.s3.us-east-1.amazonaws.com/plusapi/js/pcochef-plus.js';
-      script.type = 'text/javascript';
-      script.async = true;
-      document.body.appendChild(script);
-      return () => { document.body.removeChild(script); };
-    }
-  }, [blocks]);
+  }, []);
 
   const activeSocial = settings.showSocialLinks
     ? SOCIAL_LINKS.filter(s => (settings as any)[s.key]?.trim())
@@ -938,7 +926,7 @@ export const EmailPreview: React.FC<Props> = ({ blocks = [], settings, churchLog
 
       <div className="space-y-4">
         {contentType === 'html' ? (
-          <div className="ep-prose" dangerouslySetInnerHTML={{ __html: resolveMergeTags(content || '') }} />
+          <div className="ep-prose" dangerouslySetInnerHTML={{ __html: sanitizeHtml(resolveMergeTags(content || '')) }} />
         ) : contentType === 'text' ? (
           <div style={{ whiteSpace: 'pre-wrap', fontSize: 15, lineHeight: 1.65 }}>{resolveMergeTags(content || '')}</div>
         ) : (

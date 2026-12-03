@@ -3,6 +3,7 @@ import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInte
 import { Calendar, Clock, MapPin, ExternalLink, Sparkles, ArrowRight } from 'lucide-react';
 import { PledgeCampaignWidget } from './PledgeCampaignWidget';
 import { EventsTableWidget } from './EventsTableWidget';
+import { sanitizeHtml } from '../../services/sanitizeHtml';
 import {
   AddToCalendarButtons,
   EVENT_ACCENT_THEMES,
@@ -493,7 +494,7 @@ function RegistrationsWidget({ churchId, layout, color, gridCols, dateFilter, ta
                  {selectedEvent.location && <span className="font-medium text-slate-500">{selectedEvent.location}</span>}
             </div>
             {selectedEvent.description && (
-                <div className="prose dark:prose-invert max-w-none text-sm mb-8 text-slate-600 dark:text-slate-400 leading-relaxed" dangerouslySetInnerHTML={{ __html: selectedEvent.description }} />
+                <div className="prose dark:prose-invert max-w-none text-sm mb-8 text-slate-600 dark:text-slate-400 leading-relaxed" dangerouslySetInnerHTML={{ __html: sanitizeHtml(selectedEvent.description) }} />
             )}
             
             {selectedEvent.publicUrl && (
@@ -761,7 +762,7 @@ function EventsWidget({
             {selectedEvent.location && <span className="block mt-1">{selectedEvent.location}</span>}
           </div>
           {selectedEvent.description && (
-            <div className="prose dark:prose-invert prose-sm max-w-none text-slate-600 dark:text-slate-400 mb-6" dangerouslySetInnerHTML={{ __html: selectedEvent.description }} />
+            <div className="prose dark:prose-invert prose-sm max-w-none text-slate-600 dark:text-slate-400 mb-6" dangerouslySetInnerHTML={{ __html: sanitizeHtml(selectedEvent.description) }} />
           )}
           {(selectedEvent.registrationUrl || selectedEvent.publicUrl) && (
             <a href={selectedEvent.registrationUrl || selectedEvent.publicUrl} target="_blank" rel="noreferrer" className={`block w-full text-center px-4 py-3 rounded-xl font-bold shadow-md transition ${accentTheme.button}`}>

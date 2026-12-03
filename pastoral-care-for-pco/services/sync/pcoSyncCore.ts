@@ -191,7 +191,8 @@ export const fetchAllPages = async (
         } catch (e: any) {
             if (options.strict) {
                 throw new Error(
-                    `PCO fetch failed on page ${pageCount} of ${endpoint}: ${e?.message || e}`
+                    `PCO fetch failed on page ${pageCount} of ${endpoint}: ${e?.message || e}`,
+                    { cause: e }
                 );
             }
             logger.warn(`Error fetching page ${pageCount}`, 'sync', { endpoint, page: pageCount, error: e?.message });

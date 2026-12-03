@@ -1185,7 +1185,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                                         value={replyBody}
                                         onChange={e => setReplyBody(e.target.value)}
                                         placeholder={replyMediaUrl ? 'Add a caption (optional)...' : 'Type a reply...'}
-                                        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendReply(); } }}
+                                        onKeyDown={e => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendReply(); } }}
                                         onFocus={() => {
                                             setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 350);
                                         }}
