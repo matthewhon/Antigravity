@@ -332,10 +332,11 @@ const App: React.FC = () => {
             // Update last login timestamp
             firestore.updateUserLastLogin(authUser.uid);
             
-            // Apply Theme Preference on Load
+            // Apply Theme Preference on Load & sync localStorage to prevent FOUC on reload
             const isDark = userProfile.theme === 'dark';
             const html = document.documentElement;
             const body = document.body;
+            try { localStorage.setItem('theme', isDark ? 'dark' : 'light'); } catch {}
             if (isDark) {
                 html.classList.add('dark');
                 body.classList.add('dark');
@@ -355,19 +356,7 @@ const App: React.FC = () => {
                 }
             }
 
-            // First login detection: no lastLogin + no widgetPreferences saved
-            const isFirstLogin = !userProfile.lastLogin && !userProfile.widgetPreferences;
-            if (isFirstLogin) {
-                // Queue the guided tour to run once the welcome layout modal is dismissed.
-                if (!userProfile.onboardingTourCompletedAt) setPendingTour(true);
-                setIsGeneratingLayout(true);
-                // Show the modal immediately (spinner state) then populate
-                setLayoutSuggestion({});
-                generateLayoutSuggestion(userProfile.roles as string[])
-                    .then(suggestion => setLayoutSuggestion(suggestion))
-                    .catch(() => setLayoutSuggestion({}))
-                    .finally(() => setIsGeneratingLayout(false));
-            }
+            // Land directly on the role-gated Dashboard (no blocking modal cascade on first login)
           } else {
             console.error("No user profile found for auth user");
             setUser(null);
@@ -892,6 +881,7 @@ const App: React.FC = () => {
   }, [user?.theme]);
 
   const handleUpdateUserTheme = (theme: 'traditional' | 'dark') => {
+      try { localStorage.setItem('theme', theme === 'dark' ? 'dark' : 'light'); } catch {}
       if (user) {
           firestore.updateUserTheme(user.id, theme);
           setUser({ ...user, theme });
@@ -918,29 +908,10 @@ const App: React.FC = () => {
     return filtered;
   }, [people, church?.pcoSettings?.hideInactiveMembers, church?.multiCampusEnabled, selectedCampusId]);
 
-  // Celebrations occurring on the current day
+  // Celebrations occurring on the current day (accessible on demand via the header celebrations badge)
   const todayCelebrations = useMemo<TodayCelebration[]>(() => {
     return getTodayCelebrations(visiblePeople);
   }, [visiblePeople]);
-
-  // Auto-display celebration popup once per day on login / initial session if there are celebrations today
-  useEffect(() => {
-    if (!user || !church || !isTenantDataLoaded || hasCheckedCelebrationsRef.current) return;
-    if (user.mustChangePassword || layoutSuggestion !== null) return;
-
-    hasCheckedCelebrationsRef.current = true;
-
-    if (todayCelebrations.length > 0) {
-      const now = new Date();
-      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const storageKey = `celebrations_seen_${user.id}_${todayKey}`;
-      const alreadySeen = localStorage.getItem(storageKey) === 'true';
-
-      if (!alreadySeen) {
-        setShowCelebrationsModal(true);
-      }
-    }
-  }, [user, church, isTenantDataLoaded, todayCelebrations.length, layoutSuggestion]);
 
   const handleCloseCelebrationsModal = () => {
     if (user && dontShowCelebrationsAgainToday) {

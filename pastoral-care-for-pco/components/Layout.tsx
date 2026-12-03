@@ -8,7 +8,7 @@ import {
   Sparkles, Brain, Compass, ChevronDown, LogOut, Target, Landmark, Sun, Moon, PartyPopper,
   type LucideIcon,
 } from 'lucide-react';
-import { TOOL_META, type ToolId } from './tool-shell';
+import { TOOL_META, CATEGORY_STYLES, type ToolId, type ToolCategory } from './tool-shell';
 import { Church, User } from '../types';
 import UserProfileModal from './UserProfileModal';
 import { AppLogo } from './AppLogo';
@@ -45,6 +45,7 @@ interface NavLeaf {
   view: string;
   icon: LucideIcon;
   label: string;
+  category?: ToolCategory;
   /** Custom active test; defaults to an exact match on `view`. */
   activeMatch?: (currentView: string) => boolean;
 }
@@ -94,6 +95,7 @@ const Layout: React.FC<LayoutProps> = ({
   // -- Dropdown state (single open menu at a time) --
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const triggerRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // -- Nav scrollbar state --
@@ -139,25 +141,28 @@ const Layout: React.FC<LayoutProps> = ({
     closeTimer.current = setTimeout(() => setOpenMenu(null), 150);
   }, [cancelClose]);
 
-  // Close on Escape for keyboard users.
+  // Close on Escape or outside click for keyboard & pointer users.
   useEffect(() => {
     if (!openMenu) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenMenu(null); };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      const triggerEl = triggerRefs.current[openMenu];
+      if (triggerEl?.contains(target) || dropdownRef.current?.contains(target)) return;
+      setOpenMenu(null);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
   }, [openMenu]);
 
   const handleTriggerClick = (e: React.MouseEvent, key: string) => {
-    // Touch / keyboard activation (no pointer coords) opens the menu instead of
-    // treating the trigger as a plain link.
-    const isTouchOrKeyboard = e.detail === 0 || ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-    if (isTouchOrKeyboard && openMenu !== key) {
-      e.preventDefault();
-      openNow(key);
-    } else {
-      onNavigate(key);
-      setOpenMenu(null);
-    }
+    e.preventDefault();
+    setOpenMenu(prev => (prev === key ? null : key));
   };
 
   const navigateFromMenu = (view: string) => {
@@ -260,23 +265,27 @@ const Layout: React.FC<LayoutProps> = ({
       });
     }
     if (hasPermission('tools')) {
-      // Icons and labels come from the shared TOOL_META so each tool is recognisable.
-      const tool = (id: ToolId) => ({ icon: TOOL_META[id].icon, label: TOOL_META[id].label });
+      // Icons, labels, and categories come from the shared TOOL_META.
+      // Team Chat lives as its own persistent header button, so it is omitted here.
+      const tool = (id: ToolId) => ({
+        icon: TOOL_META[id].icon,
+        label: TOOL_META[id].label,
+        category: TOOL_META[id].category,
+      });
       const toolItems: NavLeaf[] = [
-        { view: 'tools-team-chat',     ...tool('team-chat')     },
         { view: 'tools-emails',        ...tool('emails')        },
         { view: 'tools-sms-inbox',     ...tool('sms'),          activeMatch: (v: string) => v.startsWith('tools-sms') },
         { view: 'tools-voice',         ...tool('voice')         },
-        { view: 'tools-workflows',     ...tool('workflows')     },
-        { view: 'tools-polls',         ...tool('polls')         },
+        { view: 'tools-unsubscribers', ...tool('unsubscribers') },
         { view: 'tools-bulletin',      ...tool('bulletin')      },
+        { view: 'tools-forms',         ...tool('forms')         },
+        { view: 'tools-polls',         ...tool('polls')         },
         { view: 'tools-notes',         ...tool('notes')         },
         { view: 'tools-website',       ...tool('website')       },
         { view: 'tools-qrcodes',       ...tool('qrcodes')       },
-        { view: 'tools-files',         ...tool('files')         },
-        { view: 'tools-forms',         ...tool('forms')         },
+        { view: 'tools-workflows',     ...tool('workflows')     },
         { view: 'tools-church-helper', ...tool('church-helper') },
-        { view: 'tools-unsubscribers', ...tool('unsubscribers') },
+        { view: 'tools-files',         ...tool('files')         },
       ].filter(item => hasPermission(item.view));
       entries.push({ kind: 'menu', key: 'tools', icon: Wrench, label: 'Tools', prefix: 'tools', items: toolItems });
     }
@@ -317,6 +326,12 @@ const Layout: React.FC<LayoutProps> = ({
 
   return (
     <div className="flex flex-col h-dvh bg-slate-50 dark:bg-slate-950 transition-colors duration-300">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-indigo-600 focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
 
       {/* Top Navigation Bar */}
       <header className="bg-slate-900 dark:bg-black text-white shadow-xl z-50 flex-none print:hidden pt-[env(safe-area-inset-top)]">
@@ -370,24 +385,21 @@ const Layout: React.FC<LayoutProps> = ({
                       key={entry.key}
                       ref={el => { triggerRefs.current[entry.key] = el; }}
                       className="relative shrink-0"
-                      onMouseEnter={() => openNow(entry.key)}
-                      onMouseLeave={scheduleClose}
-                      onFocus={() => openNow(entry.key)}
-                      onBlur={scheduleClose}
                     >
                       <button
+                        type="button"
                         onClick={(e) => handleTriggerClick(e, entry.key)}
                         aria-haspopup="menu"
                         aria-expanded={openMenu === entry.key}
-                        className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all border ${
+                        className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all border ${
                           currentView.startsWith(entry.prefix)
                             ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 ring-1 ring-indigo-500 border-transparent'
-                            : 'text-slate-400 border-transparent hover:bg-slate-800 hover:text-white hover:border-slate-700'
+                            : 'text-slate-300 border-transparent hover:bg-slate-800 hover:text-white hover:border-slate-700'
                         }`}
                       >
-                        <entry.icon size={17} strokeWidth={2.5} className="shrink-0" />
-                        <span className="text-[10px] font-bold uppercase tracking-wide">{entry.label}</span>
-                        <ChevronDown className="w-3 h-3 opacity-60" strokeWidth={3} />
+                        <entry.icon size={16} strokeWidth={2.25} className="shrink-0" aria-hidden="true" />
+                        <span className="text-xs font-semibold">{entry.label}</span>
+                        <ChevronDown className={`w-3.5 h-3.5 opacity-60 transition-transform ${openMenu === entry.key ? 'rotate-180' : ''}`} strokeWidth={2.5} aria-hidden="true" />
                       </button>
                     </div>
                   )
@@ -395,41 +407,85 @@ const Layout: React.FC<LayoutProps> = ({
               </nav>
             </div>
 
-            {/* Active dropdown panel — one shared, fixed-position node that escapes
-                the nav's overflow-x-auto clipping. Positioned under its trigger. */}
+            {/* Active dropdown panel — clamped inside viewport; Tools uses a 2-column categorized layout */}
             {(() => {
               const entry = navEntries.find(e => e.kind === 'menu' && e.key === openMenu) as NavMenuConfig | undefined;
               const trigger = openMenu ? triggerRefs.current[openMenu] : null;
               if (!entry || !trigger) return null;
               const rect = trigger.getBoundingClientRect();
+              const isCategorizedTools = entry.key === 'tools';
+              const estWidth = isCategorizedTools ? 440 : 210;
+              const clampedLeft = Math.max(12, Math.min(rect.left, window.innerWidth - estWidth - 12));
+              const categoryOrder: ToolCategory[] = ['communicate', 'create', 'automate', 'library'];
               return (
                 <div
                   role="menu"
+                  aria-label={`${entry.label} navigation`}
                   className="nav-dropdown-panel animate-in fade-in slide-in-from-top-2 duration-150 ease-out"
-                  ref={el => { if (el) { el.style.top = `${rect.bottom + 8}px`; el.style.left = `${rect.left}px`; } }}
-                  onMouseEnter={cancelClose}
-                  onMouseLeave={scheduleClose}
+                  ref={el => {
+                    dropdownRef.current = el;
+                    if (el) {
+                      el.style.top = `${rect.bottom + 8}px`;
+                      el.style.left = `${clampedLeft}px`;
+                    }
+                  }}
                 >
-                  <div className="bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl shadow-black/40 p-2 flex flex-col gap-1 min-w-[180px]">
-                    {entry.items.map(item => {
-                      const active = item.activeMatch ? item.activeMatch(currentView) : currentView === item.view;
-                      return (
-                        <button
-                          key={item.view}
-                          role="menuitem"
-                          onClick={() => navigateFromMenu(item.view)}
-                          className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wide w-full text-left transition-all ${
-                            active
-                              ? 'bg-indigo-600 text-white'
-                              : 'text-slate-300 hover:bg-slate-700 hover:text-white'
-                          }`}
-                        >
-                          <item.icon size={15} strokeWidth={2.5} className="shrink-0" />
-                          {item.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {isCategorizedTools ? (
+                    <div className="bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl shadow-black/40 p-3 w-[440px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-84px)] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {categoryOrder.map(cat => {
+                        const catItems = entry.items.filter(item => item.category === cat);
+                        if (catItems.length === 0) return null;
+                        return (
+                          <div key={cat} className="space-y-1">
+                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                              {CATEGORY_STYLES[cat].label}
+                            </div>
+                            {catItems.map(item => {
+                              const active = item.activeMatch ? item.activeMatch(currentView) : currentView === item.view;
+                              return (
+                                <button
+                                  type="button"
+                                  key={item.view}
+                                  role="menuitem"
+                                  onClick={() => navigateFromMenu(item.view)}
+                                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium w-full text-left transition-all ${
+                                    active
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'text-slate-200 hover:bg-slate-700 hover:text-white'
+                                  }`}
+                                >
+                                  <item.icon size={15} strokeWidth={2.25} className="shrink-0 opacity-85" aria-hidden="true" />
+                                  <span>{item.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl shadow-black/40 p-2 flex flex-col gap-0.5 min-w-[200px] max-h-[calc(100dvh-84px)] overflow-y-auto">
+                      {entry.items.map(item => {
+                        const active = item.activeMatch ? item.activeMatch(currentView) : currentView === item.view;
+                        return (
+                          <button
+                            type="button"
+                            key={item.view}
+                            role="menuitem"
+                            onClick={() => navigateFromMenu(item.view)}
+                            className={`flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium w-full text-left transition-all ${
+                              active
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-200 hover:bg-slate-700 hover:text-white'
+                            }`}
+                          >
+                            <item.icon size={15} strokeWidth={2.25} className="shrink-0 opacity-85" aria-hidden="true" />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -510,6 +566,26 @@ const Layout: React.FC<LayoutProps> = ({
                 </button>
                 )}
 
+                {/* Compact PCO Sync Status Indicator */}
+                <div
+                    title={isSyncing ? 'Syncing Planning Center data...' : church.pcoConnected ? 'Planning Center Connected' : 'Planning Center Not Connected'}
+                    aria-label={isSyncing ? 'Syncing Planning Center data' : church.pcoConnected ? 'Planning Center Connected' : 'Planning Center Not Connected'}
+                    className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full text-xs font-medium border ${
+                        isSyncing
+                            ? 'bg-blue-950/60 border-blue-800 text-blue-300'
+                            : church.pcoConnected
+                                ? 'bg-slate-800 border-slate-700 text-emerald-400'
+                                : 'bg-slate-800 border-slate-700 text-slate-400'
+                    }`}
+                >
+                    {isSyncing ? (
+                        <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping" />
+                    ) : (
+                        <span className={`w-2 h-2 rounded-full ${church.pcoConnected ? 'bg-emerald-400' : 'bg-slate-500'}`} />
+                    )}
+                    <span className="hidden xl:inline">{isSyncing ? 'Syncing…' : church.pcoConnected ? 'PCO' : 'No PCO'}</span>
+                </div>
+
                 {/* Today's Celebrations Button */}
                 {onOpenCelebrations && (
                     <button
@@ -586,44 +662,13 @@ const Layout: React.FC<LayoutProps> = ({
       </header>
 
       {/* Main Content Area */}
-      <main className={`flex-1 print:overflow-visible bg-slate-50 dark:bg-slate-950 transition-colors duration-300 relative ${
-        noPadding ? 'overflow-hidden flex flex-col min-h-0' : 'overflow-y-auto motion-safe:scroll-smooth'
-      }`}>
-
-        {/* Page Context Header (Sticky) */}
-        <div className="bg-white/80 dark:bg-slate-900/80 border-b border-slate-100 dark:border-slate-800 px-6 lg:px-10 py-4 sticky top-0 z-40 flex justify-between items-center backdrop-blur-md print:hidden transition-colors duration-300">
-          <div className="flex items-center gap-4">
-            <h1 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">
-              {currentViewTitle}
-            </h1>
-            {isSystemAdmin && (
-              <span className="hidden sm:inline-block text-[11px] font-bold uppercase tracking-wide bg-amber-100 text-amber-600 px-2 py-0.5 rounded-full border border-amber-200">
-                Global Admin Mode
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-6">
-            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all ${
-                isSyncing
-                ? 'bg-blue-50 text-blue-600 border-blue-100 dark:bg-blue-900/20 dark:text-blue-400 dark:border-blue-900/30'
-                : church.pcoConnected
-                    ? 'bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-400 dark:border-emerald-900/30'
-                    : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
-            }`}>
-              {isSyncing ? (
-                  <svg className="animate-spin h-3 w-3 text-blue-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-              ) : (
-                  <span className={`w-1.5 h-1.5 rounded-full ${
-                      church.pcoConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                  }`} />
-              )}
-              {isSyncing ? 'Syncing Data...' : church.pcoConnected ? 'PCO Connected' : 'Not Connected'}
-            </div>
-          </div>
-        </div>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`flex-1 print:overflow-visible bg-slate-50 dark:bg-slate-950 transition-colors duration-300 relative focus:outline-none ${
+          noPadding ? 'overflow-hidden flex flex-col min-h-0' : 'overflow-y-auto motion-safe:scroll-smooth'
+        }`}
+      >
 
         {/* Content Container */}
         {noPadding ? (
@@ -707,15 +752,16 @@ const NavItem: React.FC<NavItemProps> = ({ icon: Icon, label, active, onClick, h
 
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all shrink-0 border ${
+      className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all shrink-0 border ${
         active
         ? activeClass
-        : 'text-slate-400 border-transparent hover:bg-slate-800 hover:text-white hover:border-slate-700'
+        : 'text-slate-300 border-transparent hover:bg-slate-800 hover:text-white hover:border-slate-700'
       }`}
     >
-      <Icon size={17} strokeWidth={2.5} className="shrink-0" />
-      <span className="text-[10px] font-bold uppercase tracking-wide">{label}</span>
+      <Icon size={16} strokeWidth={2.25} className="shrink-0" aria-hidden="true" />
+      <span className="text-xs font-semibold">{label}</span>
     </button>
   );
 };

@@ -18,7 +18,7 @@ import { LifecycleDonor, PcoPerson, PastoralNote, PrayerRequest } from '../types
    ════════════════════════════════════════════════════════════════════════════ */
 
 /** Shared class for the small-caps accent label (also used inline for headings). */
-export const EYEBROW = 'text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500';
+export const EYEBROW = 'text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400';
 
 type TextProps = { children: React.ReactNode; className?: string };
 
@@ -29,7 +29,7 @@ export const Eyebrow: React.FC<TextProps> = ({ children, className = '' }) => (
 
 /** Footnote / source / caption. Calm, sentence case, not shouting. */
 export const Meta: React.FC<TextProps> = ({ children, className = '' }) => (
-  <span className={`text-[11px] font-medium text-slate-400 dark:text-slate-500 ${className}`}>{children}</span>
+  <span className={`text-xs font-medium text-slate-500 dark:text-slate-400 ${className}`}>{children}</span>
 );
 
 /** Card / widget heading. Sentence case; emphasis from weight, not caps. */
@@ -368,17 +368,27 @@ export const PrayerRequestCard: React.FC<{ request: PrayerRequest; onUpdateStatu
     return (
         <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm group relative">
             {onRemove && (
-                <button onClick={onRemove} className="absolute top-4 right-4 text-slate-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-opacity">✕</button>
+                <button
+                    type="button"
+                    onClick={onRemove}
+                    aria-label="Remove prayer request"
+                    className="absolute top-4 right-4 text-slate-400 hover:text-rose-500 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity p-1"
+                >
+                    ✕
+                </button>
             )}
             <div className="flex justify-between items-start mb-4">
                 <div className="flex items-center gap-3">
                     <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded tracking-wide border ${
-                        request.status === 'Active' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 
-                        request.status === 'Answered' ? 'bg-indigo-50 text-indigo-600 border-indigo-100' : 'bg-slate-50 text-slate-400 border-slate-100'
+                        request.status === 'Active'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/50'
+                            : request.status === 'Answered'
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-400 dark:border-indigo-800/50'
+                                : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/50 dark:text-slate-300 dark:border-slate-600'
                     }`}>
                         {request.status}
                     </span>
-                    <span className="text-[11px] font-medium text-slate-400">{new Date(request.date).toLocaleDateString()}</span>
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{new Date(request.date).toLocaleDateString()}</span>
                 </div>
                 <span className="text-[11px] font-bold text-slate-900 dark:text-white truncate max-w-[120px]">{request.personName}</span>
             </div>

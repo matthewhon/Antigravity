@@ -97,21 +97,28 @@ const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, church, onClo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className={`bg-white rounded-[2rem] w-full ${activeTab === 'calling' ? 'max-w-2xl' : 'max-w-md'} max-h-[90vh] overflow-y-auto p-8 shadow-2xl border border-slate-100 relative transition-all`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Account Settings"
+        className={`bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-3xl w-full ${activeTab === 'calling' ? 'max-w-2xl' : 'max-w-md'} max-h-[90dvh] overflow-y-auto p-6 sm:p-8 shadow-2xl border border-slate-200 dark:border-slate-800 relative transition-all`}
+      >
         <button 
+            type="button"
             onClick={onClose}
-            className="absolute top-6 right-6 text-slate-300 hover:text-slate-500 transition-colors"
+            aria-label="Close account settings"
+            className="absolute top-6 right-6 p-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
         >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
         </button>
 
         <div className="mb-5">
-            <h3 className="text-2xl font-black text-slate-900 tracking-tight">Account Settings</h3>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wide mt-1">{church.name}</p>
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Account Settings</h2>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">{church.name}</p>
         </div>
 
-        <div className="flex gap-2 mb-6 p-1 bg-slate-100 rounded-xl">
+        <div className="flex gap-2 mb-6 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
             <button
                 type="button"
                 onClick={() => setActiveTab('profile')}

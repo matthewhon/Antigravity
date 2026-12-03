@@ -268,10 +268,9 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
 
   if (!pcoConnected) {
     return (
-      <div className="bg-white dark:bg-slate-850 rounded-[5rem] p-48 text-center border-4 border-dashed border-slate-100 dark:border-slate-800 animate-in zoom-in">
-        <div className="text-[140px] mb-14 grayscale opacity-20 drop-shadow-2xl">👥</div>
-        <h3 className="text-5xl font-bold text-slate-900 dark:text-white mb-8 tracking-tighter uppercase">Connection Required</h3>
-        <p className="text-slate-400 max-w-lg mx-auto font-medium text-2xl leading-relaxed">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-10 sm:p-16 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 animate-in fade-in">
+        <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mb-3 tracking-tight">Connection Required</h2>
+        <p className="text-slate-500 dark:text-slate-400 max-w-md mx-auto text-sm sm:text-base leading-relaxed">
           Connect Planning Center to unlock People analytics and insights.
         </p>
       </div>

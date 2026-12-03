@@ -992,6 +992,7 @@ const RoleAdminView: React.FC<RoleAdminViewProps> = ({
   const [users, setUsers] = useState<User[]>([]);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'Team' | 'Organization' | 'Planning Center' | 'Community' | 'Dashboard' | 'Widget Directory' | 'Risk Profiles' | 'Subscription' | 'Mail Settings' | 'Voip / Messaging' | 'Variables' | 'Grow Integration' | 'Canva'>('Team');
+  const [riskSubTab, setRiskSubTab] = useState<'members' | 'groups' | 'church' | 'benchmarks' | 'donors'>('members');
 
   // Delete Organization modal state
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -1814,27 +1815,41 @@ const RoleAdminView: React.FC<RoleAdminViewProps> = ({
   return (
     <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 animate-in fade-in">
         {/* Sidebar Navigation */}
-        <div className="w-full lg:w-64 shrink-0 lg:sticky lg:top-24 h-fit space-y-8">
+        <div className="w-full lg:w-64 shrink-0 lg:sticky lg:top-6 h-fit space-y-6">
             <div>
-                <h2 className="text-3xl font-black text-slate-900 dark:text-white tracking-tighter">Settings</h2>
-                <p className="text-slate-400 dark:text-slate-500 font-medium uppercase text-[10px] tracking-wide mt-1">Manage & Configure</p>
+                <h1 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Settings</h1>
+                <p className="text-slate-500 dark:text-slate-400 text-xs mt-1">Manage &amp; configure your church</p>
             </div>
             
-            <div className="flex flex-row lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-4 lg:pb-0 no-scrollbar border-b lg:border-b-0 border-slate-200 dark:border-slate-800">
-                {['Team', 'Organization', 'Planning Center', 'Community', 'Mail Settings', 'Voip / Messaging', 'Variables', 'Grow Integration', 'Canva', 'Dashboard', 'Widget Directory', 'Risk Profiles', 'Subscription'].map(tab => (
-                    <button 
-                        key={tab}
-                        onClick={() => setActiveTab(tab as any)}
-                        className={`text-left px-5 py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-wide transition-all whitespace-nowrap ${
-                            activeTab === tab 
-                            ? 'bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-500/30' 
-                            : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
-                        }`}
-                    >
-                        {tab}
-                    </button>
+            <nav aria-label="Settings sections" className="flex flex-row lg:flex-col gap-5 overflow-x-auto lg:overflow-visible pb-4 lg:pb-0 no-scrollbar border-b lg:border-b-0 border-slate-200 dark:border-slate-800">
+                {[
+                    { heading: 'Church & Team', tabs: ['Organization', 'Team', 'Community', 'Subscription'] },
+                    { heading: 'Integrations', tabs: ['Planning Center', 'Grow Integration', 'Canva', 'Variables'] },
+                    { heading: 'Communications', tabs: ['Mail Settings', 'Voip / Messaging'] },
+                    { heading: 'Analytics & Scoring', tabs: ['Dashboard', 'Risk Profiles', 'Widget Directory'] },
+                ].map(group => (
+                    <div key={group.heading} className="flex flex-row lg:flex-col gap-1 shrink-0">
+                        <div className="hidden lg:block px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            {group.heading}
+                        </div>
+                        {group.tabs.map(tab => (
+                            <button
+                                type="button"
+                                key={tab}
+                                onClick={() => setActiveTab(tab as any)}
+                                aria-current={activeTab === tab ? 'page' : undefined}
+                                className={`text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
+                                    activeTab === tab 
+                                    ? 'bg-indigo-50 dark:bg-indigo-900/25 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/30 font-semibold' 
+                                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
+                                }`}
+                            >
+                                {tab}
+                            </button>
+                        ))}
+                    </div>
                 ))}
-            </div>
+            </nav>
         </div>
 
         {/* Content Area */}
@@ -5853,29 +5868,62 @@ const RoleAdminView: React.FC<RoleAdminViewProps> = ({
         })()}
 
         {activeTab === 'Risk Profiles' && (
-            <div className="space-y-12">
-                <RiskSettingsView 
-                    settings={church.riskSettings} 
-                    onSave={(s) => onUpdateChurch && onUpdateChurch({ riskSettings: s })} 
-                />
-                
-                <GroupRiskSettingsView 
-                    settings={church.groupRiskSettings}
-                    onSave={(s) => onUpdateChurch && onUpdateChurch({ groupRiskSettings: s })}
-                />
+            <div className="space-y-6">
+                <div role="tablist" aria-label="Health and risk scoring models" className="flex flex-wrap gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
+                    {([
+                        { id: 'members', label: 'Member Risk' },
+                        { id: 'groups', label: 'Group Risk' },
+                        { id: 'church', label: 'Church Risk' },
+                        { id: 'benchmarks', label: 'Health Benchmarks' },
+                        { id: 'donors', label: 'Donor Lifecycle' },
+                    ] as const).map(item => (
+                        <button
+                            type="button"
+                            key={item.id}
+                            role="tab"
+                            aria-selected={riskSubTab === item.id}
+                            onClick={() => setRiskSubTab(item.id)}
+                            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+                                riskSubTab === item.id
+                                    ? 'bg-indigo-600 text-white shadow-sm'
+                                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                        >
+                            {item.label}
+                        </button>
+                    ))}
+                </div>
 
-                <ChurchRiskSettingsView 
-                    settings={church.churchRiskSettings} 
-                    onSave={(s) => onUpdateChurch && onUpdateChurch({ churchRiskSettings: s })} 
-                />
-                <ChurchHealthBenchmarksSettingsView
-                    settings={church.churchHealthBenchmarks}
-                    onSave={(s) => onUpdateChurch && onUpdateChurch({ churchHealthBenchmarks: s })}
-                />
-                <DonorLifecycleSettingsView 
-                    settings={church.donorLifecycleSettings} 
-                    onSave={(s) => onUpdateChurch && onUpdateChurch({ donorLifecycleSettings: s })} 
-                />
+                {riskSubTab === 'members' && (
+                    <RiskSettingsView 
+                        settings={church.riskSettings} 
+                        onSave={(s) => onUpdateChurch && onUpdateChurch({ riskSettings: s })} 
+                    />
+                )}
+                {riskSubTab === 'groups' && (
+                    <GroupRiskSettingsView 
+                        settings={church.groupRiskSettings}
+                        onSave={(s) => onUpdateChurch && onUpdateChurch({ groupRiskSettings: s })}
+                    />
+                )}
+                {riskSubTab === 'church' && (
+                    <ChurchRiskSettingsView 
+                        settings={church.churchRiskSettings} 
+                        onSave={(s) => onUpdateChurch && onUpdateChurch({ churchRiskSettings: s })} 
+                    />
+                )}
+                {riskSubTab === 'benchmarks' && (
+                    <ChurchHealthBenchmarksSettingsView
+                        settings={church.churchHealthBenchmarks}
+                        onSave={(s) => onUpdateChurch && onUpdateChurch({ churchHealthBenchmarks: s })}
+                    />
+                )}
+                {riskSubTab === 'donors' && (
+                    <DonorLifecycleSettingsView 
+                        settings={church.donorLifecycleSettings} 
+                        onSave={(s) => onUpdateChurch && onUpdateChurch({ donorLifecycleSettings: s })} 
+                    />
+                )}
             </div>
         )}
 

@@ -13,6 +13,9 @@
 .pnv-bg {
   background: linear-gradient(135deg, #fdf4ff 0%, #fef9ec 35%, #eff6ff 70%, #f0fdf4 100%);
 }
+.dark .pnv-bg {
+  background: linear-gradient(135deg, #0f172a 0%, #111827 50%, #020617 100%);
+}
 
 /* Brand icon in header */
 .pnv-brand-icon {
@@ -26,6 +29,10 @@
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+}
+.dark .pnv-header {
+  background: rgba(15, 23, 42, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 /* Draft banner */
@@ -113,6 +120,30 @@
   font-style: italic;
 }
 .note-content a { color: #4f46e5; text-decoration: underline; }
+
+.dark .note-content { color: #cbd5e1; }
+.dark .note-content h1,
+.dark .note-content h2,
+.dark .note-content h3,
+.dark .note-content strong { color: #f8fafc; }
+.dark .note-content blockquote {
+  border-left-color: #6366f1;
+  background: rgba(99, 102, 241, 0.14);
+  color: #c7d2fe;
+}
+.dark .note-content a { color: #818cf8; }
+
+/* Scrollbar helpers referenced across views */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.custom-scrollbar {
+  scrollbar-width: thin;
+}
 
 /* ── GivingView (GivingView.tsx) ─────────────────────────────────────────── */
 

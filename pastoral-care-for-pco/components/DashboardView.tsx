@@ -119,9 +119,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const [showAI, setShowAI] = useState<boolean>(() => {
         try {
             const saved = localStorage.getItem('dashboard_showAI');
-            return saved === null ? true : saved === 'true';
+            return saved === 'true';
         } catch {
-            return true;
+            return false;
         }
     });
 
@@ -228,7 +228,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className={`${aiVisible ? 'col-span-1 xl:col-span-3' : 'col-span-1 xl:col-span-4'}`}>
                 <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-10">
                     <div>
-                        <h3 className="text-4xl font-black tracking-tighter text-slate-900 dark:text-white">Dashboard</h3>
+                        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white">Dashboard</h1>
                         <Eyebrow className="block mt-1.5">Executive Overview</Eyebrow>
                     </div>
                     <div className="flex items-center gap-4 print:hidden">
