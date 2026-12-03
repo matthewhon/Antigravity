@@ -3856,146 +3856,153 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
             {activeConv ? (
                 <div className={`flex-1 flex flex-col min-h-0 overflow-hidden ${!activeConv ? 'hidden md:flex' : 'flex'}`}>
                     {/* Thread header */}
-                    <div className="shrink-0 px-5 py-3 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center gap-3 flex-wrap">
-                        <button
-                            onClick={closeThread}
-                            className="md:hidden p-1.5 -ml-2 rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
-                            title="Back"
-                        >
-                            <ArrowLeft size={20} />
-                        </button>
-                        <div className="relative shrink-0">
-                            {activeConv.personAvatar ? (
-                                <img
-                                    src={activeConv.personAvatar}
-                                    alt={activeConv.personName || activeConv.phoneNumber}
-                                    className="w-9 h-9 rounded-full object-cover ring-2 ring-violet-100 dark:ring-violet-900/40"
-                                    onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; (e.currentTarget.nextElementSibling as HTMLElement)!.style.display = 'flex'; }}
-                                />
-                            ) : null}
-                            <div className={`w-9 h-9 rounded-full bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300 items-center justify-center font-black text-sm ${activeConv.personAvatar ? 'hidden' : 'flex'}`}>
-                                {(activeConv.personName || activeConv.phoneNumber).charAt(0).toUpperCase()}
-                            </div>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                            <p className="font-bold text-slate-900 dark:text-white text-sm">{activeConv.personName || formatPhone(activeConv.phoneNumber)}</p>
-                            {activeConv.personName && <p className="text-xs text-slate-400">{formatPhone(activeConv.phoneNumber)}</p>}
-                        </div>
-                        {voiceAddonEnabled && (activeNumber as any)?.voiceEnabled && (
+                    <div className="shrink-0 px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+                        {/* Identity row: Back + Avatar + Name & Phone (never overlapped by action buttons) */}
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <button
-                                onClick={async () => {
-                                    if (voice.status !== 'ready') {
-                                        showInboxToast(voice.error || `Voice softphone is ${voice.status}. Please wait a moment and try again.`, 'error');
-                                        return;
-                                    }
-                                    try {
-                                        await voice.dial(activeConv.phoneNumber, activeNumber!.id);
-                                    } catch (err: any) {
-                                        showInboxToast(err?.message || 'Unable to place call', 'error');
-                                    }
-                                }}
-                                disabled={Boolean(voice.activeCall)}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 ${
-                                    voice.status === 'ready'
-                                        ? 'bg-emerald-600 hover:bg-emerald-700'
-                                        : 'bg-emerald-600/60 hover:bg-emerald-600/80'
-                                } disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm shrink-0`}
-                                title={voice.status === 'ready' ? `Call ${activeConv.phoneNumber}` : (voice.error || 'Connecting voice softphone...')}
+                                onClick={closeThread}
+                                className="md:hidden p-1.5 -ml-1.5 rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                                title="Back"
                             >
-                                <Phone size={13} /> Call
+                                <ArrowLeft size={20} />
                             </button>
-                        )}
-                        {activeConv.isOptedOut && (
-                            <span className="text-xs font-bold text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-full px-2 py-0.5">OPTED OUT</span>
-                        )}
-                        {/* Resolve Prayer button — shown when conversation has "Needs Prayer" tag */}
-                        {(() => {
-                            const prayerTag = tags.find(t => t.name === 'Needs Prayer' && (activeConv.tags || []).includes(t.id));
-                            return prayerTag ? (
-                                <button
-                                    onClick={() => handleToggleConvTag(activeConv, prayerTag.id)}
-                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-700 rounded-xl text-xs font-bold transition shadow-sm"
-                                    title="Mark this prayer request as resolved"
-                                >
-                                    <CheckCircle size={13} /> Resolve Prayer
-                                </button>
-                            ) : null;
-                        })()}
-                        {/* Active tags on conversation */}
-                        {tags.filter(t => (activeConv.tags || []).includes(t.id)).map(t => (
-                            <SmsTagChip
-                                key={t.id}
-                                tag={t}
-                                size="sm"
-                                onRemove={() => handleToggleConvTag(activeConv, t.id)}
-                            />
-                        ))}
-                        {/* Assign thread button */}
-                        {(() => {
-                            const activeAssignee = getAssigneeLabel(activeConv);
-                            return (
-                                <button
-                                    type="button"
-                                    onClick={() => setAssigningConv(activeConv)}
-                                    title={activeAssignee ? `Assigned to ${activeAssignee} — tap to reassign` : 'Assign this thread to a team member'}
-                                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition shrink-0 ${
-                                        activeAssignee
-                                            ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
-                                            : 'text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300'
-                                    }`}
-                                >
-                                    <UserCheck size={12} />
-                                    {activeAssignee || 'Assign'}
-                                </button>
-                            );
-                        })()}
-                        {/* Tag picker button */}
-                        {tags.length > 0 && (
                             <div className="relative shrink-0">
-                                <button
-                                    onClick={() => setShowTagPicker(v => !v)}
-                                    title="Add or remove tags"
-                                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:border-violet-400 hover:text-violet-600 dark:hover:text-violet-300 transition"
-                                >
-                                    <Tag size={12} /> Tags
-                                </button>
-                                {showTagPicker && (
-                                    <div
-                                        className="absolute right-0 top-full mt-2 z-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3 w-56"
-                                        onClick={e => e.stopPropagation()}
-                                    >
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Tag This Conversation</p>
-                                        <div className="space-y-1">
-                                            {tags.map(t => {
-                                                const isOn = (activeConv.tags || []).includes(t.id);
-                                                const c = TAG_COLOR_MAP[t.color] || TAG_COLOR_MAP.violet;
-                                                return (
-                                                    <button
-                                                        key={t.id}
-                                                        onClick={() => handleToggleConvTag(activeConv, t.id)}
-                                                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition text-sm font-semibold ${isOn
-                                                                ? `${c.bg} ${c.text}`
-                                                                : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                                            }`}
-                                                    >
-                                                        <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${isOn ? `${c.dot.replace('bg-', 'border-')} ${c.dot}` : 'border-slate-300 dark:border-slate-600'
-                                                            }`}>
-                                                            {isOn && <CheckCircle size={10} className="text-white" />}
-                                                        </span>
-                                                        {t.emoji && <span>{t.emoji}</span>}
-                                                        {t.name}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                        <button
-                                            onClick={() => setShowTagPicker(false)}
-                                            className="w-full mt-2 py-1.5 text-xs font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition"
-                                        >Done</button>
-                                    </div>
-                                )}
+                                {activeConv.personAvatar ? (
+                                    <img
+                                        src={activeConv.personAvatar}
+                                        alt={activeConv.personName || activeConv.phoneNumber}
+                                        className="w-9 h-9 rounded-full object-cover ring-2 ring-violet-100 dark:ring-violet-900/40"
+                                        onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; (e.currentTarget.nextElementSibling as HTMLElement)!.style.display = 'flex'; }}
+                                    />
+                                ) : null}
+                                <div className={`w-9 h-9 rounded-full bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300 items-center justify-center font-black text-sm ${activeConv.personAvatar ? 'hidden' : 'flex'}`}>
+                                    {(activeConv.personName || activeConv.phoneNumber).charAt(0).toUpperCase()}
+                                </div>
                             </div>
-                        )}
+                            <div className="flex-1 min-w-0">
+                                <p className="font-bold text-slate-900 dark:text-white text-sm truncate">{activeConv.personName || formatPhone(activeConv.phoneNumber)}</p>
+                                {activeConv.personName && <p className="text-xs text-slate-400 truncate">{formatPhone(activeConv.phoneNumber)}</p>}
+                            </div>
+                            {activeConv.isOptedOut && (
+                                <span className="shrink-0 text-[10px] font-bold text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-full px-2 py-0.5">OPTED OUT</span>
+                            )}
+                        </div>
+
+                        {/* Actions & tags row */}
+                        <div className="flex items-center gap-1.5 flex-wrap pl-1 md:pl-0 md:justify-end">
+                            {voiceAddonEnabled && (activeNumber as any)?.voiceEnabled && (
+                                <button
+                                    onClick={async () => {
+                                        if (voice.status !== 'ready') {
+                                            showInboxToast(voice.error || `Voice softphone is ${voice.status}. Please wait a moment and try again.`, 'error');
+                                            return;
+                                        }
+                                        try {
+                                            await voice.dial(activeConv.phoneNumber, activeNumber!.id);
+                                        } catch (err: any) {
+                                            showInboxToast(err?.message || 'Unable to place call', 'error');
+                                        }
+                                    }}
+                                    disabled={Boolean(voice.activeCall)}
+                                    className={`flex items-center gap-1.5 px-3 py-1.5 ${
+                                        voice.status === 'ready'
+                                            ? 'bg-emerald-600 hover:bg-emerald-700'
+                                            : 'bg-emerald-600/60 hover:bg-emerald-600/80'
+                                    } disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm shrink-0`}
+                                    title={voice.status === 'ready' ? `Call ${activeConv.phoneNumber}` : (voice.error || 'Connecting voice softphone...')}
+                                >
+                                    <Phone size={13} /> Call
+                                </button>
+                            )}
+                            {/* Assign thread button */}
+                            {(() => {
+                                const activeAssignee = getAssigneeLabel(activeConv);
+                                return (
+                                    <button
+                                        type="button"
+                                        onClick={() => setAssigningConv(activeConv)}
+                                        title={activeAssignee ? `Assigned to ${activeAssignee} — tap to reassign` : 'Assign this thread to a team member'}
+                                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition shrink-0 ${
+                                            activeAssignee
+                                                ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
+                                                : 'text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300'
+                                        }`}
+                                    >
+                                        <UserCheck size={12} />
+                                        {activeAssignee || 'Assign'}
+                                    </button>
+                                );
+                            })()}
+                            {/* Tag picker button */}
+                            {tags.length > 0 && (
+                                <div className="relative shrink-0">
+                                    <button
+                                        onClick={() => setShowTagPicker(v => !v)}
+                                        title="Add or remove tags"
+                                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:border-violet-400 hover:text-violet-600 dark:hover:text-violet-300 transition"
+                                    >
+                                        <Tag size={12} /> Tags
+                                    </button>
+                                    {showTagPicker && (
+                                        <div
+                                            className="absolute left-0 md:left-auto md:right-0 top-full mt-2 z-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3 w-56"
+                                            onClick={e => e.stopPropagation()}
+                                        >
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Tag This Conversation</p>
+                                            <div className="space-y-1">
+                                                {tags.map(t => {
+                                                    const isOn = (activeConv.tags || []).includes(t.id);
+                                                    const c = TAG_COLOR_MAP[t.color] || TAG_COLOR_MAP.violet;
+                                                    return (
+                                                        <button
+                                                            key={t.id}
+                                                            onClick={() => handleToggleConvTag(activeConv, t.id)}
+                                                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition text-sm font-semibold ${isOn
+                                                                    ? `${c.bg} ${c.text}`
+                                                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                                                }`}
+                                                        >
+                                                            <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${isOn ? `${c.dot.replace('bg-', 'border-')} ${c.dot}` : 'border-slate-300 dark:border-slate-600'
+                                                                }`}>
+                                                                {isOn && <CheckCircle size={10} className="text-white" />}
+                                                            </span>
+                                                            {t.emoji && <span>{t.emoji}</span>}
+                                                            {t.name}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                            <button
+                                                onClick={() => setShowTagPicker(false)}
+                                                className="w-full mt-2 py-1.5 text-xs font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition"
+                                            >Done</button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                            {/* Resolve Prayer button — shown when conversation has "Needs Prayer" tag */}
+                            {(() => {
+                                const prayerTag = tags.find(t => t.name === 'Needs Prayer' && (activeConv.tags || []).includes(t.id));
+                                return prayerTag ? (
+                                    <button
+                                        onClick={() => handleToggleConvTag(activeConv, prayerTag.id)}
+                                        className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-700 rounded-xl text-xs font-bold transition shadow-sm"
+                                        title="Mark this prayer request as resolved"
+                                    >
+                                        <CheckCircle size={13} /> Resolve Prayer
+                                    </button>
+                                ) : null;
+                            })()}
+                            {/* Active tags on conversation */}
+                            {tags.filter(t => (activeConv.tags || []).includes(t.id)).map(t => (
+                                <SmsTagChip
+                                    key={t.id}
+                                    tag={t}
+                                    size="sm"
+                                    onRemove={() => handleToggleConvTag(activeConv, t.id)}
+                                />
+                            ))}
+                        </div>
                     </div>
 
                     {/* Messages */}
