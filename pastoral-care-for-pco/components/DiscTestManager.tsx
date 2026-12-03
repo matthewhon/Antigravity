@@ -110,7 +110,7 @@ export const DiscTestManager: React.FC<DiscTestManagerProps> = ({
       { dim: 'Conscientiousness (C)', count: cCount, color: '#3b82f6' }
     ];
 
-    const sortedDims = [...dimCounts].sort((a, b) => b.count - a.count);
+    const sortedDims = dimCounts.toSorted((a, b) => b.count - a.count);
     const topDimension = sortedDims[0]?.count > 0 ? sortedDims[0].dim : 'None';
 
     const sortedStyles = Object.entries(styleMap).sort((a, b) => b[1] - a[1]);

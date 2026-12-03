@@ -381,7 +381,7 @@ export function evaluateCustomReport(people: PcoPerson[], def: CustomReportDefin
     });
 
     const dir = def.sortDir === 'desc' ? -1 : 1;
-    return [...filtered].sort((a, b) => {
+    return filtered.toSorted((a, b) => {
         if (def.sortBy === 'createdAt') {
             return (new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()) * dir;
         }

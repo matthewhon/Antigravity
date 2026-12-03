@@ -314,7 +314,7 @@ export const MembershipHistoryWidget: React.FC<MembershipHistoryWidgetProps> = (
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 text-slate-700 dark:text-slate-300">
-                                    {historyData.chartPoints.slice().reverse().map((pt, idx) => (
+                                    {historyData.chartPoints.toReversed().map((pt, idx) => (
                                         <tr key={idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-700/30 transition">
                                             <td className="py-2 px-4 font-semibold text-slate-900 dark:text-white">{pt.month}</td>
                                             <td className="py-2 px-4 text-right font-black">{pt.totalMembers.toLocaleString()}</td>

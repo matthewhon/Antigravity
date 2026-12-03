@@ -257,7 +257,7 @@ export const syncWeatherData = async (churchId: string): Promise<void> => {
                 const chunk = allWeatherRecords.slice(i, i + CHUNK);
                 for (const record of chunk) {
                     const ref = db.collection('weather').doc(record.id);
-                    const safe = JSON.parse(JSON.stringify(record));
+                    const safe = { ...record };
                     batch.set(ref, safe, { merge: true });
                 }
                 await batch.commit();

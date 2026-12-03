@@ -571,13 +571,10 @@ export const ServicesPlansTab: React.FC<ServicesPlansTabProps> = ({
                   <div className="space-y-6 pr-2">
                     {selectedPlan.teamMembers && selectedPlan.teamMembers.length > 0 ? (
                       (() => {
-                        // Group team members by teamName
-                        const teamsMap: Record<string, typeof selectedPlan.teamMembers> = {};
-                        selectedPlan.teamMembers.forEach(m => {
-                          const tName = m.teamName || 'Other Staff';
-                          if (!teamsMap[tName]) teamsMap[tName] = [];
-                          teamsMap[tName].push(m);
-                        });
+                        const teamsMap = Object.groupBy(
+                          selectedPlan.teamMembers,
+                          (m: any) => m.teamName || 'Other Staff'
+                        ) as Record<string, typeof selectedPlan.teamMembers>;
 
                         return Object.entries(teamsMap).map(([teamName, members]) => (
                           <div key={teamName} className="space-y-2">

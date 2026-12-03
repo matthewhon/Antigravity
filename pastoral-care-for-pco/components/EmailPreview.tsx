@@ -300,12 +300,10 @@ const PcoServicePlanCard = ({ block, primaryColor, textColor }: { block: EmailBl
           </h5>
           {plan.teamMembers && plan.teamMembers.length > 0 ? (
             (() => {
-              const teamsMap: Record<string, typeof plan.teamMembers> = {};
-              plan.teamMembers.forEach(m => {
-                const tName = m.teamName || 'Other Staff';
-                if (!teamsMap[tName]) teamsMap[tName] = [];
-                teamsMap[tName].push(m);
-              });
+              const teamsMap = Object.groupBy(
+                plan.teamMembers,
+                m => m.teamName || 'Other Staff'
+              ) as Record<string, typeof plan.teamMembers>;
 
               return (
                 <table width="100%" cellpadding="0" cellspacing="0" border={0} style={{ borderCollapse: 'collapse' }}>

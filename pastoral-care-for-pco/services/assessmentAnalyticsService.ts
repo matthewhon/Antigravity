@@ -180,7 +180,7 @@ export const computeAssessmentAggregates = (
   });
 
   // Sort to find top and scarce
-  const sortedGifts = [...giftsDistribution].sort((a, b) => b.count - a.count);
+  const sortedGifts = giftsDistribution.toSorted((a, b) => b.count - a.count);
   const topGift = sortedGifts[0]?.count > 0 ? sortedGifts[0] : null;
   const scarceGift = sortedGifts[sortedGifts.length - 1]?.count >= 0 ? sortedGifts[sortedGifts.length - 1] : null;
 

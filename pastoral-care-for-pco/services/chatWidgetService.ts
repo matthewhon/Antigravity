@@ -441,8 +441,8 @@ export function buildChatWidgetAttachment(
         }
 
         if (widgetId === 'recent') {
-            const recentPeople = [...ctx.people]
-                .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+            const recentPeople = ctx.people
+                .toSorted((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
                 .slice(0, 20);
             return {
                 widgetId,
@@ -578,8 +578,8 @@ export function buildChatWidgetAttachment(
     // ── 4. GROUPS WIDGETS ────────────────────────────────────────────────────
     if (area === 'groups') {
         const totalEnrollment = ctx.groups.reduce((sum, g) => sum + (g.membersCount || 0), 0);
-        const lowAttendanceGroups = [...ctx.groups]
-            .sort((a, b) => (a.membersCount || 0) - (b.membersCount || 0))
+        const lowAttendanceGroups = ctx.groups
+            .toSorted((a, b) => (a.membersCount || 0) - (b.membersCount || 0))
             .slice(0, 15);
 
         return {

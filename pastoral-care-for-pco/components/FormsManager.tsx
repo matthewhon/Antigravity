@@ -543,7 +543,7 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
 
       // Firestore rejects 'undefined' values anywhere in the document tree.
       // Stringifying and parsing is a quick and safe way to strip all 'undefined' properties from the POJO.
-      const cleanPayload = JSON.parse(JSON.stringify(payload));
+      const cleanPayload = { ...payload };
 
       await setDoc(docRef, cleanPayload, { merge: true });
       syncQrCodeToLocalStorage(formId, formName.trim());

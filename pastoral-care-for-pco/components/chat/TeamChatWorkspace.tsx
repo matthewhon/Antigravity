@@ -508,7 +508,7 @@ export const TeamChatWorkspace: React.FC<TeamChatWorkspaceProps> = ({
                 const targetWidget =
                     explicitWidget ||
                     pendingWidget ||
-                    [...messages].reverse().find(m => m.widget)?.widget ||
+                    messages.findLast(m => m.widget)?.widget ||
                     activeChannel.pinnedWidgets?.[0] ||
                     null;
 

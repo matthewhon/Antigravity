@@ -128,7 +128,7 @@ export const ChurchVoiceEditor: React.FC<Props> = ({ churchId, userId, onClose, 
         updatedAt: Date.now(),
         updatedBy: userId,
       };
-      await setDoc(doc(db, 'churchVoice', churchId), JSON.parse(JSON.stringify(voice)));
+      await setDoc(doc(db, 'churchVoice', churchId), { ...voice });
       setSaved(true);
       onSaved?.(voice);
       setTimeout(() => setSaved(false), 2000);

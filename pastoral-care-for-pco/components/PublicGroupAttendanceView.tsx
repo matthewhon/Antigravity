@@ -138,7 +138,7 @@ const pickDefaultEventId = (events: GroupEventItem[]): string => {
 
   if (recentOrToday.length > 0) return recentOrToday[0].id;
   // Otherwise closest upcoming
-  const upcoming = [...events].sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+  const upcoming = events.toSorted((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
   return upcoming[0].id;
 };
 

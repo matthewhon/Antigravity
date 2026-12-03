@@ -111,7 +111,7 @@ const SessionSummaryModal: React.FC<{ stats: CloseStats; onClose: () => void }> 
     const durationHrs  = Math.floor(duration / 3_600_000);
     const durationMins = Math.floor((duration % 3_600_000) / 60_000);
     const durationStr  = durationHrs > 0 ? `${durationHrs}h ${durationMins}m` : `${durationMins}m`;
-    const topCaller = [...stats.callers].sort((a, b) => b.contacted - a.contacted)[0] ?? null;
+    const topCaller = stats.callers.toSorted((a, b) => b.contacted - a.contacted)[0] ?? null;
 
     return (
         <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
@@ -238,8 +238,8 @@ const SessionSummaryModal: React.FC<{ stats: CloseStats; onClose: () => void }> 
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {[...stats.callers]
-                                            .sort((a, b) => (b.contacted + b.noAnswer) - (a.contacted + a.noAnswer))
+                                        {stats.callers
+                                            .toSorted((a, b) => (b.contacted + b.noAnswer) - (a.contacted + a.noAnswer))
                                             .map((caller, i) => (
                                             <tr key={caller.phone} className="border-b border-slate-100 dark:border-slate-700 last:border-0">
                                                 <td className="px-4 py-2.5">
@@ -547,7 +547,7 @@ const LiveBoard: React.FC<{ slots: OutreachSlot[]; totalCount: number }> = ({ sl
                             </tr>
                         </thead>
                         <tbody>
-                            {[...slots].reverse().map(slot => {
+                            {slots.toReversed().map(slot => {
                                 const isStale = slot.status === 'pending' && slot.assignedAt < staleThreshold;
                                 return (
                                     <tr key={slot.id} className={`border-b border-slate-50 dark:border-slate-800/50 ${isStale ? 'bg-amber-50/50 dark:bg-amber-900/10' : ''}`}>
@@ -881,7 +881,7 @@ export const CareContactPage: React.FC<CareContactPageProps> = ({ church, user, 
             return 0;
         };
 
-        return [...base].sort((a, b) => {
+        return base.toSorted((a, b) => {
             const ga = getGroup(a);
             const gb = getGroup(b);
             if (ga !== gb) return ga - gb;
@@ -1097,7 +1097,7 @@ export const CareContactPage: React.FC<CareContactPageProps> = ({ church, user, 
                     ]);
                 } else {
                     // One row per attempt (handles multiple no-answer + final contact)
-                    const sorted = [...attempts].sort((a, b) => (a.completedAt ?? a.assignedAt) - (b.completedAt ?? b.assignedAt));
+                    const sorted = attempts.toSorted((a, b) => (a.completedAt ?? a.assignedAt) - (b.completedAt ?? b.assignedAt));
                     for (const slot of sorted) {
                         rows.push([
                             person.name,

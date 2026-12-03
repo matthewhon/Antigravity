@@ -102,7 +102,7 @@ export const Section: React.FC<SectionProps> = ({
 export const Card: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
     <div
         className={
-            'bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 ' +
+            '@container bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 ' +
             'shadow-sm print:shadow-none print:border-slate-200 ' + className
         }
     >

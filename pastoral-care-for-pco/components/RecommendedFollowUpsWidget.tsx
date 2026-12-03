@@ -416,7 +416,7 @@ export const RecommendedFollowUpsWidget: React.FC<RecommendedFollowUpsWidgetProp
             .filter(g => !g.archivedAt && (g.memberIds?.length ?? 0) > 0)
             .forEach(group => {
                 const history = (group.attendanceHistory || [])
-                    .slice().sort((a, b) => b.date > a.date ? 1 : -1).slice(0, 3);
+                    .toSorted((a, b) => b.date > a.date ? 1 : -1).slice(0, 3);
                 if (history.length < 2) return;
                 (group.memberIds || []).forEach(memberId => {
                     if (seen.has(memberId)) return;

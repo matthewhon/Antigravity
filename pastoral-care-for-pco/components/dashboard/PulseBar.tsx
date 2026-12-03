@@ -28,12 +28,12 @@ interface StatTileProps {
 }
 
 const StatTile: React.FC<StatTileProps> = ({ stat, index }: StatTileProps) => (
-    <div className="flex flex-col">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+    <div className="@container flex flex-col">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             {stat.label}
         </p>
         <div className="flex items-baseline gap-2 mt-2 flex-wrap">
-            <p className="text-4xl print:text-2xl font-black tracking-tighter tabular-nums text-slate-900 dark:text-white">
+            <p className="text-3xl @xs:text-4xl print:text-2xl font-black tracking-tighter tabular-nums text-slate-900 dark:text-white">
                 {fmtValue(stat.value, stat.isCurrency)}
             </p>
             {stat.previous !== undefined && (

@@ -1247,7 +1247,7 @@ export const CareReportPage: React.FC<CareReportPageProps> = ({
 
     const sortedRows = useMemo(() => {
         const mult = sortDir === 'asc' ? 1 : -1;
-        return [...filteredRows].sort((a, b) => {
+        return filteredRows.toSorted((a, b) => {
             switch (sortKey) {
                 case 'name': return mult * a.person.name.localeCompare(b.person.name);
                 case 'urgency': return mult * (a.urgencyScore - b.urgencyScore);

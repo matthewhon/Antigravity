@@ -184,7 +184,7 @@ function computeWeatherCoefficients(
 function computeTrendSlopePerWeek(attendance: AttendanceRecord[]): number {
     if (attendance.length < 2) return 0;
 
-    const sorted = [...attendance].sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = attendance.toSorted((a, b) => a.date.localeCompare(b.date));
     const epoch0 = parseDate(sorted[0].date).getTime();
 
     // x = days since first record, y = count

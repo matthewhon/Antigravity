@@ -943,8 +943,8 @@ export const calculatePeopleDashboardData = (
             .filter(p => p.anniversary && p.status !== 'inactive')
             .sort((a, b) => getNextDate(a.anniversary!).getTime() - getNextDate(b.anniversary!).getTime())
             .slice(0, 8),
-        recentPeople: [...riskEnrichedPeople]
-            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        recentPeople: riskEnrichedPeople
+            .toSorted((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
             .slice(0, 10),
         geoData: {
             byCity: Array.from(cityMap.entries()).map(([name, value]) => ({ name, value })).sort((a,b) => b.value - a.value).slice(0, 20),
@@ -1411,7 +1411,7 @@ export const calculateGroupsDashboardData = (
         groupTypeMap.set(g.groupTypeName || 'Unknown', (groupTypeMap.get(g.groupTypeName || 'Unknown') || 0) + 1);
         
         if (g.attendanceHistory && g.attendanceHistory.length > 0) {
-            const events = [...g.attendanceHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            const events = g.attendanceHistory.toSorted((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
             const recentEvents = events.slice(0, 4);
             const sum = recentEvents.reduce((acc, ev) => acc + (ev.count || 0), 0);
             if (recentEvents.length > 0) {

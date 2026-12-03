@@ -5,12 +5,13 @@ import {
   TrendingUp, Wrench, SlidersHorizontal, Home, AlertTriangle, FileText, Palette,
   MapPin, User as UserIcon, Calendar, Smartphone, BarChart3, Briefcase, Church as ChurchIcon,
   Building2, Phone, ClipboardList, Pencil, Settings, MessageSquare,
-  Sparkles, Brain, Compass, ChevronDown, LogOut, Target, Landmark, Sun, Moon, PartyPopper,
+  Sparkles, Brain, Compass, ChevronDown, LogOut, Target, Landmark, Sun, Moon, PartyPopper, Search,
   type LucideIcon,
 } from 'lucide-react';
 import { TOOL_META, CATEGORY_STYLES, type ToolId, type ToolCategory } from './tool-shell';
 import { Church, User } from '../types';
 import UserProfileModal from './UserProfileModal';
+import { CommandPalette } from './CommandPalette';
 import { AppLogo } from './AppLogo';
 import { useTenantData } from '../contexts/TenantDataContext';
 import { useTeamChat } from '../contexts/TeamChatContext';
@@ -91,6 +92,20 @@ const Layout: React.FC<LayoutProps> = ({
   const { isDrawerOpen, setIsDrawerOpen, totalUnreadCount } = useTeamChat();
 
   const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
+
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpenMenu(null);
+        setIsCommandOpen(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
 
   // -- Dropdown state (single open menu at a time) --
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -334,7 +349,7 @@ const Layout: React.FC<LayoutProps> = ({
       </a>
 
       {/* Top Navigation Bar */}
-      <header className="bg-slate-900 dark:bg-black text-white shadow-xl z-50 flex-none print:hidden pt-[env(safe-area-inset-top)]">
+      <header className="app-header-vt bg-slate-900 dark:bg-black text-white shadow-xl z-50 flex-none print:hidden pt-[env(safe-area-inset-top)]">
         <div className="flex items-center justify-between px-4 lg:px-6 py-3 gap-4">
 
             {/* Logo & Title */}
@@ -566,6 +581,21 @@ const Layout: React.FC<LayoutProps> = ({
                 </button>
                 )}
 
+                {/* Command Palette Search Trigger (⌘K) */}
+                <button
+                    type="button"
+                    onClick={() => setIsCommandOpen(true)}
+                    title="Quick Search & Commands (⌘K)"
+                    aria-label="Open Command Palette"
+                    className="inline-flex items-center gap-2 px-2.5 h-8 rounded-full border bg-slate-800 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700 transition-all"
+                >
+                    <Search size={14} strokeWidth={2.5} aria-hidden="true" />
+                    <span className="hidden lg:inline text-xs font-medium text-slate-400">Search…</span>
+                    <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-slate-900 border border-slate-700 rounded">
+                        ⌘K
+                    </kbd>
+                </button>
+
                 {/* Compact PCO Sync Status Indicator */}
                 <div
                     title={isSyncing ? 'Syncing Planning Center data...' : church.pcoConnected ? 'Planning Center Connected' : 'Planning Center Not Connected'}
@@ -721,6 +751,18 @@ const Layout: React.FC<LayoutProps> = ({
       </main>
 
       {/* User Profile Modal */}
+      <CommandPalette
+          isOpen={isCommandOpen}
+          onClose={() => setIsCommandOpen(false)}
+          onNavigate={onNavigate}
+          hasPermission={hasPermission}
+          isDarkTheme={isDarkTheme}
+          onToggleTheme={onUpdateTheme ? () => onUpdateTheme(isDarkTheme ? 'traditional' : 'dark') : undefined}
+          onOpenCelebrations={onOpenCelebrations}
+          onOpenTeamChat={() => setIsDrawerOpen(true)}
+          onOpenProfileSettings={() => setIsEditingProfile(true)}
+      />
+
       {isEditingProfile && (
           <UserProfileModal
             user={user}

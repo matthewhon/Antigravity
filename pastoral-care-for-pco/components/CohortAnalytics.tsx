@@ -141,7 +141,7 @@ export const CohortAnalytics: React.FC<CohortAnalyticsProps> = ({
 
     // Sort available groups by name for dropdown
     const sortedGroups = useMemo(() => {
-        return [...groups].sort((a, b) => a.name.localeCompare(b.name));
+        return groups.toSorted((a, b) => a.name.localeCompare(b.name));
     }, [groups]);
 
     // Active audience description

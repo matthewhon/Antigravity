@@ -54,8 +54,8 @@ interface WidgetWrapperProps {
 }
 
 export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({ title, onRemove, children, source, headerControl, locationName, isDefault }) => (
-  <div className="bg-white dark:bg-slate-800 p-8 print:p-4 rounded-3xl print:rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm print:shadow-none relative group hover:border-indigo-100 dark:hover:border-slate-600 transition-colors flex flex-col h-full print:break-inside-avoid">
-    <div className="flex justify-between items-center mb-8 print:mb-2">
+  <div className="@container bg-white dark:bg-slate-800 p-5 @sm:p-8 print:p-4 rounded-3xl print:rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm print:shadow-none relative group hover:border-indigo-100 dark:hover:border-slate-600 transition-colors flex flex-col h-full print:break-inside-avoid">
+    <div className="flex flex-col @sm:flex-row @sm:justify-between @sm:items-center gap-3 mb-6 @sm:mb-8 print:mb-2">
       <div className="flex flex-col">
         <h4 className={EYEBROW}>{title}</h4>
         {locationName && (

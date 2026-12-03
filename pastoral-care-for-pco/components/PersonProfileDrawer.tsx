@@ -503,7 +503,7 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({ person
     (person?.givingStats && (person.givingStats.ytd > 0 || person.givingStats.monthly > 0 || person.givingStats.weekly > 0))
   );
 
-  const recentDonations = [...personDonations].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const recentDonations = personDonations.toSorted((a, b) => (b.date || '').localeCompare(a.date || ''));
   const lastDonation = recentDonations[0];
 
   // Touchpoint date calculation

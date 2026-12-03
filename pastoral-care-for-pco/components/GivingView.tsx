@@ -2094,8 +2094,7 @@ export const GivingView: React.FC<GivingViewProps> = ({
                     <div className="space-y-3">
                       <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">Avg / Week by Fund</p>
                       {fundData
-                        .slice()
-                        .sort((a, b) => b.avg - a.avg)
+                        .toSorted((a, b) => b.avg - a.avg)
                         .map(f => {
                           const maxAvg = Math.max(...fundData.map(d => d.avg), 1);
                           const barPct = (f.avg / maxAvg) * 100;

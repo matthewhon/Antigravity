@@ -134,8 +134,8 @@ export const AreaBands: React.FC<AreaBandsProps> = ({ areas, ...controls }: Area
         <Section title="By area" {...controls}>
             <div className="flex flex-col gap-4">
                 {bands.map(band => (
-                    <Card key={band.id} className="p-6 print:p-3">
-                        <div className="flex items-baseline justify-between gap-4 mb-5">
+                    <Card key={band.id} className="p-5 @sm:p-6 print:p-3">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 @sm:gap-4 mb-5">
                             <h4 className="text-base font-black tracking-tight text-slate-900 dark:text-white">
                                 {band.title}
                             </h4>

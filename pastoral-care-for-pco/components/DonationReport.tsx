@@ -86,7 +86,7 @@ const LIFECYCLE = {
 
 function classifyDonorStatus(allGifts: DetailedDonation[], asOf: Date): string | null {
     if (allGifts.length === 0) return null;
-    const sorted = [...allGifts].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const sorted = allGifts.toSorted((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const lastGiftDate = new Date(sorted[sorted.length - 1].date);
     const firstGiftDate = new Date(sorted[0].date);
     const daysSinceLast = (asOf.getTime() - lastGiftDate.getTime()) / ONE_DAY_MS;
@@ -969,7 +969,7 @@ export const DonationReport: React.FC<DonationReportProps> = ({ donations, peopl
         const lapseRateDonors = totalPriorYearDonorsCount > 0 ? (totalLapsedDonors / totalPriorYearDonorsCount) * 100 : 0;
         const lapseRateGiving = totalPriorYearGivingSum > 0 ? (totalLapsedGiving / totalPriorYearGivingSum) * 100 : 0;
 
-        const sortedByPrior = [...lapsedList].sort((a, b) => b.priorTotal - a.priorTotal);
+        const sortedByPrior = lapsedList.toSorted((a, b) => b.priorTotal - a.priorTotal);
         const topLapsedDonor = sortedByPrior.length > 0 ? sortedByPrior[0] : null;
 
         const TIERS_CONFIG = [
@@ -2640,8 +2640,7 @@ export const DonationReport: React.FC<DonationReportProps> = ({ donations, peopl
                                         Avg / Week by Fund — {filters.startDate} to {filters.endDate}
                                     </p>
                                     {fundData
-                                        .slice()
-                                        .sort((a, b) => b.avgPerWeek - a.avgPerWeek)
+                                        .toSorted((a, b) => b.avgPerWeek - a.avgPerWeek)
                                         .map(f => {
                                             const maxAvg = Math.max(...fundData.map(d => d.avgPerWeek), 1);
                                             const barPct = (f.avgPerWeek / maxAvg) * 100;
@@ -2817,8 +2816,7 @@ export const DonationReport: React.FC<DonationReportProps> = ({ donations, peopl
                                         Total Given by Label — {filters.startDate} to {filters.endDate}
                                     </p>
                                     {labelData
-                                        .slice()
-                                        .sort((a, b) => b.totalGiven - a.totalGiven)
+                                        .toSorted((a, b) => b.totalGiven - a.totalGiven)
                                         .map(t => {
                                             const maxTotal = Math.max(...labelData.map(d => d.totalGiven), 1);
                                             const barPct = (t.totalGiven / maxTotal) * 100;

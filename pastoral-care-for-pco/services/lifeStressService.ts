@@ -137,7 +137,7 @@ export function computePersonStressSummary(
 
   // Aggregate unique playbook actions from active events (prioritized by LCU)
   const playbookSet = new Set<string>();
-  const byLcu = [...activeEvents].sort((a, b) => b.lcu - a.lcu);
+  const byLcu = activeEvents.toSorted((a, b) => b.lcu - a.lcu);
   for (const ev of byLcu) {
     const def = HOLMES_RAHE_EVENT_MAP[ev.eventId];
     if (def?.carePlaybook) {

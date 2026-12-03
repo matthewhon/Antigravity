@@ -205,8 +205,8 @@ export const StatusChangesWidget: React.FC<RiskProps> = ({ recentRiskChanges = [
         (c.oldCategory === 'Healthy' || c.oldCategory === 'At Risk') && c.newCategory === 'Disconnected'
     ).length;
 
-    const recentMovements = [...recentRiskChanges]
-        .sort((a, b) => b.timestamp - a.timestamp)
+    const recentMovements = recentRiskChanges
+        .toSorted((a, b) => b.timestamp - a.timestamp)
         .slice(0, 8)
         .map(c => {
             let type: 'improved' | 'declined' | 'dropped' = 'declined';

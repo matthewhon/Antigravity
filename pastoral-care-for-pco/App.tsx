@@ -13,6 +13,7 @@ import { LoginView } from './components/LoginView';
 import Layout from './components/Layout';
 import type { TourStep } from './components/GuidedTour';
 import { getTodayCelebrations, TodayCelebration } from './services/celebrationService';
+import { runViewTransition } from './services/viewTransition';
 
 // Route-level & overlay code splitting
 const DashboardPage = lazy(() => import('./components/pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
@@ -337,6 +338,8 @@ const App: React.FC = () => {
             const html = document.documentElement;
             const body = document.body;
             try { localStorage.setItem('theme', isDark ? 'dark' : 'light'); } catch {}
+            const csMeta = document.querySelector('meta[name="color-scheme"]');
+            if (csMeta) csMeta.setAttribute('content', isDark ? 'dark' : 'light');
             if (isDark) {
                 html.classList.add('dark');
                 body.classList.add('dark');
@@ -741,8 +744,10 @@ const App: React.FC = () => {
           };
           
           const navPath = viewToPath[resolvedView] || '/';
-          navigate(navPath);
-          loadWidgets(user!, resolvedView);
+          runViewTransition(() => {
+              navigate(navPath);
+              loadWidgets(user!, resolvedView);
+          }, 'main-content');
       }
   };
 

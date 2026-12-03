@@ -414,7 +414,7 @@ export function matchDonationsForPayout(
 
         // Sort candidate items descending by gross amount so branch-and-bound evaluates large items first
         // and eliminates massive subtrees early
-        const pass2Items = [...candidateItems].sort((a, b) => b.gCents - a.gCents);
+        const pass2Items = candidateItems.toSorted((a, b) => b.gCents - a.gCents);
         const p2n = pass2Items.length;
 
         // Compute suffix sums for exact bounding

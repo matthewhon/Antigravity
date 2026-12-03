@@ -185,8 +185,7 @@ export const ProfileCompletenessReport: React.FC<ProfileCompletenessReportProps>
     () =>
       groups
         .filter((g) => !g.archivedAt)
-        .slice()
-        .sort((a, b) => a.name.localeCompare(b.name)),
+        .toSorted((a, b) => a.name.localeCompare(b.name)),
     [groups]
   );
 
@@ -318,7 +317,7 @@ export const ProfileCompletenessReport: React.FC<ProfileCompletenessReportProps>
     }
 
     // Sort by least complete first, then alphabetically
-    return list.slice().sort((a, b) => {
+    return list.toSorted((a, b) => {
       if (a.completenessPct !== b.completenessPct) {
         return a.completenessPct - b.completenessPct;
       }

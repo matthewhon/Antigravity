@@ -74,6 +74,21 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* ─── View Transitions API (pinned header + subtle 160ms cross-fade) ──────── */
+.app-header-vt {
+  view-transition-name: app-header;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* ─── Tiptap editor text visibility ─────────────────────────────────────────── */

@@ -217,8 +217,8 @@ export async function processExecutiveAiQuery(
               )
             : [];
 
-        const sortedRiskChanges = [...riskChangesRaw].sort((a, b) => b.timestamp - a.timestamp);
-        const sortedStatusChanges = [...statusChangesRaw].sort((a, b) => b.timestamp - a.timestamp);
+        const sortedRiskChanges = riskChangesRaw.toSorted((a, b) => b.timestamp - a.timestamp);
+        const sortedStatusChanges = statusChangesRaw.toSorted((a, b) => b.timestamp - a.timestamp);
         const recentRiskChanges = sortedRiskChanges.slice(0, 10);
         const recentStatusChanges = sortedStatusChanges.slice(0, 10);
 
@@ -242,8 +242,8 @@ export async function processExecutiveAiQuery(
             visiblePeople
         );
 
-        const attendanceChartData = [...attendanceRaw]
-            .sort((a, b) => a.date.localeCompare(b.date))
+        const attendanceChartData = attendanceRaw
+            .toSorted((a, b) => a.date.localeCompare(b.date))
             .map(a => ({
                 date: a.date,
                 attendance: a.count || 0,

@@ -1,7 +1,7 @@
 
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { initializeFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 
 /**
@@ -28,7 +28,7 @@ export const auth = getAuth(app);
  * The "(default)" database does not exist for this project.
  * Explicitly passing the database ID fixes the [code=not-found] error.
  */
-export const db = getFirestore(app, "pcforpco");
+export const db = initializeFirestore(app, { ignoreUndefinedProperties: true }, "pcforpco");
 
 export const storage = getStorage(app);
 

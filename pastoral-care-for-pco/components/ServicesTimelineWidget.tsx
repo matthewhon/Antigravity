@@ -408,13 +408,13 @@ export const ServicesTimelineWidget: React.FC<ServicesTimelineWidgetProps> = ({
                 servicesOnDate[0].attendance = totalHc;
             } else {
                 // Sort services on date chronologically by start time
-                const sortedServices = [...servicesOnDate].sort((a, b) => {
+                const sortedServices = servicesOnDate.toSorted((a, b) => {
                     const tA = parseTimeToMinutes(a.time) ?? 0;
                     const tB = parseTimeToMinutes(b.time) ?? 0;
                     return tA - tB;
                 });
 
-                const sortedEvents = [...eventBreakdowns].sort((a, b) => {
+                const sortedEvents = eventBreakdowns.toSorted((a, b) => {
                     const tA = parseTimeToMinutes(a.startsAt || a.time) ?? 0;
                     const tB = parseTimeToMinutes(b.startsAt || b.time) ?? 0;
                     return tA - tB;

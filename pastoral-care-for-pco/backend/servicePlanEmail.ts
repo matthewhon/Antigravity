@@ -84,12 +84,10 @@ function buildPlanEmailHtml(params: {
         : `<tr><td colspan="3" style="padding: 24px; text-align: center; color: #94a3b8; font-size: 12px;">No items in this plan.</td></tr>`;
 
     // ── Roster grouped by team ───────────────────────────────────────────────
-    const teamsMap: Record<string, typeof teamMembers> = {};
-    teamMembers.forEach(m => {
-        const t = m.teamName || 'Other Staff';
-        if (!teamsMap[t]) teamsMap[t] = [];
-        teamsMap[t].push(m);
-    });
+    const teamsMap = Object.groupBy(
+        teamMembers,
+        m => m.teamName || 'Other Staff'
+    ) as Record<string, typeof teamMembers>;
 
     const statusBadge = (status: string) => {
         const norm = (status || '').toLowerCase();

@@ -301,7 +301,7 @@ export const calculateChurchRisk = (
 
     // 1. Attendance Factor
     // Logic: Trend of last 4 weeks vs previous 4 weeks
-    const sortedAtt = [...attendance].sort((a,b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const sortedAtt = attendance.toSorted((a,b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     let attScore = 0;
     let attLabel = 'No Data';
     if (sortedAtt.length >= 8) {

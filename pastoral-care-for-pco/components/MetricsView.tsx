@@ -101,7 +101,8 @@ export const MetricsView: React.FC<MetricsViewPropsExtended> = ({ churchId, curr
         const autoSyncYoutube = async () => {
             const ytChannelId = church?.metricsSettings?.youtubeChannelId;
             const showYoutube = church?.metricsSettings?.showYoutubeWidgets;
-            if (!ytChannelId || !showYoutube || isAutoSyncing) return;
+            const ytApiKey = systemSettings?.youtubeApiKey?.trim();
+            if (!ytChannelId || !showYoutube || !ytApiKey || isAutoSyncing) return;
 
             const lastSynced = church?.metricsSettings?.youtubeLastSynced || 0;
             const oneHourMs = 60 * 60 * 1000;
@@ -115,7 +116,7 @@ export const MetricsView: React.FC<MetricsViewPropsExtended> = ({ churchId, curr
                     await syncYoutubeMetrics(
                         churchId,
                         ytChannelId,
-                        systemSettings?.youtubeApiKey
+                        ytApiKey
                     );
                     await loadData();
                 } catch (e) {
@@ -136,7 +137,7 @@ export const MetricsView: React.FC<MetricsViewPropsExtended> = ({ churchId, curr
         const ytEntries = entries.filter(e => e.ministryId === 'min_youtube');
         if (ytEntries.length === 0) return { weekly: null, monthly: null };
 
-        const sorted = [...ytEntries].sort((a, b) => a.date.localeCompare(b.date));
+        const sorted = ytEntries.toSorted((a, b) => a.date.localeCompare(b.date));
         const latestEntry = sorted[sorted.length - 1];
         const latestSubs = latestEntry?.values?.['def_yt_subscribers'] || church?.metricsSettings?.youtubeSubscribers || 0;
 

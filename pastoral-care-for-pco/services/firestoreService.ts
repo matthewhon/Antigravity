@@ -1308,7 +1308,7 @@ class FirestoreService {
   async saveEmailCampaign(campaign: EmailCampaign): Promise<void> {
       try {
           // Strip undefined values — Firestore rejects them
-          const safe = JSON.parse(JSON.stringify(campaign));
+          const safe = { ...campaign };
           await setDoc(doc(db, 'email_campaigns', campaign.id), safe);
       } catch (e) {
           console.error('[FirestoreService] saveEmailCampaign failed:', e);
@@ -1318,7 +1318,7 @@ class FirestoreService {
 
   async updateEmailCampaign(campaignId: string, updates: Partial<EmailCampaign>): Promise<void> {
       try {
-          const safe = JSON.parse(JSON.stringify({ ...updates, updatedAt: Date.now() }));
+          const safe = { ...updates, updatedAt: Date.now() };
           await updateDoc(doc(db, 'email_campaigns', campaignId), safe);
       } catch (e) {
           console.error('[FirestoreService] updateEmailCampaign failed:', e);
@@ -1566,7 +1566,7 @@ class FirestoreService {
 
   async savePoll(poll: Poll): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify(poll));
+      const safe = { ...poll };
       await setDoc(doc(db, 'polls', poll.id), safe);
     } catch (e) {
       this.handleFirestoreError(e);
@@ -1576,7 +1576,7 @@ class FirestoreService {
 
   async updatePoll(pollId: string, updates: Partial<Poll>): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify({ ...updates, updatedAt: Date.now() }));
+      const safe = { ...updates, updatedAt: Date.now() };
       await updateDoc(doc(db, 'polls', pollId), safe);
     } catch (e) {
       this.handleFirestoreError(e);
@@ -1617,7 +1617,7 @@ class FirestoreService {
 
   async submitPollResponse(response: PollResponse): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify(response));
+      const safe = { ...response };
       const batch = writeBatch(db);
       // Write the response
       batch.set(doc(db, 'poll_responses', response.id), safe);
@@ -1658,7 +1658,7 @@ class FirestoreService {
 
   async saveNote(note: ChurchNote): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify(note));
+      const safe = { ...note };
       await setDoc(doc(db, 'church_notes', note.id), safe);
     } catch (e) {
       this.handleFirestoreError(e);
@@ -1668,7 +1668,7 @@ class FirestoreService {
 
   async updateNote(noteId: string, updates: Partial<ChurchNote>): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify({ ...updates, updatedAt: Date.now() }));
+      const safe = { ...updates, updatedAt: Date.now() };
       await updateDoc(doc(db, 'church_notes', noteId), safe);
     } catch (e) {
       this.handleFirestoreError(e);
@@ -1736,7 +1736,7 @@ class FirestoreService {
         const batch = writeBatch(db);
         for (const ci of chunk) {
           const docRef = doc(db, 'check_ins', ci.id);
-          const safe = JSON.parse(JSON.stringify(ci));
+          const safe = { ...ci };
           batch.set(docRef, safe, { merge: true });
         }
         await batch.commit();
@@ -2582,7 +2582,7 @@ class FirestoreService {
 
   async saveInfoCampaign(campaign: any): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify(campaign));
+      const safe = { ...campaign };
       await setDoc(doc(db, 'people_info_campaigns', campaign.id), safe);
     } catch (e) {
       console.error('[FirestoreService] saveInfoCampaign failed:', e);
@@ -2592,7 +2592,7 @@ class FirestoreService {
 
   async updateInfoCampaign(campaignId: string, updates: any): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify(updates));
+      const safe = { ...updates };
       await updateDoc(doc(db, 'people_info_campaigns', campaignId), safe);
     } catch (e) {
       console.error('[FirestoreService] updateInfoCampaign failed:', e);
@@ -2637,7 +2637,7 @@ class FirestoreService {
 
   async saveBulletin(bulletin: DigitalBulletin): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify(bulletin));
+      const safe = { ...bulletin };
       await setDoc(doc(db, 'digital_bulletins', bulletin.id), safe);
     } catch (e) {
       console.error('[FirestoreService] saveBulletin failed:', e);
@@ -2647,7 +2647,7 @@ class FirestoreService {
 
   async updateBulletin(bulletinId: string, updates: Partial<DigitalBulletin>): Promise<void> {
     try {
-      const safe = JSON.parse(JSON.stringify({ ...updates, updatedAt: Date.now() }));
+      const safe = { ...updates, updatedAt: Date.now() };
       await updateDoc(doc(db, 'digital_bulletins', bulletinId), safe);
     } catch (e) {
       console.error('[FirestoreService] updateBulletin failed:', e);
@@ -2830,10 +2830,10 @@ class FirestoreService {
 
   async saveDiscResponse(response: DiscTestResponse): Promise<void> {
     try {
-      const payload = JSON.parse(JSON.stringify({
+      const payload = {
         ...response,
         submittedAt: response.submittedAt || Date.now()
-      }));
+      };
       await setDoc(doc(db, 'disc_test_responses', response.id), payload);
     } catch (e) {
       this.handleFirestoreError(e);
@@ -3036,7 +3036,7 @@ class FirestoreService {
 
   async saveTeamChannel(channel: TeamChannel): Promise<void> {
     try {
-      const payload = JSON.parse(JSON.stringify(channel));
+      const payload = { ...channel };
       await setDoc(doc(db, 'team_channels', channel.id), payload, { merge: true });
     } catch (e) {
       this.handleFirestoreError(e);
@@ -3094,7 +3094,7 @@ class FirestoreService {
       const data = snap.data() as TeamChannel;
       const existing = data.pinnedWidgets || [];
       const filtered = existing.filter(w => w.widgetId !== widget.widgetId);
-      const updated = [JSON.parse(JSON.stringify(widget)), ...filtered];
+      const updated = [{ ...widget }, ...filtered];
       await updateDoc(ref, { pinnedWidgets: updated });
     } catch (e) {
       this.handleFirestoreError(e);
@@ -3136,7 +3136,7 @@ class FirestoreService {
 
   async sendTeamMessage(message: TeamMessage): Promise<void> {
     try {
-      const payload = JSON.parse(JSON.stringify(message));
+      const payload = { ...message };
       await setDoc(doc(db, 'team_messages', message.id), payload);
       const previewText = message.text?.trim()
         ? message.text.trim().slice(0, 90)
@@ -3160,7 +3160,7 @@ class FirestoreService {
 
   async updateTeamMessage(messageId: string, updates: Partial<TeamMessage>): Promise<void> {
     try {
-      const payload = JSON.parse(JSON.stringify(updates));
+      const payload = { ...updates };
       await updateDoc(doc(db, 'team_messages', messageId), payload);
     } catch (e) {
       this.handleFirestoreError(e);

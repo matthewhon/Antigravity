@@ -406,12 +406,10 @@ export function renderBlocksToHtml(blocks: any[], templateSettings: any, unsubsc
                 // Generate Scheduled Roster HTML
                 let rosterHtml = '';
                 if (plan.teamMembers && plan.teamMembers.length > 0) {
-                    const teamsMap: Record<string, any[]> = {};
-                    plan.teamMembers.forEach((m: any) => {
-                        const tName = m.teamName || 'Other Staff';
-                        if (!teamsMap[tName]) teamsMap[tName] = [];
-                        teamsMap[tName].push(m);
-                    });
+                    const teamsMap = Object.groupBy(
+                        plan.teamMembers,
+                        (m: any) => m.teamName || 'Other Staff'
+                    ) as Record<string, any[]>;
 
                     rosterHtml = `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">`;
                     Object.entries(teamsMap).forEach(([teamName, members]) => {
