@@ -109,7 +109,7 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
         totalLcu,
         tier: computedTier,
         wantsPastoralCare,
-        preferredContactMethod: wantsPastoralCare ? preferredContactMethod : undefined,
+        ...(wantsPastoralCare ? { preferredContactMethod } : {}),
         memberNote: memberNote.trim() || null,
         submittedAt: now,
         reviewedBy: null,

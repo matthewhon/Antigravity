@@ -437,6 +437,17 @@ export function heuristicDetectLifeEvents(text: string): Array<{ eventId: string
 // Firestore Persistence
 // ---------------------------------------------------------------------------
 
+/** Firestore rejects any field with value `undefined`; strip them before writing. */
+function stripUndefined<T extends Record<string, any>>(obj: T): T {
+  const clean: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      clean[k] = v;
+    }
+  }
+  return clean as T;
+}
+
 export const lifeStressService = {
   async getEventsForChurch(churchId: string): Promise<LifeStressEvent[]> {
     try {
@@ -483,14 +494,14 @@ export const lifeStressService = {
   },
 
   async saveEvent(event: LifeStressEvent): Promise<void> {
-    await setDoc(doc(db, 'life_stress_events', event.id), event, { merge: true });
+    await setDoc(doc(db, 'life_stress_events', event.id), stripUndefined(event), { merge: true });
   },
 
   async saveEventsBatch(events: LifeStressEvent[]): Promise<void> {
     if (events.length === 0) return;
     const batch = writeBatch(db);
     for (const ev of events) {
-      batch.set(doc(db, 'life_stress_events', ev.id), ev, { merge: true });
+      batch.set(doc(db, 'life_stress_events', ev.id), stripUndefined(ev), { merge: true });
     }
     await batch.commit();
   },
@@ -526,7 +537,7 @@ export const lifeStressService = {
   },
 
   async submitPublicAssessment(assessment: LifeStressAssessment): Promise<void> {
-    await setDoc(doc(db, 'life_stress_assessments', assessment.id), assessment);
+    await setDoc(doc(db, 'life_stress_assessments', assessment.id), stripUndefined(assessment));
   },
 
   async markAssessmentReviewed(

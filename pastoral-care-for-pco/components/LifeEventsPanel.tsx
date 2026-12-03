@@ -158,7 +158,7 @@ export const LifeEventsPanel: React.FC<LifeEventsPanelProps> = ({
         loggedByUserId: currentUser?.id || 'staff',
         loggedByName: currentUser?.name || 'Pastoral Staff',
         source: 'staff',
-        notes: notes.trim() || undefined,
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
         isConfidential,
         status: 'active',
       };
