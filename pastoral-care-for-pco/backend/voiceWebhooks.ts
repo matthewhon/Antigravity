@@ -1075,4 +1075,57 @@ export const handleMarkVoicemailRead = async (req: any, res: any) => {
     }
 };
 
+export const handleDeleteVoicemail = async (req: any, res: any) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    const user = await verifyBearerUser(req);
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { voicemailId } = req.body || {};
+    if (!voicemailId) return res.status(400).json({ error: 'Missing voicemailId' });
+
+    const db = getDb();
+    try {
+        const [vmSnap, userSnap] = await Promise.all([
+            db.collection('voiceVoicemails').doc(String(voicemailId)).get(),
+            db.collection('users').doc(user.uid).get(),
+        ]);
+
+        if (!vmSnap.exists) return res.status(404).json({ error: 'Voicemail not found' });
+        const vm = vmSnap.data() || {};
+        const uData = userSnap.data() || {};
+        const isAdmin =
+            Array.isArray(uData.roles) &&
+            (uData.roles.includes('Church Admin') || uData.roles.includes('System Administration'));
+
+        if (uData.churchId !== vm.churchId && !uData.roles?.includes('System Administration')) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+        if (vm.targetUserId && vm.targetUserId !== user.uid && !isAdmin) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+
+        await vmSnap.ref.delete();
+
+        // Clear voicemail reference on the corresponding voiceCalls record if present
+        await db.collection('voiceCalls').doc(String(voicemailId)).update({
+            isVoicemail: false,
+            recordingUrl: null,
+        }).catch(() => {});
+
+        // Best-effort cleanup of stored audio file in Firebase Storage
+        if (vm.storagePath) {
+            try {
+                const { getStorage } = await import('firebase-admin/storage');
+                await getStorage().bucket().file(String(vm.storagePath)).delete({ ignoreNotFound: true });
+            } catch {
+                // Non-fatal — Firestore doc is already deleted
+            }
+        }
+
+        return res.json({ success: true });
+    } catch (e: any) {
+        return res.status(500).json({ error: e.message || 'Failed to delete voicemail' });
+    }
+};
+
 

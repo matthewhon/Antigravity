@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
     Phone, PhoneOff, PhoneIncoming, PhoneOutgoing, PhoneMissed, Delete,
-    Search, Loader2, AlertCircle, Volume2, User as UserIcon, Voicemail, Check, BellOff, Settings
+    Search, Loader2, AlertCircle, Volume2, User as UserIcon, Voicemail, Check, BellOff, Settings, Trash2
 } from 'lucide-react';
 import { collection, query, where, orderBy, limit, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { auth, db as firebaseDb } from '../services/firebase';
@@ -91,6 +91,35 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
         return 'keypad';
     });
     const [vmFilter, setVmFilter] = useState<'all' | 'unread' | 'urgent'>('all');
+    const [deletingVmId, setDeletingVmId] = useState<string | null>(null);
+    const [vmError, setVmError] = useState<string | null>(null);
+
+    const handleDeleteVoicemail = async (vmId: string) => {
+        if (deletingVmId) return;
+        if (!window.confirm('Delete this voicemail?')) return;
+        setVmError(null);
+        setDeletingVmId(vmId);
+        const previous = voicemails;
+        setVoicemails((curr) => curr.filter((v) => v.id !== vmId));
+        try {
+            const token = await auth.currentUser?.getIdToken();
+            if (!token) throw new Error('You must be signed in to delete voicemails.');
+            const res = await fetch(`${apiBaseUrl}/api/voice/delete-voicemail`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ voicemailId: vmId }),
+            });
+            if (!res.ok) {
+                const json = await res.json().catch(() => ({}));
+                throw new Error(json.error || `Failed to delete voicemail (${res.status})`);
+            }
+        } catch (err: any) {
+            setVoicemails(previous);
+            setVmError(err?.message || 'Unable to delete voicemail.');
+        } finally {
+            setDeletingVmId(null);
+        }
+    };
 
     const voice = useVoice();
 
@@ -541,6 +570,12 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
                             </button>
                         ))}
                     </div>
+                    {vmError && (
+                        <div className="flex items-center gap-2 text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl px-3 py-2">
+                            <AlertCircle size={14} className="shrink-0" />
+                            <span>{vmError}</span>
+                        </div>
+                    )}
                     {voicemails.filter((vm) => (vmFilter === 'unread' ? !vm.listenedAt : vmFilter === 'urgent' ? Boolean(vm.urgent) : true)).length === 0 ? (
                         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
                             <Voicemail size={28} className="mx-auto text-slate-300 mb-2" />
@@ -604,9 +639,21 @@ export const VoiceDialerView: React.FC<VoiceDialerViewProps> = ({
                                         <button
                                             onClick={() => handleDial(vm.from)}
                                             disabled={voice.status !== 'ready' || Boolean(voice.activeCall)}
-                                            className="p-2 rounded-xl bg-emerald-50 text-emerald-600 disabled:opacity-40"
+                                            title="Call back"
+                                            aria-label="Call back"
+                                            className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 disabled:opacity-40"
                                         >
                                             <Phone size={15} />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDeleteVoicemail(vm.id)}
+                                            disabled={deletingVmId === vm.id}
+                                            title="Delete voicemail"
+                                            aria-label="Delete voicemail"
+                                            className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 disabled:opacity-40 transition"
+                                        >
+                                            {deletingVmId === vm.id ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
                                         </button>
                                     </div>
                                 </div>
