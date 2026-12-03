@@ -12,7 +12,7 @@ import { syncCampusesData, syncPeopleData, reconcileSmsConversations } from './s
 import { syncGroupsData } from './syncGroups.ts';
 import { syncServicesData } from './syncServices.ts';
 import { syncRecentGiving } from './syncGiving.ts';
-import { syncCheckInCounts, syncCheckInsData } from './syncAttendance.ts';
+import { syncCheckInCounts, syncCheckInsData, syncAttendanceHistory } from './syncAttendance.ts';
 import { syncRegistrationsData } from './syncRegistrations.ts';
 import { syncRiskChanges, geocodePeopleAddresses, syncWeatherData } from './syncMisc.ts';
 
@@ -135,6 +135,7 @@ export {
     syncRecentGiving,
     syncCheckInCounts,
     syncCheckInsData,
+    syncAttendanceHistory,
     syncRegistrationsData,
     syncRiskChanges,
     geocodePeopleAddresses,

@@ -79,15 +79,15 @@ export const syncCheckInCounts = async (churchId: string) => {
     logger.info('Check-in count sync complete', 'sync', { churchId, uniquePeople: countMap.size }, churchId);
 };
 
-export const syncCheckInsData = async (churchId: string) => {
-    logger.info('Syncing Check-Ins via EventTimes + Headcounts...', 'sync', { churchId }, churchId);
+export const syncCheckInsData = async (churchId: string, lookbackDays = 90): Promise<AttendanceRecord[]> => {
+    logger.info(`Syncing Check-Ins via EventTimes + Headcounts (${lookbackDays}d window)...`, 'sync', { churchId, lookbackDays }, churchId);
 
     const campuses = await firestore.getCampuses(churchId);
     const campusMap = new Map<string, string>();
     campuses.forEach(c => campusMap.set(c.pcoId, c.name));
 
     const since = new Date();
-    since.setDate(since.getDate() - 90);
+    since.setDate(since.getDate() - lookbackDays);
     const sinceStr = since.toISOString();
 
     try {
@@ -157,7 +157,7 @@ export const syncCheckInsData = async (churchId: string) => {
                 'No check-in event times found — Check-Ins app may not be active, no events in range, or OAuth scope missing',
                 'sync', { churchId }, churchId
             );
-            return;
+            return [];
         }
 
         const dailyMap = new Map<string, {
@@ -222,8 +222,18 @@ export const syncCheckInsData = async (churchId: string) => {
             { churchId, eventTimes: validTimes.length, dailyRecords: attendanceRecords.length },
             churchId
         );
+        return attendanceRecords;
     } catch (e: any) {
         logger.error('Check-Ins sync failed', 'sync', { error: e?.message }, churchId);
         console.error('Check-ins sync failed:', e);
+        throw e;
     }
+};
+
+/**
+ * Backfills 15 months (450 days) of PCO Check-Ins EventTimes + Headcounts
+ * so Year-over-Year (YoY) Annual Growth Rate can be computed immediately.
+ */
+export const syncAttendanceHistory = async (churchId: string, lookbackDays = 450): Promise<AttendanceRecord[]> => {
+    return syncCheckInsData(churchId, lookbackDays);
 };

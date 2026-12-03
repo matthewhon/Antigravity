@@ -27,6 +27,7 @@ export {
     syncRecentGiving,
     syncCheckInCounts,
     syncCheckInsData,
+    syncAttendanceHistory,
     syncRegistrationsData,
     syncRiskChanges,
     geocodePeopleAddresses,

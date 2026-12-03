@@ -33,7 +33,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 }) => {
     const {
         user, church, people, groups, attendance, donations,
-        funds, budgets, teams, recentRiskChanges, recentStatusChanges, servicesData,
+        funds, budgets, teams, checkIns, recentRiskChanges, recentStatusChanges, servicesData,
         campuses, selectedCampusId,
         smsConversations, smsUsage, emailCampaigns, emailUnsubscribes,
         outreachSessions, outreachSlots, groupCareSessions, groupCareSlots,
@@ -99,6 +99,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         donations,
         people,
         groups,
+        checkIns,
+        teams,
+        campusId: selectedCampusId,
         recentRiskChanges,
         smsConversations,
         smsUsage,

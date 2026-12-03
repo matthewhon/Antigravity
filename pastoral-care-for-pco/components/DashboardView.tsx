@@ -18,6 +18,7 @@ import { WeekComparison } from './dashboard/WeekComparison';
 import { TrendStrip } from './dashboard/TrendStrip';
 import { AreaBands } from './dashboard/AreaBands';
 import { TenantHealth } from './dashboard/TenantHealth';
+import { ChurchHealthSummary } from './dashboard/ChurchHealthSummary';
 import { Section } from './dashboard/DashboardPrimitives';
 import { SECTION_LABELS } from '../constants/dashboardSections';
 
@@ -75,6 +76,7 @@ interface DashboardViewProps {
 
 const DEFAULT_SECTION_ORDER = [
     'needs_attention',
+    'church_health',
     'this_week',
     'trends',
     'areas',
@@ -179,6 +181,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     const sections: Record<string, React.ReactNode> = {
         needs_attention: <NeedsAttention rows={overview.needsAttention} {...ctl('needs_attention')} />,
+        church_health: overview.churchHealth
+            ? <ChurchHealthSummary evaluation={overview.churchHealth} {...ctl('church_health')} />
+            : null,
         this_week: <WeekComparison rows={overview.thisWeek} {...ctl('this_week')} />,
         trends: (
             <TrendStrip

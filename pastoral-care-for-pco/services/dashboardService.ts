@@ -21,10 +21,11 @@ import {
     RiskChangeRecord, EmailCampaign, EmailUnsubscribe, SmsConversation, SmsUsageRecord,
     OutreachSession, OutreachSlot, GroupCareSession, GroupCareSlot,
     NeedsAttentionSettings, DEFAULT_NEEDS_ATTENTION_SETTINGS,
-    ServicePlanSnapshot,
+    ServicePlanSnapshot, PcoCheckInRecord, ServicesTeam,
 } from '../types';
 import { canReadArea, isAdmin, ModuleAccessOptions } from './permissionService';
 import { calculateOutreachAnalytics, calculateGroupCareAnalytics } from './outreachAnalytics';
+import { calculateChurchHealthEvaluation, ChurchHealthEvaluation } from './churchHealthService';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -126,6 +127,7 @@ export interface DashboardOverview {
         planId: string | null;
         subscriptionStatus: string | null;
     };
+    churchHealth?: ChurchHealthEvaluation;
 }
 
 // ─── Inputs ───────────────────────────────────────────────────────────────────
@@ -144,6 +146,9 @@ export interface DashboardInputs {
     donations: DetailedDonation[];
     people: PcoPerson[];
     groups: PcoGroup[];
+    checkIns?: PcoCheckInRecord[];
+    teams?: ServicesTeam[];
+    campusId?: string | null;
     recentRiskChanges: RiskChangeRecord[];
 
     // Communications
@@ -598,6 +603,22 @@ export const calculateDashboardOverview = (inputs: DashboardInputs): DashboardOv
         };
     }
 
+    // ── Church health benchmarks (Pastors & Admins) ──────────────────────────
+    const isPastorOrAdmin = admin || (user.roles as string[]).includes('Pastor');
+    let churchHealth: ChurchHealthEvaluation | undefined;
+    if (isPastorOrAdmin && church.churchHealthBenchmarks?.enabled !== false) {
+        churchHealth = calculateChurchHealthEvaluation({
+            benchmarks: church.churchHealthBenchmarks,
+            groups,
+            attendance,
+            people,
+            checkIns: inputs.checkIns || [],
+            teams: inputs.teams || [],
+            activePeopleCount: church.activePeopleCount ?? null,
+            campusId: inputs.campusId ?? null,
+        });
+    }
+
     return {
         generatedAt: nowMs,
         freshness: { lastSyncAt, ageMs, isStale: ageMs === null || ageMs > DAY },
@@ -608,5 +629,6 @@ export const calculateDashboardOverview = (inputs: DashboardInputs): DashboardOv
         trends,
         areas,
         tenantHealth,
+        churchHealth,
     };
 };

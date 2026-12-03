@@ -174,6 +174,80 @@ export interface ChurchRiskSettings {
     thresholds: { healthyMin: number, atRiskMin: number };
 }
 
+/**
+ * Tenant-configurable Church Health Benchmarks for evaluating church vitality.
+ * All targets and tier boundaries can be customized per church.
+ */
+export interface ChurchHealthBenchmarks {
+    enabled: boolean;
+
+    /** Target number of active small groups per 100 average weekly attenders (default: 7). */
+    groupsPer100Target: number;
+    /** Rolling window (in weeks) used to compute average weekly attendance (default: 12). */
+    attendanceWindowWeeks: number;
+    /** Optional PCO groupTypeName filter; empty or omitted includes all active groups. */
+    includedGroupTypes?: string[];
+
+    /** Target % of active small groups newer than `newGroupMaxAgeMonths` (default: 20 = 1 in 5). */
+    newGroupRatioTargetPct: number;
+    /** Maximum age in months for a group to count as "new" (default: 24 = 2 years). */
+    newGroupMaxAgeMonths: number;
+
+    /** Annual YoY attendance growth rate considered healthy (default: 7%). */
+    growthHealthyTargetPct: number;
+    /** Upper bound (exclusive) for Poor growth (default: 2% -> < 2% is Poor). */
+    growthPoorMaxPct: number;
+    /** Lower bound (inclusive) for Good growth (default: 6%). */
+    growthGoodMinPct: number;
+    /** Upper bound (inclusive) for Good growth (default: 8%). */
+    growthGoodMaxPct: number;
+    /** Lower bound (inclusive) for Excellent growth (default: 9%). */
+    growthExcellentMinPct: number;
+    /** Upper bound (inclusive) for Excellent growth band (default: 11%; above is Rapid/Excellent). */
+    growthExcellentMaxPct: number;
+    /** Optional manual prior-year average weekly attendance baseline if < 12 months of PCO history exists. */
+    priorYearAvgAttendanceOverride?: number | null;
+
+    /** Target % of visitors who become involved within `visitorInvolvementWindowMonths` (default: 20%). */
+    visitorInvolvementTargetPct: number;
+    /** Number of months from first visit to become involved (default: 12). */
+    visitorInvolvementWindowMonths: number;
+    /** Whether a visitor must satisfy ANY selected criterion or ALL selected criteria (default: 'any'). */
+    visitorInvolvementMatchMode: 'any' | 'all';
+    /** Involvement signals included in the visitor involvement calculation (all enabled by default). */
+    involvementCriteria: {
+        inSmallGroup: boolean;
+        servingOnTeam: boolean;
+        becameMember: boolean;
+        startedGiving: boolean;
+    };
+}
+
+export const DEFAULT_CHURCH_HEALTH_BENCHMARKS: ChurchHealthBenchmarks = {
+    enabled: true,
+    groupsPer100Target: 7,
+    attendanceWindowWeeks: 12,
+    includedGroupTypes: [],
+    newGroupRatioTargetPct: 20,
+    newGroupMaxAgeMonths: 24,
+    growthHealthyTargetPct: 7,
+    growthPoorMaxPct: 2,
+    growthGoodMinPct: 6,
+    growthGoodMaxPct: 8,
+    growthExcellentMinPct: 9,
+    growthExcellentMaxPct: 11,
+    priorYearAvgAttendanceOverride: null,
+    visitorInvolvementTargetPct: 20,
+    visitorInvolvementWindowMonths: 12,
+    visitorInvolvementMatchMode: 'any',
+    involvementCriteria: {
+        inSmallGroup: true,
+        servingOnTeam: true,
+        becameMember: true,
+        startedGiving: true,
+    },
+};
+
 export interface GroupRiskSettings {
     weights: { 
         attendanceConsistency: number; 
@@ -356,6 +430,7 @@ export interface Church {
     enabledWidgets?: string[] | null;
     riskSettings?: RiskSettings;
     churchRiskSettings?: ChurchRiskSettings;
+    churchHealthBenchmarks?: ChurchHealthBenchmarks;
     groupRiskSettings?: GroupRiskSettings;
     donorLifecycleSettings?: DonorLifecycleSettings;
     needsAttentionSettings?: NeedsAttentionSettings;

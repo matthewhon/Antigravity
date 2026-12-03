@@ -14,6 +14,8 @@ import { ExecutiveBoardReportModal } from './ExecutiveBoardReportModal';
 import { FileText, ShieldCheck } from 'lucide-react';
 import { YoutubeLivestreamWidget } from './widgets/YoutubeLivestreamWidget';
 import { YoutubeLeaderboardWidget } from './widgets/YoutubeLeaderboardWidget';
+import { ChurchHealthScorecardWidget } from './widgets/ChurchHealthScorecardWidget';
+import { ChurchHealthBenchmarksSettingsView } from './ChurchHealthBenchmarksSettingsView';
 
 interface MetricsViewProps {
     churchId: string;
@@ -262,6 +264,7 @@ export const MetricsView: React.FC<MetricsViewPropsExtended> = ({ churchId, curr
     // Available widgets list
     const availableWidgets = useMemo<WidgetDefinition[]>(() => {
         const list: WidgetDefinition[] = [
+            { id: 'church_health_scorecard', label: 'Church Health Benchmarks', icon: '🎯' },
             { id: 'census_pop', label: 'Census: Total Population', icon: '📊' },
             { id: 'census_income', label: 'Census: Median Income', icon: '💰' },
             { id: 'census_age', label: 'Census: Median Age', icon: '👥' },
@@ -576,6 +579,21 @@ export const MetricsView: React.FC<MetricsViewPropsExtended> = ({ churchId, curr
         const currentTheme = currentUser.theme || 'traditional';
         const gridColor = currentTheme === 'dark' ? '#334155' : '#f1f5f9';
         const axisColor = currentTheme === 'dark' ? '#94a3b8' : '#94a3b8';
+
+        if (id === 'church_health_scorecard') {
+            const roles = currentUser.roles || [];
+            const canEdit =
+                roles.includes('Church Admin') ||
+                roles.includes('System Administration') ||
+                roles.includes('Pastor');
+            return (
+                <ChurchHealthScorecardWidget
+                    church={church}
+                    onUpdateChurch={onUpdateChurch}
+                    canEditBenchmarks={canEdit}
+                />
+            );
+        }
 
         if (id.startsWith('census_')) {
             if (!censusData) return null;
@@ -1199,6 +1217,12 @@ export const MetricsView: React.FC<MetricsViewPropsExtended> = ({ churchId, curr
                             </div>
                         </div>
                     </div>
+                    {onUpdateChurch && (
+                        <ChurchHealthBenchmarksSettingsView
+                            settings={church?.churchHealthBenchmarks}
+                            onSave={next => onUpdateChurch({ churchHealthBenchmarks: next })}
+                        />
+                    )}
                 </>
             )}
 
@@ -1238,7 +1262,9 @@ export const MetricsView: React.FC<MetricsViewPropsExtended> = ({ churchId, curr
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 grid-flow-row-dense">
                         {visibleWidgets.map((id, index) => {
                             let colSpan = 'col-span-1';
-                            if (id.startsWith('ministry_') || id === 'city_penetration' || id === 'youtube_channel' || id === 'youtube_latest_video') {
+                            if (id === 'church_health_scorecard') {
+                                colSpan = 'col-span-1 md:col-span-2 lg:col-span-4';
+                            } else if (id.startsWith('ministry_') || id === 'city_penetration' || id === 'youtube_channel' || id === 'youtube_latest_video') {
                                 colSpan = 'col-span-1 md:col-span-2 lg:col-span-2';
                             }
                             

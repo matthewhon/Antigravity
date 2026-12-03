@@ -15,6 +15,7 @@
 
 export type DashboardSectionId =
     | 'needs_attention'
+    | 'church_health'
     | 'this_week'
     | 'trends'
     | 'areas'
@@ -24,6 +25,7 @@ export type DashboardSectionId =
 /** Every section, in the order a Pastor or admin sees them. */
 export const ALL_SECTIONS: DashboardSectionId[] = [
     'needs_attention',
+    'church_health',
     'this_week',
     'trends',
     'areas',
@@ -33,6 +35,7 @@ export const ALL_SECTIONS: DashboardSectionId[] = [
 
 export const SECTION_LABELS: Record<DashboardSectionId, string> = {
     needs_attention: 'Needs attention',
+    church_health: 'Church health benchmarks',
     this_week: 'This week',
     trends: 'Trends',
     areas: 'By area',
@@ -54,10 +57,10 @@ export const getSectionOrder = (roles: string[]): DashboardSectionId[] => {
     const isPastor = has('Pastor') || isAdmin;
 
     if (isAdmin) {
-        return ['needs_attention', 'tenant_health', 'this_week', 'trends', 'areas', 'timeline'];
+        return ['needs_attention', 'church_health', 'tenant_health', 'this_week', 'trends', 'areas', 'timeline'];
     }
     if (isPastor) {
-        return ['needs_attention', 'this_week', 'trends', 'areas', 'timeline'];
+        return ['needs_attention', 'church_health', 'this_week', 'trends', 'areas', 'timeline'];
     }
     if (has('Giving') || has('Finance')) {
         return ['needs_attention', 'areas', 'this_week', 'trends', 'timeline'];

@@ -10,6 +10,7 @@ import { setDoc, doc, collection, query, where, getDocs, addDoc, onSnapshot } fr
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import RiskSettingsView from './RiskSettingsView';
 import ChurchRiskSettingsView from './ChurchRiskSettingsView';
+import ChurchHealthBenchmarksSettingsView from './ChurchHealthBenchmarksSettingsView';
 import GroupRiskSettingsView from './GroupRiskSettingsView';
 import DonorLifecycleSettingsView from './DonorLifecycleSettingsView';
 import NeedsAttentionSettingsView from './NeedsAttentionSettingsView';
@@ -5866,6 +5867,10 @@ const RoleAdminView: React.FC<RoleAdminViewProps> = ({
                 <ChurchRiskSettingsView 
                     settings={church.churchRiskSettings} 
                     onSave={(s) => onUpdateChurch && onUpdateChurch({ churchRiskSettings: s })} 
+                />
+                <ChurchHealthBenchmarksSettingsView
+                    settings={church.churchHealthBenchmarks}
+                    onSave={(s) => onUpdateChurch && onUpdateChurch({ churchHealthBenchmarks: s })}
                 />
                 <DonorLifecycleSettingsView 
                     settings={church.donorLifecycleSettings} 
