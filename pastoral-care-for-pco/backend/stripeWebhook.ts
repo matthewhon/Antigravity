@@ -315,20 +315,40 @@ export async function extractInvoiceBreakdown(
         }
     }
 
-    const lineItems: ReceiptLineItem[] = rawLines.map((line: any) => {
-        const rawDesc =
-            line.description ||
-            line.price?.nickname ||
-            line.plan?.nickname ||
-            'Subscription / Usage Charge';
-        return {
-            description: rawDesc,
-            quantity: line.quantity ?? null,
-            amountCents: typeof line.amount === 'number' ? line.amount : 0,
-            currency: line.currency || currency,
-            isProration: !!line.proration,
-        };
-    });
+    const getLineSortRank = (line: any, desc: string): number => {
+        const isProration = !!line.proration;
+        if (isProration) return 2;
+        const isSub =
+            line.type === 'subscription' ||
+            Boolean(line.subscription || line.parent?.subscription_item_details) ||
+            /\(\s*at\s+\$[\d.,]+\s*\/\s*(month|year)\s*\)/i.test(desc);
+        if (isSub) {
+            return /add-?on/i.test(desc) ? 1 : 0;
+        }
+        return 3;
+    };
+
+    const lineItems: ReceiptLineItem[] = rawLines
+        .map((line: any, index: number) => {
+            const rawDesc =
+                line.description ||
+                line.price?.nickname ||
+                line.plan?.nickname ||
+                'Subscription / Usage Charge';
+            return {
+                rank: getLineSortRank(line, rawDesc),
+                index,
+                item: {
+                    description: rawDesc,
+                    quantity: line.quantity ?? null,
+                    amountCents: typeof line.amount === 'number' ? line.amount : 0,
+                    currency: line.currency || currency,
+                    isProration: !!line.proration,
+                } as ReceiptLineItem,
+            };
+        })
+        .sort((a, b) => (a.rank - b.rank) || (a.index - b.index))
+        .map((entry) => entry.item);
 
     const subtotalCents =
         typeof invoice.subtotal === 'number'
