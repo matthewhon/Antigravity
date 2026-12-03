@@ -364,35 +364,37 @@ export const PeopleDirectoryWidget: React.FC<RiskProps> = ({ people }) => {
                 <h4 className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.14em]">People Directory</h4>
             </div>
 
-            <div className="flex-1 overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="People directory table" className="flex-1 overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-xl">
                 <table className="w-full text-left border-collapse">
                     <thead>
                         <tr className="border-b border-slate-100 dark:border-slate-800">
-                            <th className="p-3 text-[11px] font-bold uppercase text-slate-400 dark:text-slate-500 tracking-wide min-w-[150px]">Name</th>
-                            <th className="p-3 text-[11px] font-bold uppercase text-slate-400 dark:text-slate-500 tracking-wide min-w-[120px]">Membership</th>
-                            <th className="p-3 text-[11px] font-bold uppercase text-slate-400 dark:text-slate-500 tracking-wide min-w-[100px]">Gender</th>
-                            <th className="p-3 text-[11px] font-bold uppercase text-slate-400 dark:text-slate-500 tracking-wide min-w-[100px]">Birthdate</th>
-                            <th className="p-3 text-[11px] font-bold uppercase text-slate-400 dark:text-slate-500 tracking-wide min-w-[120px]">Risk Profile</th>
-                            <th className="p-3 text-[11px] font-bold uppercase text-slate-400 dark:text-slate-500 tracking-wide min-w-[80px]">Score</th>
-                            <th className="p-3 text-[11px] font-bold uppercase text-slate-400 dark:text-slate-500 tracking-wide min-w-[120px]">Engagement</th>
-                            <th className="p-3 text-[11px] font-bold uppercase text-slate-400 dark:text-slate-500 tracking-wide text-right">Actions</th>
+                            <th scope="col" className="p-3 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wide min-w-[150px]">Name</th>
+                            <th scope="col" className="p-3 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wide min-w-[120px]">Membership</th>
+                            <th scope="col" className="p-3 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wide min-w-[100px]">Gender</th>
+                            <th scope="col" className="p-3 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wide min-w-[100px]">Birthdate</th>
+                            <th scope="col" className="p-3 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wide min-w-[120px]">Risk Profile</th>
+                            <th scope="col" className="p-3 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wide min-w-[80px]">Score</th>
+                            <th scope="col" className="p-3 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wide min-w-[120px]">Engagement</th>
+                            <th scope="col" className="p-3 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wide text-right">Actions</th>
                         </tr>
                         {/* Filter Row */}
                         <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30">
                             <th className="p-2">
                                 <input 
-                                    type="text" 
+                                    type="text"
+                                    aria-label="Filter by name"
                                     placeholder="Filter Name..." 
                                     value={nameFilter}
                                     onChange={(e) => setNameFilter(e.target.value)}
-                                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-[10px] font-bold outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700 dark:text-slate-300"
+                                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700 dark:text-slate-300"
                                 />
                             </th>
                             <th className="p-2">
                                 <select 
+                                    aria-label="Filter by membership"
                                     value={membershipFilter} 
                                     onChange={(e) => setMembershipFilter(e.target.value)}
-                                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-[10px] font-bold outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700 dark:text-slate-300"
+                                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700 dark:text-slate-300"
                                 >
                                     <option value="All">All</option>
                                     {uniqueMemberships.map(s => <option key={s} value={s}>{s}</option>)}

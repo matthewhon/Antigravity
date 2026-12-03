@@ -5,6 +5,7 @@ import { verifyBeforeUpdateEmail, updatePassword, reauthenticateWithCredential, 
 import { firestore } from '../services/firestoreService';
 import { User, Church } from '../types';
 import { CallingPreferencesPanel } from './CallingPreferencesPanel';
+import { ModalDialog } from './ModalDialog';
 
 interface UserProfileModalProps {
   user: User;
@@ -97,13 +98,12 @@ const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, church, onClo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Account Settings"
-        className={`bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-3xl w-full ${activeTab === 'calling' ? 'max-w-2xl' : 'max-w-md'} max-h-[90dvh] overflow-y-auto p-6 sm:p-8 shadow-2xl border border-slate-200 dark:border-slate-800 relative transition-all`}
-      >
+    <ModalDialog
+      isOpen={true}
+      onClose={onClose}
+      ariaLabel="Account Settings"
+      panelClassName={`${activeTab === 'calling' ? 'max-w-2xl' : 'max-w-md'} p-6 sm:p-8`}
+    >
         <button 
             type="button"
             onClick={onClose}
@@ -206,8 +206,7 @@ const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, church, onClo
         </form>
         </>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 };
 

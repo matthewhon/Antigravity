@@ -138,13 +138,13 @@ export const RegisterView: React.FC<RegisterViewProps> = ({ onCancel }) => {
         </div>
         
         <div className="text-center mb-8">
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Create Organization</h2>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wide mt-2">Start your new tenant workspace</p>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Create Organization</h1>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1.5">Start your new tenant workspace</p>
         </div>
 
         {error && (
-            <div className="mb-6 p-4 bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-xl flex items-center gap-3 border border-rose-100 dark:border-rose-900/30">
-                <span className="text-lg">⚠️</span>
+            <div role="alert" className="mb-6 p-4 bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-xl flex items-center gap-3 border border-rose-100 dark:border-rose-900/30">
+                <span className="text-lg" aria-hidden="true">⚠️</span>
                 {error}
             </div>
         )}

@@ -441,66 +441,33 @@ export const PublicFormView: React.FC<PublicFormViewProps> = ({ churchId, formId
                   );
                 }
 
-                return (
-                  <div key={field.id} className="space-y-1.5">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      {field.label} {isRequired && <span className="text-red-500">*</span>}
-                    </label>
+                const mapKey = (field.mapToPco || field.label || '').toLowerCase();
+                const inferredType = mapKey.includes('email') ? 'email' : mapKey.includes('phone') || mapKey.includes('mobile') ? 'tel' : 'text';
+                const inferredAutoComplete =
+                  mapKey.includes('first') ? 'given-name' :
+                  mapKey.includes('last') ? 'family-name' :
+                  mapKey.includes('email') ? 'email' :
+                  mapKey.includes('phone') || mapKey.includes('mobile') ? 'tel' :
+                  mapKey.includes('street') || mapKey.includes('address') ? 'street-address' :
+                  mapKey.includes('city') ? 'address-level2' :
+                  mapKey.includes('state') ? 'address-level1' :
+                  mapKey.includes('zip') || mapKey.includes('postal') ? 'postal-code' :
+                  mapKey.includes('birth') ? 'bday' : undefined;
 
-                    {field.type === 'text' && (
-                      <input
-                        type="text"
-                        required={isRequired}
-                        placeholder={field.placeholder || ''}
-                        name={field.id}
-                        value={value || ''}
-                        onChange={handleChange}
-                        className="w-full text-sm border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-opacity-40 transition-all"
-                        style={{ '--tw-ring-color': themeStyles.primaryColor, backgroundColor: themeStyles.inputBgColor || '#F8FAFC', color: themeStyles.textColor || 'inherit' } as any}
-                      />
-                    )}
-
-                    {field.type === 'paragraph' && (
-                      <textarea
-                        required={isRequired}
-                        placeholder={field.placeholder || ''}
-                        name={field.id}
-                        value={value || ''}
-                        onChange={handleChange}
-                        rows={4}
-                        className="w-full text-sm border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-opacity-40 transition-all"
-                        style={{ '--tw-ring-color': themeStyles.primaryColor, backgroundColor: themeStyles.inputBgColor || '#F8FAFC', color: themeStyles.textColor || 'inherit' } as any}
-                      />
-                    )}
-
-                    {field.type === 'select' && (
-                      <div className="relative">
-                        <select
-                          required={isRequired}
-                          name={field.id}
-                          value={value || ''}
-                          onChange={handleChange}
-                          className="w-full text-sm border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-opacity-40 transition-all cursor-pointer appearance-none"
-                          style={{ '--tw-ring-color': themeStyles.primaryColor, backgroundColor: themeStyles.inputBgColor || '#F8FAFC', color: themeStyles.textColor || 'inherit' } as any}
-                        >
-                          <option value="">{field.placeholder || '— Select Option —'}</option>
-                          {(field.options || []).map((o: string, oi: number) => (
-                            <option key={oi} value={o}>{o}</option>
-                          ))}
-                        </select>
-                        <ChevronDown size={14} className="absolute right-4 top-3.5 opacity-50 pointer-events-none" style={{ color: themeStyles.textColor || 'inherit' }} />
-                      </div>
-                    )}
-
-                    {field.type === 'checkboxes' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border border-slate-100 dark:border-slate-850 rounded-2xl p-4" style={{ backgroundColor: themeStyles.inputBgColor || '#F8FAFC' }}>
+                if (field.type === 'checkboxes') {
+                  return (
+                    <fieldset key={field.id} className="space-y-1.5 border-0 p-0 m-0">
+                      <legend className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+                        {field.label} {isRequired && <span className="text-red-500" aria-hidden="true">*</span>}
+                      </legend>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border border-slate-200 dark:border-slate-800 rounded-2xl p-4" style={{ backgroundColor: themeStyles.inputBgColor || undefined }}>
                         {(field.options || []).map((opt: string, oi: number) => {
                           const isChecked = Array.isArray(value) && value.includes(opt);
                           return (
-                            <div key={oi} className="flex items-center gap-2">
+                            <div key={oi} className="flex items-center gap-2.5">
                               <input
                                 type="checkbox"
-                                id={`${field.id}-${opt}`}
+                                id={`${field.id}-${oi}`}
                                 checked={!!isChecked}
                                 onChange={(e) => {
                                   const checked = e.target.checked;
@@ -512,15 +479,74 @@ export const PublicFormView: React.FC<PublicFormViewProps> = ({ churchId, formId
                                     return { ...prev, [field.id]: updated };
                                   });
                                 }}
-                                className="w-3.5 h-3.5 rounded cursor-pointer"
+                                className="w-4 h-4 rounded cursor-pointer"
                                 style={{ '--tw-ring-color': themeStyles.primaryColor, accentColor: themeStyles.primaryColor } as any}
                               />
-                              <label htmlFor={`${field.id}-${opt}`} className="text-xs font-semibold cursor-pointer select-none" style={{ color: themeStyles.textColor || 'inherit' }}>
+                              <label htmlFor={`${field.id}-${oi}`} className="text-sm font-medium cursor-pointer select-none" style={{ color: themeStyles.textColor || 'inherit' }}>
                                 {opt}
                               </label>
                             </div>
                           );
                         })}
+                      </div>
+                    </fieldset>
+                  );
+                }
+
+                return (
+                  <div key={field.id} className="space-y-1.5">
+                    {field.type !== 'checkbox_single' && (
+                      <label htmlFor={field.id} className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                        {field.label} {isRequired && <span className="text-red-500" aria-hidden="true">*</span>}
+                      </label>
+                    )}
+
+                    {field.type === 'text' && (
+                      <input
+                        id={field.id}
+                        type={inferredType}
+                        autoComplete={inferredAutoComplete}
+                        required={isRequired}
+                        placeholder={field.placeholder || ''}
+                        name={field.id}
+                        value={value || ''}
+                        onChange={handleChange}
+                        className="w-full text-base sm:text-sm border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-opacity-40 transition-all"
+                        style={{ '--tw-ring-color': themeStyles.primaryColor, backgroundColor: themeStyles.inputBgColor || undefined, color: themeStyles.textColor || 'inherit' } as any}
+                      />
+                    )}
+
+                    {field.type === 'paragraph' && (
+                      <textarea
+                        id={field.id}
+                        required={isRequired}
+                        placeholder={field.placeholder || ''}
+                        name={field.id}
+                        value={value || ''}
+                        onChange={handleChange}
+                        rows={4}
+                        className="w-full text-base sm:text-sm border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-opacity-40 transition-all"
+                        style={{ '--tw-ring-color': themeStyles.primaryColor, backgroundColor: themeStyles.inputBgColor || undefined, color: themeStyles.textColor || 'inherit' } as any}
+                      />
+                    )}
+
+                    {field.type === 'select' && (
+                      <div className="relative">
+                        <select
+                          id={field.id}
+                          required={isRequired}
+                          name={field.id}
+                          value={value || ''}
+                          onChange={handleChange}
+                          className="w-full text-base sm:text-sm border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-opacity-40 transition-all cursor-pointer appearance-none"
+                          style={{ '--tw-ring-color': themeStyles.primaryColor, backgroundColor: themeStyles.inputBgColor || undefined, color: themeStyles.textColor || 'inherit' } as any}
+                        >
+                          <option value="">{field.placeholder || '— Select Option —'}</option>
+                          {(field.options || []).map((o: string, oi: number) => (
+                            <option key={oi} value={o}>{o}</option>
+                          ))}
+                        </select>
+                        <ChevronDown size={14} className="absolute right-4 top-3.5 opacity-50 pointer-events-none" aria-hidden="true" style={{ color: themeStyles.textColor || 'inherit' }} />
                       </div>
                     )}
 
@@ -535,44 +561,46 @@ export const PublicFormView: React.FC<PublicFormViewProps> = ({ churchId, formId
                           className="w-4 h-4 rounded cursor-pointer"
                           style={{ '--tw-ring-color': themeStyles.primaryColor, accentColor: themeStyles.primaryColor } as any}
                         />
-                        <label htmlFor={field.id} className="text-xs font-semibold cursor-pointer select-none" style={{ color: themeStyles.textColor || 'inherit' }}>
-                          {field.label}
+                        <label htmlFor={field.id} className="text-sm font-medium cursor-pointer select-none" style={{ color: themeStyles.textColor || 'inherit' }}>
+                          {field.label} {isRequired && <span className="text-red-500" aria-hidden="true">*</span>}
                         </label>
                       </div>
                     )}
 
                     {field.type === 'date' && (
                       <input
+                        id={field.id}
                         type="date"
+                        autoComplete={inferredAutoComplete}
                         required={isRequired}
                         name={field.id}
                         value={value || ''}
                         onChange={handleChange}
-                        className="w-full text-sm border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-opacity-40 transition-all"
-                        style={{ '--tw-ring-color': themeStyles.primaryColor, backgroundColor: themeStyles.inputBgColor || '#F8FAFC', color: themeStyles.textColor || 'inherit' } as any}
+                        className="w-full text-base sm:text-sm border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-opacity-40 transition-all"
+                        style={{ '--tw-ring-color': themeStyles.primaryColor, backgroundColor: themeStyles.inputBgColor || undefined, color: themeStyles.textColor || 'inherit' } as any}
                       />
                     )}
 
                     {field.type === 'file' && (
                       <div className="space-y-2">
                         <div className="flex items-center gap-3">
-                          <input
-                            type="file"
-                            id={field.id}
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) handleFileUpload(field.id, file);
-                            }}
-                          />
                           <label
                             htmlFor={field.id}
                             style={{ borderColor: themeStyles.primaryColor }}
-                            className="px-4 py-2 border border-dashed rounded-xl text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900 transition flex items-center gap-1.5"
+                            className="relative px-4 py-2 border border-dashed rounded-xl text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900 transition flex items-center gap-1.5 focus-within:ring-2 focus-within:ring-indigo-500"
                           >
-                            <FileUp size={14} style={{ color: themeStyles.primaryColor }} /> Choose File
+                            <input
+                              type="file"
+                              id={field.id}
+                              className="sr-only"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) handleFileUpload(field.id, file);
+                              }}
+                            />
+                            <FileUp size={14} style={{ color: themeStyles.primaryColor }} aria-hidden="true" /> Choose File
                           </label>
-                          <span className="text-xs text-slate-400 truncate max-w-xs">
+                          <span className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-xs">
                             {value ? "✓ Uploaded" : "No file selected"}
                           </span>
                         </div>

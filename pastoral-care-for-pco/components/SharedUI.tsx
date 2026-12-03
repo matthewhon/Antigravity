@@ -135,7 +135,7 @@ export const CensusCard: React.FC<{
     isDefault?: boolean;
 }> = ({ title, onRemove, children, locationName, isDefault }) => (
     <div className="bg-white dark:bg-slate-800 p-8 print:p-4 rounded-3xl print:rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm print:shadow-none h-full flex flex-col group relative print:break-inside-avoid">
-        <button onClick={onRemove} aria-label="Remove widget" className="absolute top-6 right-6 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100 z-10 print:hidden">✕</button>
+        <button type="button" onClick={onRemove} aria-label="Remove widget" className="absolute top-6 right-6 p-1 text-slate-400 dark:text-slate-500 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 z-10 print:hidden">✕</button>
         <div className="flex justify-between items-center mb-6 print:mb-2">
             <div className="flex flex-col">
                 <h4 className={EYEBROW}>{title}</h4>
@@ -311,7 +311,7 @@ export const CareNoteCard: React.FC<{
     return (
         <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm group relative">
             {onRemove && (
-                <button onClick={onRemove} className="absolute top-4 right-4 text-slate-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-opacity">✕</button>
+                <button type="button" onClick={onRemove} aria-label="Remove care note" className="absolute top-4 right-4 p-1 text-slate-400 hover:text-rose-500 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">✕</button>
             )}
             <div className="flex justify-between items-start mb-4">
                 <div className="flex items-center gap-3">

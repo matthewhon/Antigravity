@@ -1209,7 +1209,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
           pcoConnected={pcoConnected}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 grid-flow-row-dense">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
         {safeVisibleWidgets.map((id, index) => {
             // Full-width stat rows span all columns and skip DnD to avoid layout jumps
             if (id === 'people_stats' || id === 'householdSummary') return renderWidget(id);

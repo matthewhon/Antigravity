@@ -5,6 +5,7 @@ import { firestore } from '../services/firestoreService';
 import { AppLogo } from './AppLogo';
 import { Eye, EyeOff, Lock, LogOut, CheckCircle, AlertCircle } from 'lucide-react';
 import { User } from '../types';
+import { ModalDialog } from './ModalDialog';
 
 interface ForceChangePasswordModalProps {
   user: User;
@@ -93,25 +94,29 @@ export const ForceChangePasswordModal: React.FC<ForceChangePasswordModalProps> =
   const isMatchValid = newPassword.length > 0 && newPassword === confirmPassword;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in duration-300">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-[2.5rem] shadow-2xl p-8 md:p-10 border border-slate-100 dark:border-slate-800 text-left relative">
+    <ModalDialog
+      isOpen={true}
+      dismissible={false}
+      ariaLabel="Update Your Password"
+      panelClassName="max-w-md p-8 md:p-10 text-left"
+    >
         <div className="flex justify-center mb-6">
           <AppLogo size={56} />
         </div>
 
         <div className="text-center mb-6">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-black uppercase tracking-wider mb-2 border border-amber-200 dark:border-amber-800/40">
-            <Lock size={12} /> Security Requirement
+            <Lock size={12} aria-hidden="true" /> Security Requirement
           </div>
-          <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Update Your Password</h2>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Update Your Password</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
             Welcome, <strong className="text-slate-700 dark:text-slate-300">{user.name}</strong>. Please choose a new secure password before accessing your account.
           </p>
         </div>
 
         {error && (
-          <div className="mb-6 p-4 bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-2xl flex items-start gap-3 border border-rose-100 dark:border-rose-900/30">
-            <AlertCircle size={16} className="shrink-0 mt-0.5" />
+          <div role="alert" className="mb-6 p-4 bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-2xl flex items-start gap-3 border border-rose-100 dark:border-rose-900/30">
+            <AlertCircle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
@@ -219,7 +224,7 @@ export const ForceChangePasswordModal: React.FC<ForceChangePasswordModalProps> =
 
           <button
             type="submit"
-            disabled={loading || !isLengthValid || !isMatchValid}
+            disabled={loading}
             className="w-full bg-indigo-600 text-white py-3.5 rounded-xl font-bold uppercase tracking-wide text-xs hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-200 dark:shadow-none disabled:opacity-50 disabled:cursor-not-allowed mt-2"
           >
             {loading ? 'Updating Password...' : 'Save Password & Continue'}
@@ -232,10 +237,9 @@ export const ForceChangePasswordModal: React.FC<ForceChangePasswordModalProps> =
             onClick={handleSignOut}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
           >
-            <LogOut size={13} /> Sign out instead
+            <LogOut size={13} aria-hidden="true" /> Sign out instead
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };

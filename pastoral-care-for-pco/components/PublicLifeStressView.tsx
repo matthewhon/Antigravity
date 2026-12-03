@@ -324,43 +324,49 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
           {currentStep.id === 'about' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                <label htmlFor="life-check-name" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                   Your Name *
                 </label>
                 <input
+                  id="life-check-name"
                   type="text"
+                  autoComplete="name"
                   required
                   autoFocus
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Full name"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label htmlFor="life-check-email" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                     Email (optional)
                   </label>
                   <input
+                    id="life-check-email"
                     type="email"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label htmlFor="life-check-phone" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                     Phone (optional)
                   </label>
                   <input
+                    id="life-check-phone"
                     type="tel"
+                    autoComplete="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="(555) 123-4567"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -397,6 +403,7 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
                           <button
                             key={ev.id}
                             type="button"
+                            aria-pressed={checked}
                             onClick={() => toggleEvent(ev.id)}
                             className={`text-left flex items-start gap-3 p-3.5 rounded-xl border text-xs cursor-pointer transition ${
                               checked
@@ -500,6 +507,7 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
                         <button
                           key={opt.id}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => setPreferredContactMethod(opt.id)}
                           className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
                             active
@@ -516,16 +524,17 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
                 )}
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="life-check-note" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Anything you’d like our pastors to know or pray for? (optional)
                   </label>
                   <textarea
+                    id="life-check-note"
                     value={memberNote}
                     onChange={(e) => setMemberNote(e.target.value)}
                     maxLength={1500}
                     rows={3}
                     placeholder="Share as much or as little as you feel comfortable..."
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -533,8 +542,8 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
           )}
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               {error}
             </div>
           )}
