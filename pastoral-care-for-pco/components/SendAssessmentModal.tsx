@@ -6,6 +6,13 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { pcoService } from '../services/pcoService';
+import { firestore } from '../services/firestoreService';
+import {
+  DEFAULT_LIFE_STRESS_SMS_TEMPLATE,
+  DEFAULT_LIFE_STRESS_EMAIL_SUBJECT,
+  DEFAULT_LIFE_STRESS_EMAIL_BODY,
+} from '../constants/holmesRaheScale';
+import { resolveLifeStressSettings } from '../services/lifeStressService';
 import { Church, User as UserType, PcoPerson } from '../types';
 
 interface SendAssessmentModalProps {
@@ -61,6 +68,8 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
   // Share link & QR code
   const [copiedLink, setCopiedLink] = useState(false);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState('');
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [savedDefaultToast, setSavedDefaultToast] = useState(false);
 
   const isGifts = assessmentType === 'gifts';
   const isMbti = assessmentType === 'mbti';
@@ -197,15 +206,75 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
       setEmailSubject(`Discover Your Personality Profile, ${recipientGreeting} – ${churchName}`);
       setEmailBody(`Hi ${recipientGreeting},\n\nWe invite you to take our Myers-Briggs Personality Assessment. Understanding how God has wired your personality, communication style, and strengths helps us grow and serve together in unity.\n\nPlease click the link below to take the 5-minute assessment online:\n${targetUrl}\n\nBlessings,\n${churchName}`);
     } else if (isLifeStress) {
-      setSmsBody(`Hi ${recipientGreeting}, we care about how you're doing! Take 2 minutes to share what season of life you're walking through so our pastors can pray for & support you confidentially: ${targetUrl}`);
-      setEmailSubject(`Checking In on You, ${recipientGreeting} – ${churchName}`);
-      setEmailBody(`Hi ${recipientGreeting},\n\nLife brings seasons of both joy and heavy transitions, and we never want anyone in our church family to walk through them alone.\n\nWould you take 2 minutes to complete our confidential Life Season & Care Check-In? It helps our pastoral team know how to pray for and support you:\n${targetUrl}\n\nWarmly,\n${churchName}`);
+      const applyTemplate = (tpl: string, includeLinkIfMissing: boolean) => {
+        let out = tpl
+          .replace(/\{firstName\}|\{contact\.firstName\}|\{first_name\}/gi, recipientGreeting)
+          .replace(/\{churchName\}|\{church\.name\}/gi, churchName);
+        if (/\{link\}/i.test(out)) {
+          out = out.replace(/\{link\}/gi, targetUrl);
+        } else if (includeLinkIfMissing && targetUrl) {
+          out = `${out.trim()} ${targetUrl}`;
+        }
+        return out;
+      };
+
+      const smsTpl = church.lifeStressSettings?.defaultSmsMessage?.trim() || DEFAULT_LIFE_STRESS_SMS_TEMPLATE;
+      const emailSubjTpl = church.lifeStressSettings?.defaultEmailSubject?.trim() || DEFAULT_LIFE_STRESS_EMAIL_SUBJECT;
+      const emailBodyTpl = church.lifeStressSettings?.defaultEmailBody?.trim() || DEFAULT_LIFE_STRESS_EMAIL_BODY;
+
+      setSmsBody(applyTemplate(smsTpl, true));
+      setEmailSubject(applyTemplate(emailSubjTpl, false));
+      setEmailBody(applyTemplate(emailBodyTpl, true));
     } else {
       setSmsBody(`Hi ${recipientGreeting}! Please take ${churchName}'s Faith-Based DISC Personality Assessment (KJV) to discover your biblical leadership & ministry style: ${targetUrl}`);
       setEmailSubject(`Discover Your Biblical DISC Ministry Style, ${recipientGreeting} – ${churchName}`);
       setEmailBody(`Hi ${recipientGreeting},\n\nWe invite you to take our church Faith-Based DISC Personality Assessment. Grounded in Scripture (King James Version) and Christian fellowship, this tool helps us understand how God has uniquely equipped you with leadership, relational, service, and administrative strengths for the body of Christ (1 Corinthians 12:4–7).\n\nPlease click the link below to take the 5-minute assessment online:\n${targetUrl}\n\nBlessings,\n${churchName}`);
     }
-  }, [isGifts, isMbti, isDisc, isLifeStress, church.name, selectedPerson, recipientMode, targetUrl]);
+  }, [isGifts, isMbti, isDisc, isLifeStress, church.name, church.lifeStressSettings, selectedPerson, recipientMode, targetUrl]);
+
+  const handleSaveLifeStressDefault = async () => {
+    if (!isLifeStress || savingDefault) return;
+    setSavingDefault(true);
+    try {
+      const toTemplate = (text: string) => {
+        let tpl = text;
+        if (targetUrl) {
+          tpl = tpl.split(targetUrl).join('{link}');
+        }
+        const firstName = selectedPerson?.name?.split(' ')[0];
+        if (firstName && firstName.length > 1) {
+          const escaped = firstName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          tpl = tpl.replace(new RegExp(`\\b${escaped}\\b`, 'g'), '{firstName}');
+        }
+        if (church.name) {
+          const escapedChurch = church.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          tpl = tpl.replace(new RegExp(escapedChurch, 'g'), '{churchName}');
+        }
+        return tpl;
+      };
+
+      const currentSettings = resolveLifeStressSettings(church.lifeStressSettings);
+      const nextSettings = {
+        ...currentSettings,
+        ...(channel === 'sms'
+          ? { defaultSmsMessage: toTemplate(smsBody) }
+          : {
+              defaultEmailSubject: toTemplate(emailSubject),
+              defaultEmailBody: toTemplate(emailBody),
+            }),
+      };
+
+      await firestore.updateChurch(church.id, { lifeStressSettings: nextSettings });
+      // Update in-memory reference so subsequent modal opens in this session see it immediately
+      church.lifeStressSettings = nextSettings;
+      setSavedDefaultToast(true);
+      setTimeout(() => setSavedDefaultToast(false), 3000);
+    } catch (err) {
+      console.error('Failed to save default check-in message:', err);
+    } finally {
+      setSavingDefault(false);
+    }
+  };
 
   // Filtered search people
   const searchResults = useMemo(() => {
@@ -724,7 +793,19 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
               />
               <div className="flex items-center justify-between text-[10px] text-slate-400">
                 <span>Variables like <code className="text-indigo-500">{"{firstName}"}</code> auto-fill each person's name when sending to a PCO list.</span>
-                <span className="font-mono">{smsBody.length} chars</span>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {isLifeStress && (
+                    <button
+                      type="button"
+                      disabled={savingDefault}
+                      onClick={handleSaveLifeStressDefault}
+                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {savedDefaultToast ? '✓ Saved as default!' : savingDefault ? 'Saving...' : 'Save as church default'}
+                    </button>
+                  )}
+                  <span className="font-mono">{smsBody.length} chars</span>
+                </div>
               </div>
             </div>
           ) : (
@@ -782,9 +863,21 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
                   onChange={e => setEmailBody(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white leading-relaxed focus:outline-none"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Tags like <code className="text-indigo-500">{"{firstName}"}</code> are personalized for each recipient in the PCO list.
-                </p>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                  <p className="text-[10px] text-slate-400">
+                    Tags like <code className="text-indigo-500">{"{firstName}"}</code> are personalized for each recipient in the PCO list.
+                  </p>
+                  {isLifeStress && (
+                    <button
+                      type="button"
+                      disabled={savingDefault}
+                      onClick={handleSaveLifeStressDefault}
+                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {savedDefaultToast ? '✓ Saved as default!' : savingDefault ? 'Saving...' : 'Save as church default'}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}

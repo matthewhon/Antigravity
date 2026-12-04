@@ -3730,6 +3730,12 @@ export interface LifeStressSettings {
     immediateCareEventIds: string[];
     notifyOnCareRequest?: boolean;
     notifyOnHighTier?: boolean;
+    /** Custom default SMS template for Life Season Check-In invites. Supports {firstName}, {churchName}, {link}. */
+    defaultSmsMessage?: string;
+    /** Custom default Email subject for Life Season Check-In invites. Supports {firstName}, {churchName}. */
+    defaultEmailSubject?: string;
+    /** Custom default Email body for Life Season Check-In invites. Supports {firstName}, {churchName}, {link}. */
+    defaultEmailBody?: string;
 }
 
 export interface LifeStressEvent {

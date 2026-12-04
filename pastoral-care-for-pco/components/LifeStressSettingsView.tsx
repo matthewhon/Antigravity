@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { LifeStressSettings } from '../types';
 import {
   DEFAULT_LIFE_STRESS_SETTINGS,
+  DEFAULT_LIFE_STRESS_SMS_TEMPLATE,
+  DEFAULT_LIFE_STRESS_EMAIL_SUBJECT,
+  DEFAULT_LIFE_STRESS_EMAIL_BODY,
   ALL_HOLMES_RAHE_EVENTS,
 } from '../constants/holmesRaheScale';
 import { resolveLifeStressSettings } from '../services/lifeStressService';
@@ -182,6 +185,91 @@ export const LifeStressSettingsView: React.FC<LifeStressSettingsViewProps> = ({
           onChange={(e) => update('enableModernExtensions', e.target.checked)}
           className="w-5 h-5 rounded border-indigo-300 text-indigo-600 cursor-pointer shrink-0"
         />
+      </div>
+
+      {/* Default Check-In Invite Messages */}
+      <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-black text-slate-900 dark:text-white">
+              Default Check-In Invite Messages
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Customize the default SMS and Email templates used when sending the Life Season Check-In. Placeholders:{' '}
+              <code className="text-indigo-600 dark:text-indigo-400 font-bold">{'{firstName}'}</code>,{' '}
+              <code className="text-indigo-600 dark:text-indigo-400 font-bold">{'{churchName}'}</code>,{' '}
+              <code className="text-indigo-600 dark:text-indigo-400 font-bold">{'{link}'}</code>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              update('defaultSmsMessage', DEFAULT_LIFE_STRESS_SMS_TEMPLATE);
+              update('defaultEmailSubject', DEFAULT_LIFE_STRESS_EMAIL_SUBJECT);
+              update('defaultEmailBody', DEFAULT_LIFE_STRESS_EMAIL_BODY);
+            }}
+            className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline self-start sm:self-auto cursor-pointer"
+          >
+            Reset Messages
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Default SMS Message
+              </label>
+              <div className="flex items-center gap-1">
+                {['{firstName}', '{churchName}', '{link}'].map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() =>
+                      update(
+                        'defaultSmsMessage',
+                        `${local.defaultSmsMessage ?? DEFAULT_LIFE_STRESS_SMS_TEMPLATE} ${tag}`
+                      )
+                    }
+                    className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 text-[10px] font-mono font-bold hover:bg-indigo-100 cursor-pointer"
+                  >
+                    +{tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <textarea
+              rows={3}
+              value={local.defaultSmsMessage ?? DEFAULT_LIFE_STRESS_SMS_TEMPLATE}
+              onChange={(e) => update('defaultSmsMessage', e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white leading-relaxed"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Default Email Subject
+            </label>
+            <input
+              type="text"
+              value={local.defaultEmailSubject ?? DEFAULT_LIFE_STRESS_EMAIL_SUBJECT}
+              onChange={(e) => update('defaultEmailSubject', e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Default Email Body
+            </label>
+            <textarea
+              rows={4}
+              value={local.defaultEmailBody ?? DEFAULT_LIFE_STRESS_EMAIL_BODY}
+              onChange={(e) => update('defaultEmailBody', e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white leading-relaxed"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Immediate Care Override Events */}

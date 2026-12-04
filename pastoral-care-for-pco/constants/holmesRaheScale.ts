@@ -664,6 +664,15 @@ export const HOLMES_RAHE_EVENT_MAP: Record<string, HolmesRaheEventDefinition> = 
   ALL_HOLMES_RAHE_EVENTS.map((e) => [e.id, e])
 );
 
+export const DEFAULT_LIFE_STRESS_SMS_TEMPLATE =
+  "Hi {firstName}, we care about how you're doing! Take 2 minutes to share what season of life you're walking through so our pastors can pray for & support you confidentially: {link}";
+
+export const DEFAULT_LIFE_STRESS_EMAIL_SUBJECT =
+  'Checking In on You, {firstName} – {churchName}';
+
+export const DEFAULT_LIFE_STRESS_EMAIL_BODY =
+  "Hi {firstName},\n\nLife brings seasons of both joy and heavy transitions, and we never want anyone in our church family to walk through them alone.\n\nWould you take 2 minutes to complete our confidential Life Season & Care Check-In? It helps our pastoral team know how to pray for and support you:\n{link}\n\nWarmly,\n{churchName}";
+
 export const DEFAULT_LIFE_STRESS_SETTINGS: LifeStressSettings = {
   enabled: true,
   windowMonths: 12,
@@ -676,6 +685,9 @@ export const DEFAULT_LIFE_STRESS_SETTINGS: LifeStressSettings = {
     .map((e) => e.id),
   notifyOnCareRequest: true,
   notifyOnHighTier: true,
+  defaultSmsMessage: DEFAULT_LIFE_STRESS_SMS_TEMPLATE,
+  defaultEmailSubject: DEFAULT_LIFE_STRESS_EMAIL_SUBJECT,
+  defaultEmailBody: DEFAULT_LIFE_STRESS_EMAIL_BODY,
 };
 
 export function getAvailableHolmesRaheEvents(enableModernExtensions = true): HolmesRaheEventDefinition[] {
