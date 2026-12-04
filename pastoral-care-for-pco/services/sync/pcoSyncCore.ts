@@ -10,37 +10,45 @@
 import { createServerLogger } from '../logService';
 import { getAuthJsonHeaders } from '../authHeaders';
 
-// Server-side logger — only initialised when running in Node.js.
+// Server-side logger — lazily initialised when running in Node.js using the
+// Admin Firestore getter registered by server.ts (safe in single-file esbuild bundles).
 let serverLogger: any = null;
-if (typeof window === 'undefined') {
-    const modName = 'module';
-    import(modName).then(m => {
-        const require = m.createRequire(import.meta.url);
-        const { getDb } = require('../../backend/firebase');
-        serverLogger = createServerLogger(getDb());
-    }).catch(err => {
-        console.error('Failed to initialize server logger:', err);
-    });
+function getServerLogger(): any {
+    if (typeof window !== 'undefined') return null;
+    if (!serverLogger) {
+        const getAdminDb = (globalThis as any).__getAdminFirestoreDb;
+        if (typeof getAdminDb === 'function') {
+            try {
+                serverLogger = createServerLogger(getAdminDb());
+            } catch (err) {
+                console.error('Failed to initialize server logger:', err);
+            }
+        }
+    }
+    return serverLogger;
 }
 
 export const logger = {
     info: (msg: string, ...rest: any[]) => {
-        if (serverLogger) {
-            serverLogger.info(msg, ...rest);
+        const sl = getServerLogger();
+        if (sl) {
+            sl.info(msg, ...rest);
         } else {
             console.log('[sync]', msg, ...rest);
         }
     },
     warn: (msg: string, ...rest: any[]) => {
-        if (serverLogger) {
-            serverLogger.warn(msg, ...rest);
+        const sl = getServerLogger();
+        if (sl) {
+            sl.warn(msg, ...rest);
         } else {
             console.warn('[sync]', msg, ...rest);
         }
     },
     error: (msg: string, ...rest: any[]) => {
-        if (serverLogger) {
-            serverLogger.error(msg, ...rest);
+        const sl = getServerLogger();
+        if (sl) {
+            sl.error(msg, ...rest);
         } else {
             console.error('[sync]', msg, ...rest);
         }

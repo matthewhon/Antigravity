@@ -17,7 +17,7 @@ import {
     query,
     where,
     getDocs,
-} from 'firebase/firestore';
+} from './firestoreCompat';
 import { db } from './firebase';
 import { DetailedDonation, ServicePlanSnapshot, PcoCheckInRecord, PcoGroup } from '../types';
 

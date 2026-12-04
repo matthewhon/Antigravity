@@ -42,6 +42,28 @@ function getCurrentUTCHHMM(): string {
 }
 
 /**
+ * Parses an "HH:MM" (or "HH:MM:SS") string into minutes since UTC midnight (0..1439).
+ * Returns null if invalid.
+ */
+function parseHHMMToMinutes(timeStr: string): number | null {
+    const match = /^(\d{1,2}):(\d{2})/.exec(timeStr.trim());
+    if (!match) return null;
+    const hh = Number(match[1]);
+    const mm = Number(match[2]);
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+    return hh * 60 + mm;
+}
+
+/**
+ * Returns true if `nowMinutes` is within [scheduledMinutes, scheduledMinutes + windowMinutes),
+ * handling UTC midnight wrap-around cleanly (e.g. scheduled 23:55, now 00:03).
+ */
+function isWithinScheduleWindow(nowMinutes: number, scheduledMinutes: number, windowMinutes = 15): boolean {
+    const diff = (nowMinutes - scheduledMinutes + 1440) % 1440;
+    return diff >= 0 && diff < windowMinutes;
+}
+
+/**
  * After a people sync, attempt to resolve any pending SMS keyword subscriptions
  * whose phone numbers weren't yet matched to a PCO person.
  * For each matched record: write smsKeywordSubscriptions + update PCO checkbox + delete pending doc.
@@ -186,7 +208,7 @@ export function startSyncScheduler(db: Firestore): void {
         clearInterval(schedulerInterval);
     }
 
-    console.log('[SyncScheduler] Sync scheduler started — checking every minute (UTC comparison).');
+    console.log('[SyncScheduler] Sync scheduler started — checking every 30s with a 15-minute UTC catch-up window.');
 
     // Bug fix: do NOT capture todayKey at startup — recalculate each tick so the
     // midnight-reset logic works correctly after the server has been running for days.
@@ -203,9 +225,9 @@ export function startSyncScheduler(db: Firestore): void {
             lastDayKey = currentDayKey;
         }
 
-        // Heartbeat log every 10 minutes — proves the scheduler is alive.
+        // Heartbeat log every 10 minutes (20 ticks × 30s) — proves the scheduler is alive.
         // Visible in Settings → System Configuration → Logging (filter source: sync).
-        if (tickCount % 10 === 0) {
+        if (tickCount % 20 === 0) {
             try {
                 await db.collection('logs').add({
                     level: 'info',
@@ -218,7 +240,9 @@ export function startSyncScheduler(db: Firestore): void {
             } catch { /* best-effort — don't let logging crash the scheduler */ }
         }
 
+        const now = new Date();
         const currentTime = getCurrentUTCHHMM();
+        const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
 
         try {
             const snapshot = await db.collection('churches')
@@ -235,20 +259,35 @@ export function startSyncScheduler(db: Firestore): void {
 
                 if (!scheduledTime) continue;
 
-                // Normalize to HH:MM (trim seconds if stored as HH:MM:SS)
-                const normalizedSchedule = scheduledTime.substring(0, 5);
+                const scheduledMinutes = parseHHMMToMinutes(scheduledTime);
+                if (scheduledMinutes === null) continue;
 
-                if (normalizedSchedule !== currentTime) continue;
+                // Use a 15-minute catch-up window instead of exact-minute equality so
+                // setInterval drift or a brief container restart cannot silently skip a day's sync.
+                if (!isWithinScheduleWindow(nowMinutes, scheduledMinutes, 15)) continue;
+
+                // If the scheduled time was just before UTC midnight (e.g. 23:55) and we're
+                // catching up just after UTC midnight (e.g. 00:03), attribute the lock to
+                // yesterday's UTC date so today's 23:55 run is not blocked.
+                const lockDayKey = nowMinutes < scheduledMinutes
+                    ? (() => {
+                        const prev = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+                        return `${prev.getUTCFullYear()}-${prev.getUTCMonth()}-${prev.getUTCDate()}`;
+                    })()
+                    : currentDayKey;
 
                 // Only fire once per UTC day per church (guarded locally + via distributed Firestore lock)
-                const alreadySyncedKey = `${churchId}_${currentDayKey}`;
+                const alreadySyncedKey = `${churchId}_${lockDayKey}`;
                 if (syncedToday.has(alreadySyncedKey)) continue;
 
-                syncedToday.set(alreadySyncedKey, currentTime);
                 const gotLock = await acquireDistributedLock(db, `sync_${alreadySyncedKey}`, 24 * 60 * 60 * 1000);
-                if (!gotLock) continue;
+                if (!gotLock) {
+                    syncedToday.set(alreadySyncedKey, currentTime);
+                    continue;
+                }
+                syncedToday.set(alreadySyncedKey, currentTime);
 
-                console.log(`[SyncScheduler] Match! Firing sync for ${churchId} at UTC ${currentTime}`);
+                console.log(`[SyncScheduler] Match! Firing sync for ${churchId} (scheduled ${scheduledTime.substring(0, 5)} UTC, actual ${currentTime} UTC)`);
 
                 // Fire without awaiting — do not block the scheduler loop
                 triggerSyncForChurch(churchId, db).catch((e) => {
@@ -258,7 +297,7 @@ export function startSyncScheduler(db: Firestore): void {
         } catch (e) {
             console.error('[SyncScheduler] Error querying churches:', e);
         }
-    }, 60_000); // Check once per minute
+    }, 30_000); // Check every 30 seconds to avoid minute-boundary drift
 }
 
 export function stopSyncScheduler(): void {

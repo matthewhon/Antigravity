@@ -16,7 +16,7 @@ import {
   onSnapshot,
   runTransaction,
   Unsubscribe
-} from 'firebase/firestore';
+} from './firestoreCompat';
 import { db } from './firebase';
 import { 
     AttendanceRecord, GivingRecord, Church, User, UserRole, DetailedDonation, 

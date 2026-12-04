@@ -1,9 +1,13 @@
 import { firestore } from './firestoreService';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc } from './firestoreCompat';
 import { db } from './firebase';
 
 // Helper to get the backend proxy URL
 const getProxyUrl = async () => {
+    if (typeof window === 'undefined') {
+        const port = process.env.PORT || 8080;
+        return `http://127.0.0.1:${port}/pco/proxy`;
+    }
     if (process.env.NODE_ENV !== 'production') {
         return '/pco/proxy';
     }
@@ -12,18 +16,32 @@ const getProxyUrl = async () => {
     return `${baseUrl}/pco/proxy`;
 };
 
-// Helper to fetch from PCO via the backend proxy
+// Helper to fetch from PCO via the backend proxy (or directly in-process on the server)
 async function pcoFetch(churchId: string, endpoint: string, method: string = 'GET', body?: any) {
-    const proxyUrl = await getProxyUrl();
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint.substring(1) : endpoint;
+    const fullUrl = `https://api.planningcenteronline.com/${cleanEndpoint}`;
+
+    if (typeof window === 'undefined' && typeof (globalThis as any).__pcoServerRequest === 'function') {
+        return (globalThis as any).__pcoServerRequest(churchId, fullUrl, method, body ?? null);
+    }
+
+    const proxyUrl = await getProxyUrl();
     const { getAuthJsonHeaders } = await import('./authHeaders');
+    const headers = typeof window === 'undefined'
+        ? {
+            'Content-Type': 'application/json',
+            ...((globalThis as any).__internalSyncToken
+                ? { 'x-internal-sync': (globalThis as any).__internalSyncToken }
+                : {}),
+        }
+        : await getAuthJsonHeaders();
 
     const response = await fetch(proxyUrl, {
         method: 'POST',
-        headers: await getAuthJsonHeaders(),
+        headers,
         body: JSON.stringify({
             churchId,
-            url: `https://api.planningcenteronline.com/${cleanEndpoint}`,
+            url: fullUrl,
             method,
             body
         })

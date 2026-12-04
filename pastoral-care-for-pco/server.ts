@@ -20,6 +20,11 @@ import { startEmailScheduler } from './backend/emailScheduler';
 import { startSyncScheduler } from './backend/syncScheduler';
 import { startBillingScheduler } from './backend/billingScheduler';
 import { getDb } from './backend/firebase';
+import { FieldValue } from 'firebase-admin/firestore';
+// Register Firebase Admin SDK helpers on globalThis so shared services (firestoreCompat, pcoSyncCore)
+// transparently use the Admin SDK when running on the Node.js server instead of the unauthenticated Web SDK.
+(globalThis as any).__getAdminFirestoreDb = getDb;
+(globalThis as any).__adminFieldValue = FieldValue;
 import { requireAuth, requireSystemAdmin, requireChurchMember } from './backend/authMiddleware';
 import { generateBillingReport } from './backend/billingReportService';
 import { handleGeminiProxy } from './backend/geminiProxy';
