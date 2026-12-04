@@ -3736,6 +3736,10 @@ export interface LifeStressSettings {
     defaultEmailSubject?: string;
     /** Custom default Email body for Life Season Check-In invites. Supports {firstName}, {churchName}, {link}. */
     defaultEmailBody?: string;
+    /** Default check-in length when sending links: 'quick' (15 key events), 'custom' (church-picked subset), or 'full' (all 49). */
+    defaultCheckInMode?: 'quick' | 'full' | 'custom';
+    /** Event IDs included when defaultCheckInMode or selected send mode is 'custom'. */
+    customCheckInEventIds?: string[];
 }
 
 export interface LifeStressEvent {

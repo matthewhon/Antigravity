@@ -664,6 +664,31 @@ export const HOLMES_RAHE_EVENT_MAP: Record<string, HolmesRaheEventDefinition> = 
   ALL_HOLMES_RAHE_EVENTS.map((e) => [e.id, e])
 );
 
+export const HOLMES_RAHE_RANK_MAP: Record<number, HolmesRaheEventDefinition> = Object.fromEntries(
+  ALL_HOLMES_RAHE_EVENTS.map((e) => [e.rank, e])
+);
+
+/**
+ * Curated 15-item high-impact pastoral care subset for fast (~30 sec) mobile check-ins.
+ */
+export const HOLMES_RAHE_QUICK_SUBSET_IDS: string[] = [
+  'hr_death_spouse',
+  'hr_death_close_family',
+  'ext_miscarriage_infertility',
+  'hr_divorce',
+  'hr_marital_separation',
+  'hr_marriage',
+  'hr_new_family_member',
+  'hr_personal_injury_illness',
+  'hr_family_member_health',
+  'ext_caregiving_aging_parent',
+  'ext_mental_health_burnout',
+  'ext_child_mental_health',
+  'hr_fired_at_work',
+  'hr_financial_state',
+  'hr_change_residence',
+];
+
 export const DEFAULT_LIFE_STRESS_SMS_TEMPLATE =
   "Hi {firstName}, we care about how you're doing! Take 2 minutes to share what season of life you're walking through so our pastors can pray for & support you confidentially: {link}";
 
@@ -688,6 +713,8 @@ export const DEFAULT_LIFE_STRESS_SETTINGS: LifeStressSettings = {
   defaultSmsMessage: DEFAULT_LIFE_STRESS_SMS_TEMPLATE,
   defaultEmailSubject: DEFAULT_LIFE_STRESS_EMAIL_SUBJECT,
   defaultEmailBody: DEFAULT_LIFE_STRESS_EMAIL_BODY,
+  defaultCheckInMode: 'quick',
+  customCheckInEventIds: HOLMES_RAHE_QUICK_SUBSET_IDS,
 };
 
 export function getAvailableHolmesRaheEvents(enableModernExtensions = true): HolmesRaheEventDefinition[] {

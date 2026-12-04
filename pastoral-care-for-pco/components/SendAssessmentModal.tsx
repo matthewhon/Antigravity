@@ -11,6 +11,9 @@ import {
   DEFAULT_LIFE_STRESS_SMS_TEMPLATE,
   DEFAULT_LIFE_STRESS_EMAIL_SUBJECT,
   DEFAULT_LIFE_STRESS_EMAIL_BODY,
+  HOLMES_RAHE_EVENT_MAP,
+  HOLMES_RAHE_QUICK_SUBSET_IDS,
+  ALL_HOLMES_RAHE_EVENTS,
 } from '../constants/holmesRaheScale';
 import { resolveLifeStressSettings } from '../services/lifeStressService';
 import { Church, User as UserType, PcoPerson } from '../types';
@@ -70,6 +73,14 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState('');
   const [savingDefault, setSavingDefault] = useState(false);
   const [savedDefaultToast, setSavedDefaultToast] = useState(false);
+  const [lifeCheckMode, setLifeCheckMode] = useState<'quick' | 'custom' | 'full'>(
+    church.lifeStressSettings?.defaultCheckInMode || 'quick'
+  );
+
+  const customSubsetIds = useMemo(() => {
+    const configured = church.lifeStressSettings?.customCheckInEventIds;
+    return configured && configured.length > 0 ? configured : HOLMES_RAHE_QUICK_SUBSET_IDS;
+  }, [church.lifeStressSettings?.customCheckInEventIds]);
 
   const isGifts = assessmentType === 'gifts';
   const isMbti = assessmentType === 'mbti';
@@ -97,19 +108,30 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
     return `${window.location.origin}${basePath}/${church.id}`;
   }, [basePath, church.id]);
 
-  // Target assessment link (with personalized params if person selected)
+  // Target assessment link (with personalized params + life check mode)
   const targetUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (isLifeStress) {
+      params.set('mode', lifeCheckMode);
+      if (lifeCheckMode === 'custom') {
+        const ranks = customSubsetIds
+          .map(id => HOLMES_RAHE_EVENT_MAP[id]?.rank)
+          .filter((r): r is number => typeof r === 'number')
+          .sort((a, b) => a - b);
+        if (ranks.length > 0) {
+          params.set('ranks', ranks.join(','));
+        }
+      }
+    }
     if (recipientMode === 'individual' && selectedPerson) {
-      const params = new URLSearchParams({
-        personId: selectedPerson.id,
-        name: selectedPerson.name,
-      });
+      params.set('personId', selectedPerson.id);
+      params.set('name', selectedPerson.name);
       if (selectedPerson.email) params.set('email', selectedPerson.email);
       if (selectedPerson.phone) params.set('phone', selectedPerson.phone);
-      return `${basePublicUrl}?${params.toString()}`;
     }
-    return basePublicUrl;
-  }, [basePublicUrl, recipientMode, selectedPerson]);
+    const qs = params.toString();
+    return qs ? `${basePublicUrl}?${qs}` : basePublicUrl;
+  }, [basePublicUrl, isLifeStress, lifeCheckMode, customSubsetIds, recipientMode, selectedPerson]);
 
   // Set initial person if provided
   useEffect(() => {
@@ -568,6 +590,64 @@ export const SendAssessmentModal: React.FC<SendAssessmentModalProps> = ({
               <span>Send via Email</span>
             </button>
           </div>
+
+          {/* Life Check-In Length Selector (Quick Subset vs Custom vs Full Scale) */}
+          {isLifeStress && (
+            <div className="space-y-2 p-3.5 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-black uppercase tracking-wider text-indigo-800 dark:text-indigo-300">
+                  Check-In Length
+                </label>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                  Members can still tap “Show full list” anytime
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setLifeCheckMode('quick')}
+                  className={`px-2.5 py-2 rounded-xl text-xs font-bold transition text-center cursor-pointer border ${
+                    lifeCheckMode === 'quick'
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                  }`}
+                >
+                  <div>Quick Care</div>
+                  <div className={`text-[10px] font-semibold ${lifeCheckMode === 'quick' ? 'text-indigo-100' : 'text-slate-400'}`}>
+                    {HOLMES_RAHE_QUICK_SUBSET_IDS.length} key events
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLifeCheckMode('custom')}
+                  className={`px-2.5 py-2 rounded-xl text-xs font-bold transition text-center cursor-pointer border ${
+                    lifeCheckMode === 'custom'
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                  }`}
+                >
+                  <div>Church Custom</div>
+                  <div className={`text-[10px] font-semibold ${lifeCheckMode === 'custom' ? 'text-indigo-100' : 'text-slate-400'}`}>
+                    {customSubsetIds.length} selected
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLifeCheckMode('full')}
+                  className={`px-2.5 py-2 rounded-xl text-xs font-bold transition text-center cursor-pointer border ${
+                    lifeCheckMode === 'full'
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                  }`}
+                >
+                  <div>Full Scale</div>
+                  <div className={`text-[10px] font-semibold ${lifeCheckMode === 'full' ? 'text-indigo-100' : 'text-slate-400'}`}>
+                    All {ALL_HOLMES_RAHE_EVENTS.length} events
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Recipient Mode: Individual vs PCO List */}
           <div className="space-y-3">

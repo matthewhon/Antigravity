@@ -5,6 +5,7 @@ import {
   DEFAULT_LIFE_STRESS_SMS_TEMPLATE,
   DEFAULT_LIFE_STRESS_EMAIL_SUBJECT,
   DEFAULT_LIFE_STRESS_EMAIL_BODY,
+  HOLMES_RAHE_QUICK_SUBSET_IDS,
   ALL_HOLMES_RAHE_EVENTS,
 } from '../constants/holmesRaheScale';
 import { resolveLifeStressSettings } from '../services/lifeStressService';
@@ -44,6 +45,19 @@ export const LifeStressSettingsView: React.FC<LifeStressSettingsViewProps> = ({
       return { ...prev, immediateCareEventIds: next };
     });
     setIsDirty(true);
+  };
+
+  const customSubsetIds =
+    local.customCheckInEventIds && local.customCheckInEventIds.length > 0
+      ? local.customCheckInEventIds
+      : HOLMES_RAHE_QUICK_SUBSET_IDS;
+
+  const toggleCustomSubsetEvent = (eventId: string) => {
+    const exists = customSubsetIds.includes(eventId);
+    const next = exists
+      ? customSubsetIds.filter((id) => id !== eventId)
+      : [...customSubsetIds, eventId];
+    update('customCheckInEventIds', next);
   };
 
   const handleSave = () => {
@@ -269,6 +283,88 @@ export const LifeStressSettingsView: React.FC<LifeStressSettingsViewProps> = ({
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white leading-relaxed"
             />
           </div>
+        </div>
+      </div>
+
+      {/* Check-In Length & Custom Event Subset */}
+      <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-black text-slate-900 dark:text-white">
+              Default Check-In Length &amp; Custom Subset ({customSubsetIds.length} selected)
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Choose whether check-in links default to the short 15-event Quick Care list, your church’s custom subset below, or all {ALL_HOLMES_RAHE_EVENTS.length} events.
+            </p>
+          </div>
+          <select
+            value={local.defaultCheckInMode || 'quick'}
+            onChange={(e) =>
+              update('defaultCheckInMode', e.target.value as 'quick' | 'custom' | 'full')
+            }
+            className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white shrink-0"
+          >
+            <option value="quick">Quick Care ({HOLMES_RAHE_QUICK_SUBSET_IDS.length} key events)</option>
+            <option value="custom">Church Custom Subset ({customSubsetIds.length} events)</option>
+            <option value="full">Full Holmes-Rahe Scale (All {ALL_HOLMES_RAHE_EVENTS.length})</option>
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="font-bold text-slate-600 dark:text-slate-300">
+            Customize events included in “Church Custom Subset”:
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => update('customCheckInEventIds', HOLMES_RAHE_QUICK_SUBSET_IDS)}
+              className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer"
+            >
+              Reset to Quick 15
+            </button>
+            <span className="text-slate-300">•</span>
+            <button
+              type="button"
+              onClick={() =>
+                update(
+                  'customCheckInEventIds',
+                  ALL_HOLMES_RAHE_EVENTS.filter((e) => e.lcu >= 35).map((e) => e.id)
+                )
+              }
+              className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer"
+            >
+              High-Impact (35+ LCU)
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+          {ALL_HOLMES_RAHE_EVENTS.map((ev) => {
+            const checked = customSubsetIds.includes(ev.id);
+            return (
+              <label
+                key={ev.id}
+                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs cursor-pointer transition ${
+                  checked
+                    ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-100'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleCustomSubsetEvent(ev.id)}
+                    className="rounded border-slate-300 text-indigo-600"
+                  />
+                  <span className="truncate font-semibold">{ev.label}</span>
+                </span>
+                <span className="text-[10px] font-black text-slate-400 shrink-0">
+                  {ev.lcu}
+                </span>
+              </label>
+            );
+          })}
         </div>
       </div>
 

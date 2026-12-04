@@ -18,6 +18,8 @@ import {
   LIFE_STRESS_CATEGORIES,
   getAvailableHolmesRaheEvents,
   HOLMES_RAHE_EVENT_MAP,
+  HOLMES_RAHE_RANK_MAP,
+  HOLMES_RAHE_QUICK_SUBSET_IDS,
   DEFAULT_LIFE_STRESS_SETTINGS,
 } from '../constants/holmesRaheScale';
 import { lifeStressService } from '../services/lifeStressService';
@@ -106,11 +108,51 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
   const [error, setError] = useState('');
   const [submittedAssessment, setSubmittedAssessment] =
     useState<LifeStressAssessment | null>(null);
+  const [expandedToFull, setExpandedToFull] = useState(false);
 
-  const catalog = useMemo(() => getAvailableHolmesRaheEvents(true), []);
-  const currentStep = WIZARD_STEPS[stepIndex];
-  const totalSteps = WIZARD_STEPS.length;
-  const progressPct = Math.round(((stepIndex + 1) / totalSteps) * 100);
+  const fullCatalog = useMemo(() => getAvailableHolmesRaheEvents(true), []);
+
+  const urlMode = (params.get('mode') || 'full').toLowerCase();
+  const urlRanksRaw = params.get('ranks') || '';
+
+  const isSubsetMode = !expandedToFull && (urlMode === 'quick' || urlMode === 'custom');
+
+  const catalog = useMemo(() => {
+    if (expandedToFull || urlMode === 'full') return fullCatalog;
+
+    if (urlMode === 'custom' && urlRanksRaw.trim()) {
+      const ids = new Set<string>();
+      urlRanksRaw.split(',').forEach((tok) => {
+        const rank = parseInt(tok.trim(), 10);
+        const def = HOLMES_RAHE_RANK_MAP[rank];
+        if (def) ids.add(def.id);
+      });
+      if (ids.size > 0) {
+        return fullCatalog.filter((ev) => ids.has(ev.id));
+      }
+    }
+
+    if (urlMode === 'quick') {
+      const quickSet = new Set(HOLMES_RAHE_QUICK_SUBSET_IDS);
+      return fullCatalog.filter((ev) => quickSet.has(ev.id));
+    }
+
+    return fullCatalog;
+  }, [fullCatalog, expandedToFull, urlMode, urlRanksRaw]);
+
+  // Only show checklist steps that actually have events in the active catalog
+  const activeSteps = useMemo(() => {
+    const catalogCategories = new Set(catalog.map((ev) => ev.category));
+    return WIZARD_STEPS.filter((step) => {
+      if (!step.categories) return true;
+      return step.categories.some((c) => catalogCategories.has(c));
+    });
+  }, [catalog]);
+
+  const safeStepIndex = Math.min(stepIndex, activeSteps.length - 1);
+  const currentStep = activeSteps[safeStepIndex];
+  const totalSteps = activeSteps.length;
+  const progressPct = Math.round(((safeStepIndex + 1) / totalSteps) * 100);
 
   const totalLcu = useMemo(
     () =>
@@ -150,20 +192,20 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
 
   const handleNext = () => {
     setError('');
-    if (stepIndex === 0 && !name.trim()) {
+    if (safeStepIndex === 0 && !name.trim()) {
       setError('Please enter your name so our pastors know who we are praying for.');
       return;
     }
-    if (stepIndex < totalSteps - 1) {
-      setStepIndex((i) => i + 1);
+    if (safeStepIndex < totalSteps - 1) {
+      setStepIndex(safeStepIndex + 1);
       scrollToTop();
     }
   };
 
   const handleBack = () => {
     setError('');
-    if (stepIndex > 0) {
-      setStepIndex((i) => i - 1);
+    if (safeStepIndex > 0) {
+      setStepIndex(safeStepIndex - 1);
       scrollToTop();
     }
   };
@@ -288,7 +330,7 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
               Confidential Life Season Check-In
             </div>
             <span className="text-xs font-bold text-white/90">
-              Step {stepIndex + 1} of {totalSteps}
+              Step {safeStepIndex + 1} of {totalSteps}
             </span>
           </div>
 
@@ -375,7 +417,7 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
                 <ShieldCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   <strong>Private &amp; confidential:</strong> Your responses are shared only with our
-                  pastoral care team. Over the next 4 quick screens, just tap any life events you’ve
+                  pastoral care team. Over the next {totalSteps - 2} quick {totalSteps - 2 === 1 ? 'screen' : 'screens'}, just tap any life events you’ve
                   experienced in the <strong>past 12 months</strong>.
                 </p>
               </div>
@@ -550,7 +592,7 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
 
           {/* Step Navigation Footer */}
           <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-            {stepIndex > 0 ? (
+            {safeStepIndex > 0 ? (
               <button
                 type="button"
                 onClick={handleBack}
@@ -565,13 +607,23 @@ export const PublicLifeStressView: React.FC<PublicLifeStressViewProps> = ({
               </div>
             )}
 
-            {stepIndex < totalSteps - 1 ? (
+            {isSubsetMode && safeStepIndex > 0 && (
+              <button
+                type="button"
+                onClick={() => setExpandedToFull(true)}
+                className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+              >
+                Show full list ({fullCatalog.length})
+              </button>
+            )}
+
+            {safeStepIndex < totalSteps - 1 ? (
               <button
                 type="button"
                 onClick={handleNext}
                 className="ml-auto px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs sm:text-sm shadow-lg shadow-indigo-500/20 transition flex items-center gap-2 cursor-pointer"
               >
-                {stepIndex === 0 ? 'Begin Check-In' : 'Next'}
+                {safeStepIndex === 0 ? 'Begin Check-In' : 'Next'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
