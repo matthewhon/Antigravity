@@ -729,10 +729,13 @@ const EmailEditor: React.FC<EmailEditorProps> = ({
   };
 
   const blocks = (localCampaign.blocks || []) as EmailBlock[];
-  const setBlocks = (fn: React.SetStateAction<EmailBlock[]>) => {
-    const newBlocks = typeof fn === 'function' ? fn(blocks) : fn;
+  const blocksRef = useRef<EmailBlock[]>(blocks);
+  blocksRef.current = blocks;
+  const setBlocks = useCallback((fn: React.SetStateAction<EmailBlock[]>) => {
+    const newBlocks = typeof fn === 'function' ? fn(blocksRef.current) : fn;
+    blocksRef.current = newBlocks;
     update({ blocks: newBlocks });
-  };
+  }, [update]);
 
   const settings: TemplateSettings = localCampaign.templateSettings || DEFAULT_TEMPLATE;
 

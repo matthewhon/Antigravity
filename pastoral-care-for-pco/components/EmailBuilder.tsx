@@ -388,51 +388,89 @@ const BlockThumbnail: React.FC<{ block: EmailBlock }> = ({ block }) => {
 
 // ─── Shared upload hook ───────────────────────────────────────────────────────
 
+const IMAGE_EXT_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+};
+
+function inferContentType(file: File): string {
+  if (file.type) return file.type;
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  return IMAGE_EXT_MIME[ext] || 'application/octet-stream';
+}
+
+function isImageFile(file: File): boolean {
+  if (file.type && file.type.startsWith('image/')) return true;
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  return ext in IMAGE_EXT_MIME;
+}
+
 function useUpload(folder: string) {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const upload = useCallback(async (file: File, churchId?: string): Promise<string> => {
     setUploading(true);
     setProgress(0);
-    const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const path = churchId
-      ? `tenants/${churchId}/uploads/${fileId}_${file.name}`
-      : `${folder}/${Date.now()}_${file.name}`;
-    const sRef = storageRef(storage, path);
-    await new Promise<void>((resolve, reject) => {
-      const task = uploadBytesResumable(sRef, file);
-      task.on('state_changed',
-        snap => setProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100)),
-        reject,
-        () => resolve()
-      );
-    });
-    const url = await getDownloadURL(sRef);
+    try {
+      const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const contentType = inferContentType(file);
+      const path = churchId
+        ? `tenants/${churchId}/uploads/${fileId}_${safeName}`
+        : `${folder}/${Date.now()}_${safeName}`;
+      const sRef = storageRef(storage, path);
+      await new Promise<void>((resolve, reject) => {
+        const task = uploadBytesResumable(sRef, file, { contentType });
+        task.on('state_changed',
+          snap => {
+            if (snap.totalBytes > 0) {
+              setProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100));
+            }
+          },
+          reject,
+          () => resolve()
+        );
+      });
+      const url = await getDownloadURL(sRef);
 
-    if (churchId) {
-      try {
-        const uploaderUid = auth.currentUser?.uid || 'system';
-        const tenantFile = {
-          id: fileId,
-          churchId,
-          uploaderUid,
-          originalName: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          sizeBytes: file.size,
-          publicUrl: url,
-          gcsPath: path,
-          createdAt: Date.now(),
-          folder: 'email picture gallery',
-          tags: ['email']
-        };
-        await firestore.saveTenantFile(tenantFile);
-      } catch (err) {
-        console.error('Failed to save tenant file metadata:', err);
+      if (churchId) {
+        try {
+          const uploaderUid = auth.currentUser?.uid || 'system';
+          const tenantFile = {
+            id: fileId,
+            churchId,
+            uploaderUid,
+            originalName: file.name,
+            mimeType: contentType,
+            sizeBytes: file.size,
+            publicUrl: url,
+            gcsPath: path,
+            createdAt: Date.now(),
+            folder: 'email picture gallery',
+            tags: ['email']
+          };
+          await firestore.saveTenantFile(tenantFile);
+        } catch (err) {
+          console.error('Failed to save tenant file metadata:', err);
+        }
       }
-    }
 
-    setUploading(false);
-    return url;
+      return url;
+    } catch (err) {
+      console.error('EmailBuilder upload failed:', err);
+      throw err;
+    } finally {
+      setUploading(false);
+    }
   }, [folder]);
   return { upload, uploading, progress };
 }
@@ -440,19 +478,53 @@ function useUpload(folder: string) {
 // ─── Media library picker ─────────────────────────────────────────────────────
 
 const MediaLibraryPicker: React.FC<{
+  churchId?: string;
   onPick: (url: string) => void;
   onClose: () => void;
-}> = ({ onPick, onClose }) => {
+}> = ({ churchId, onPick, onClose }) => {
   const [images, setImages] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const imagesRef = storageRef(storage, 'email_images');
-    listAll(imagesRef)
-      .then(res => Promise.all(res.items.map(item => getDownloadURL(item))))
-      .then(urls => { setImages(urls); setLoading(false); })
-      .catch(() => setLoading(false));
-  }, []);
+    let cancelled = false;
+    const loadImages = async () => {
+      const urls: string[] = [];
+      const seen = new Set<string>();
+      const addUrl = (u?: string) => {
+        if (u && !seen.has(u)) {
+          seen.add(u);
+          urls.push(u);
+        }
+      };
+
+      if (churchId) {
+        try {
+          const tenantFiles = await firestore.getTenantFiles(churchId);
+          tenantFiles
+            .filter((f: any) => f.publicUrl && (f.mimeType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(f.originalName || '')))
+            .forEach((f: any) => addUrl(f.publicUrl));
+        } catch (err) {
+          console.warn('Failed to load tenant images for media library:', err);
+        }
+      }
+
+      try {
+        const imagesRef = storageRef(storage, 'email_images');
+        const res = await listAll(imagesRef);
+        const legacyUrls = await Promise.all(res.items.map(item => getDownloadURL(item)));
+        legacyUrls.forEach(addUrl);
+      } catch {
+        // Ignore legacy folder errors
+      }
+
+      if (!cancelled) {
+        setImages(urls);
+        setLoading(false);
+      }
+    };
+    loadImages();
+    return () => { cancelled = true; };
+  }, [churchId]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
@@ -927,8 +999,12 @@ const InlineMediaEditor: React.FC<{
   churchId?: string;
 }> = ({ block, onUpdate, churchId }) => {
   const c = block.content || {};
+  const contentRef = useRef(c);
+  contentRef.current = c;
   const [showLibrary, setShowLibrary] = useState(false);
   const [showCanva, setShowCanva] = useState(!!c.autoOpenCanva);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const imageUpload = useUpload('email_images');
   const fileUpload = useUpload('email_files');
   const imgInputRef = useRef<HTMLInputElement>(null);
@@ -941,24 +1017,104 @@ const InlineMediaEditor: React.FC<{
     }
   }, []);
 
+  const handleImageFile = async (file: File) => {
+    setUploadError(null);
+    if (!isImageFile(file)) {
+      setUploadError('Please select a valid image file (PNG, JPG, GIF, WebP, SVG).');
+      return;
+    }
+    try {
+      const url = await imageUpload.upload(file, churchId);
+      onUpdate({ ...contentRef.current, src: url });
+    } catch (err: any) {
+      const detail = err?.code === 'storage/unauthorized'
+        ? 'Upload not authorized. Please sign in again and retry.'
+        : (err?.message || 'Upload failed. Please try again.');
+      setUploadError(detail);
+    }
+  };
+
   if (block.type === 'image') {
+    const handleDragOver = (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isDraggingFile) setIsDraggingFile(true);
+    };
+    const handleDragLeave = (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingFile(false);
+    };
+    const handleDrop = (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingFile(false);
+      const file = e.dataTransfer.files?.[0];
+      if (file) handleImageFile(file);
+    };
+
     return (
-      <div className="space-y-3" onClick={e => e.stopPropagation()}>
-        {/* Preview */}
-        {c.src && <img src={c.src} alt={c.alt || ''} className="w-full max-h-48 object-cover rounded-lg" />}
-        {!c.src && <div className="w-full h-28 bg-slate-100 dark:bg-slate-700 rounded-lg flex items-center justify-center text-slate-400"><ImageIcon size={32} /></div>}
+      <div
+        className="space-y-3"
+        onClick={e => e.stopPropagation()}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {/* Preview / Drop zone */}
+        {c.src ? (
+          <div className={`relative rounded-lg overflow-hidden ${isDraggingFile ? 'ring-2 ring-indigo-500' : ''}`}>
+            <img src={c.src} alt={c.alt || ''} className="w-full max-h-48 object-cover rounded-lg" />
+            {isDraggingFile && (
+              <div className="absolute inset-0 bg-indigo-600/70 text-white text-xs font-semibold flex items-center justify-center">
+                Drop image to replace
+              </div>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => imgInputRef.current?.click()}
+            disabled={imageUpload.uploading}
+            className={`w-full h-28 rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
+              isDraggingFile
+                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300'
+                : 'border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-700/70 text-slate-400 hover:border-indigo-400 hover:text-indigo-500'
+            }`}
+          >
+            {imageUpload.uploading ? (
+              <>
+                <Loader2 size={24} className="animate-spin text-indigo-500" />
+                <span className="text-xs font-medium text-indigo-600 dark:text-indigo-300">Uploading… {imageUpload.progress}%</span>
+              </>
+            ) : (
+              <>
+                <ImageIcon size={28} />
+                <span className="text-xs font-medium">
+                  {isDraggingFile ? 'Drop image to upload' : 'Click or drag & drop an image'}
+                </span>
+              </>
+            )}
+          </button>
+        )}
 
         {/* Upload + Library row */}
         <div className="flex gap-2">
-          <input ref={imgInputRef} type="file" accept="image/*" title="Upload Image file" className="hidden" onChange={async e => {
-            const file = e.target.files?.[0];
-            if (!file) return;
-            try {
-              const url = await imageUpload.upload(file, churchId);
-              onUpdate({ ...c, src: url });
-            } catch { alert('Upload failed. Please try again.'); }
-          }} />
+          <input
+            ref={imgInputRef}
+            type="file"
+            accept="image/*,.png,.jpg,.jpeg,.gif,.webp,.svg,.avif,.heic,.heif"
+            title="Upload Image file"
+            className="hidden"
+            onChange={async e => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              await handleImageFile(file);
+            }}
+          />
           <button
+            type="button"
             onClick={() => imgInputRef.current?.click()}
             disabled={imageUpload.uploading}
             className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold border-2 border-dashed border-slate-200 dark:border-slate-600 rounded-lg py-2 hover:border-indigo-400 hover:text-indigo-600 dark:hover:border-indigo-500 dark:hover:text-indigo-400 transition text-slate-500 dark:text-slate-400 disabled:opacity-50"
@@ -966,18 +1122,26 @@ const InlineMediaEditor: React.FC<{
             {imageUpload.uploading ? <><Loader2 size={13} className="animate-spin" /> {imageUpload.progress}%</> : <><Upload size={13} /> Upload Image</>}
           </button>
           <button
+            type="button"
             onClick={() => setShowLibrary(true)}
             className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 border border-slate-200 dark:border-slate-600 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 transition"
           >
             <Images size={13} /> Library
           </button>
           <button
+            type="button"
             onClick={() => setShowCanva(true)}
             className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-800 text-indigo-700 dark:text-indigo-400 transition"
           >
             <ImageIcon size={13} /> Canva
           </button>
         </div>
+
+        {uploadError && (
+          <div className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 rounded-lg px-2.5 py-1.5">
+            {uploadError}
+          </div>
+        )}
 
         {/* URL input */}
         <div>
@@ -996,8 +1160,8 @@ const InlineMediaEditor: React.FC<{
             className="w-full text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500" />
         </div>
 
-        {showLibrary && <MediaLibraryPicker onPick={url => { onUpdate({ ...c, src: url }); setShowLibrary(false); }} onClose={() => setShowLibrary(false)} />}
-        {showCanva && <CanvaPickerModal churchId={churchId || ''} onSelectImage={url => { onUpdate({ ...c, src: url }); setShowCanva(false); }} onClose={() => setShowCanva(false)} />}
+        {showLibrary && <MediaLibraryPicker churchId={churchId} onPick={url => { onUpdate({ ...contentRef.current, src: url }); setShowLibrary(false); }} onClose={() => setShowLibrary(false)} />}
+        {showCanva && <CanvaPickerModal churchId={churchId || ''} onSelectImage={url => { onUpdate({ ...contentRef.current, src: url }); setShowCanva(false); }} onClose={() => setShowCanva(false)} />}
       </div>
     );
   }
@@ -1171,19 +1335,29 @@ const InlineMediaEditor: React.FC<{
         {/* Upload */}
         <input ref={fileInputRef} type="file" title="Upload file" className="hidden" onChange={async e => {
           const file = e.target.files?.[0];
+          e.target.value = '';
           if (!file) return;
+          setUploadError(null);
           try {
             const url = await fileUpload.upload(file, churchId);
-            onUpdate({ ...c, name: file.name, url });
-          } catch { alert('Upload failed. Please try again.'); }
+            onUpdate({ ...contentRef.current, name: file.name, url });
+          } catch (err: any) {
+            setUploadError(err?.message || 'Upload failed. Please try again.');
+          }
         }} />
         <button
+          type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={fileUpload.uploading}
           className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold border-2 border-dashed border-slate-200 dark:border-slate-600 rounded-lg py-2.5 hover:border-indigo-400 hover:text-indigo-600 dark:hover:border-indigo-500 dark:hover:text-indigo-400 transition text-slate-500 dark:text-slate-400 disabled:opacity-50"
         >
           {fileUpload.uploading ? <><Loader2 size={13} className="animate-spin" /> {fileUpload.progress}%</> : <><Upload size={13} /> Upload File</>}
         </button>
+        {uploadError && (
+          <div className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 rounded-lg px-2.5 py-1.5">
+            {uploadError}
+          </div>
+        )}
 
         {c.name && (
           <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 rounded-lg px-3 py-2">
