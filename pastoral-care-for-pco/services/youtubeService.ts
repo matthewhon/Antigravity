@@ -84,21 +84,13 @@ export async function syncYoutubeMetrics(
         throw new Error('Invalid YouTube Channel ID, Handle, or URL format.');
     }
 
-    let result: YoutubeSyncResult;
-
-    if (!apiKey || apiKey.trim() === '') {
-        // Fallback to Mock Sandbox Data
-        result = getMockYoutubeData(handle || id || 'Channel');
-    } else {
-        try {
-            // Live query to YouTube Data API
-            result = await fetchLiveYoutubeData(id, handle, apiKey);
-        } catch (e: any) {
-            console.warn("YouTube API call failed, falling back to mock data:", e);
-            result = getMockYoutubeData(handle || id || 'Channel');
-            result.isMock = true;
-        }
+    const trimmedKey = apiKey?.trim();
+    if (!trimmedKey) {
+        throw new Error('YouTube API key is not configured in System Settings.');
     }
+
+    // Live query to YouTube Data API (surface errors instead of writing mock data)
+    const result = await fetchLiveYoutubeData(id, handle, trimmedKey);
 
     // Save metrics in Firestore
     await saveMetricsToFirestore(churchId, result);
@@ -119,7 +111,16 @@ async function fetchLiveYoutubeData(
     
     const channelRes = await fetch(channelUrl);
     if (!channelRes.ok) {
-        throw new Error(`YouTube API error: ${channelRes.statusText}`);
+        let detail = channelRes.statusText || `HTTP ${channelRes.status}`;
+        try {
+            const errBody = await channelRes.json();
+            if (errBody?.error?.message) {
+                detail = errBody.error.message;
+            }
+        } catch {
+            // ignore JSON parse errors
+        }
+        throw new Error(`YouTube API error (${channelRes.status}): ${detail}`);
     }
     
     const channelData = await channelRes.json();
@@ -218,112 +219,6 @@ async function fetchLiveYoutubeData(
     };
 }
 
-function getMockYoutubeData(query: string): YoutubeSyncResult {
-    // Generate clean church/channel name
-    let name = query.replace(/^@/, '');
-    name = name.split(/[-_]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    if (!name.toLowerCase().includes('church') && !name.toLowerCase().includes('ministry')) {
-        name = `${name} Church`;
-    }
-
-    // Realistic stats based on Elevation Church (as a fun mock template)
-    const isElevation = name.toLowerCase().includes('elevation');
-    const subscribers = isElevation ? 2450000 : Math.floor(10000 + Math.random() * 50000);
-    const views = isElevation ? 842100500 : Math.floor(subscribers * 85 + Math.random() * 50000);
-    const videos = isElevation ? 1850 : Math.floor(250 + Math.random() * 400);
-
-    const latestVid = {
-        id: 'mock_video_id_1',
-        title: isElevation ? 'The Power of a Promise | Pastor Steven Furtick' : 'Reclaiming Your Focus in a Busy World',
-        thumbnail: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=640&auto=format&fit=crop&q=80',
-        views: Math.floor(subscribers * 0.08 + 2400),
-        likes: Math.floor(subscribers * 0.006 + 320),
-        comments: Math.floor(subscribers * 0.0008 + 45),
-        publishedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
-    };
-
-    const mockTopVideos = [
-        {
-            id: 'mock_video_1',
-            title: isElevation ? 'The Power of a Promise | Pastor Steven Furtick' : 'Reclaiming Your Focus in a Busy World',
-            thumbnail: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=640&auto=format&fit=crop&q=80',
-            views: 45200,
-            likes: 2150,
-            comments: 310,
-            publishedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-            engagementScore: 12.9
-        },
-        {
-            id: 'mock_video_2',
-            title: 'Overcoming Fear & Walking in Boldness',
-            thumbnail: 'https://images.unsplash.com/photo-1475721027785-f74eccf877e2?w=640&auto=format&fit=crop&q=80',
-            views: 38400,
-            likes: 1840,
-            comments: 240,
-            publishedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000).toISOString(),
-            engagementScore: 12.7
-        },
-        {
-            id: 'mock_video_3',
-            title: 'Sunday Worship Experience — Live Praise & Message',
-            thumbnail: 'https://images.unsplash.com/photo-1438232992991-995b7058bbb3?w=640&auto=format&fit=crop&q=80',
-            views: 29100,
-            likes: 1420,
-            comments: 185,
-            publishedAt: new Date(Date.now() - 16 * 24 * 60 * 60 * 1000).toISOString(),
-            engagementScore: 12.9
-        },
-        {
-            id: 'mock_video_4',
-            title: 'Finding Peace in the Storm | Mid-Week Encouragement',
-            thumbnail: 'https://images.unsplash.com/photo-1519834785169-98be25ec3f84?w=640&auto=format&fit=crop&q=80',
-            views: 18600,
-            likes: 910,
-            comments: 115,
-            publishedAt: new Date(Date.now() - 23 * 24 * 60 * 60 * 1000).toISOString(),
-            engagementScore: 12.9
-        },
-        {
-            id: 'mock_video_5',
-            title: 'The Discipline of Daily Gratitude & Prayer',
-            thumbnail: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?w=640&auto=format&fit=crop&q=80',
-            views: 14200,
-            likes: 680,
-            comments: 82,
-            publishedAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-            engagementScore: 12.5
-        }
-    ];
-
-    return {
-        channelName: name,
-        avatarUrl: `https://images.unsplash.com/photo-1544427920-c49ccfb85579?w=150&auto=format&fit=crop&q=60`,
-        subscribers,
-        views,
-        videos,
-        latestVideo: latestVid,
-        livestream: {
-            isLiveNow: true,
-            title: `${name} — Sunday Morning Worship Live`,
-            videoId: 'mock_live_123',
-            thumbnail: 'https://images.unsplash.com/photo-1438232992991-995b7058bbb3?w=640&auto=format&fit=crop&q=80',
-            concurrentViewers: isElevation ? 8420 : Math.floor(subscribers * 0.035 + 210),
-            totalReach: isElevation ? 24500 : Math.floor(subscribers * 0.12 + 850),
-            replayViews: isElevation ? 68900 : Math.floor(subscribers * 0.28 + 2400),
-            liveDate: new Date().toISOString()
-        },
-        topVideos: mockTopVideos,
-        velocity: {
-            subscribers7dDelta: Math.floor(subscribers * 0.012 + 45),
-            subscribers30dDelta: Math.floor(subscribers * 0.048 + 190),
-            views7dDelta: Math.floor(views * 0.018 + 2400),
-            views30dDelta: Math.floor(views * 0.062 + 9800),
-            avgViewsPerVideo: Math.floor(views / videos)
-        },
-        isMock: true
-    };
-}
-
 async function saveMetricsToFirestore(churchId: string, result: YoutubeSyncResult) {
     try {
         // 1. Get or create YouTube Ministry
@@ -385,37 +280,8 @@ async function saveMetricsToFirestore(churchId: string, result: YoutubeSyncResul
         };
         await firestore.saveMetricEntry(metricEntry);
 
-        // 4. (For Sandbox Mock) Write some historical metric entries to simulate a growth trend
-        if (result.isMock && entries.filter(e => e.ministryId === 'min_youtube').length < 3) {
-            const mockDates = [7, 14, 21, 30].map(daysAgo => {
-                const d = new Date();
-                d.setDate(d.getDate() - daysAgo);
-                return {
-                    dateStr: d.toISOString().split('T')[0],
-                    factor: 1 - (daysAgo * 0.002) // subtle subtraction for older dates (growth)
-                };
-            });
-
-            for (const mock of mockDates) {
-                const histEntryId = `entry_${churchId}_min_youtube_${mock.dateStr}`;
-                const histEntry: MetricEntry = {
-                    id: histEntryId,
-                    churchId,
-                    date: mock.dateStr,
-                    ministryId: 'min_youtube',
-                    values: {
-                        'def_yt_subscribers': Math.floor(result.subscribers * mock.factor),
-                        'def_yt_views': Math.floor(result.views * mock.factor),
-                        'def_yt_videos': Math.floor(result.videos - (30 - Math.floor(mock.factor * 30)))
-                    },
-                    updatedAt: Date.now(),
-                    updatedBy: 'system'
-                };
-                await firestore.saveMetricEntry(histEntry);
-            }
-        }
-
-        // 5. Update Church document with cached values
+        // 4. Update Church document with cached values
+        const existingChurch = await firestore.getChurch(churchId);
         const churchUpdates: Partial<Church> = {
             metricsSettings: {
                 showCensusWidgets: false, // fallback defaults
@@ -423,8 +289,8 @@ async function saveMetricsToFirestore(churchId: string, result: YoutubeSyncResul
                 showMissionalGap: false,
                 dashboardOrder: [],
                 // Merge in existing settings
-                ...(await firestore.getChurch(churchId))?.metricsSettings,
-                youtubeChannelId: (await firestore.getChurch(churchId))?.metricsSettings?.youtubeChannelId || result.channelName,
+                ...existingChurch?.metricsSettings,
+                youtubeChannelId: existingChurch?.metricsSettings?.youtubeChannelId || result.channelName,
                 youtubeChannelName: result.channelName,
                 youtubeChannelAvatar: result.avatarUrl,
                 youtubeSubscribers: result.subscribers,

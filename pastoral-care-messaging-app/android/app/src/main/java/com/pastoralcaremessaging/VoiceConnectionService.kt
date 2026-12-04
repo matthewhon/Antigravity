@@ -39,8 +39,24 @@ class VoiceConnectionService : ConnectionService() {
                     conn.onAnswerFromActivity()
                 } else {
                     VoiceCallCoordinator.cancelIncomingCallNotification(context)
-                    VoiceCallCoordinator.recordPendingAction("answered", callSid, null, null)
-                    (listener ?: VoiceCallCoordinator.listener)?.invoke("answered", callSid, null)
+                    val activeListener = listener ?: VoiceCallCoordinator.listener
+                    if (activeListener != null) {
+                        activeListener.invoke("answered", callSid, null)
+                    } else {
+                        VoiceCallCoordinator.recordPendingAction("answered", callSid, null, null)
+                    }
+                }
+            }
+        }
+
+        @JvmStatic
+        fun answerFromApp(context: Context) {
+            Handler(Looper.getMainLooper()).post {
+                VoiceCallCoordinator.cancelIncomingCallNotification(context)
+                VoiceCallCoordinator.clearPendingAction()
+                val conn = activeConnection
+                if (conn != null) {
+                    conn.onAnswerFromApp()
                 }
             }
         }
@@ -53,8 +69,12 @@ class VoiceConnectionService : ConnectionService() {
                     conn.onReject()
                 } else {
                     VoiceCallCoordinator.cancelIncomingCallNotification(context)
-                    VoiceCallCoordinator.recordPendingAction("rejected", callSid, null, null)
-                    (listener ?: VoiceCallCoordinator.listener)?.invoke("rejected", callSid, null)
+                    val activeListener = listener ?: VoiceCallCoordinator.listener
+                    if (activeListener != null) {
+                        activeListener.invoke("rejected", callSid, null)
+                    } else {
+                        VoiceCallCoordinator.recordPendingAction("rejected", callSid, null, null)
+                    }
                 }
             }
         }
@@ -69,8 +89,12 @@ class VoiceConnectionService : ConnectionService() {
                     VoiceCallCoordinator.cancelIncomingCallNotification(context)
                     val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                     nm.cancel(VoiceCallCoordinator.ONGOING_NOTIFICATION_ID)
-                    VoiceCallCoordinator.recordPendingAction("ended", callSid, null, null)
-                    (listener ?: VoiceCallCoordinator.listener)?.invoke("ended", callSid, null)
+                    val activeListener = listener ?: VoiceCallCoordinator.listener
+                    if (activeListener != null) {
+                        activeListener.invoke("ended", callSid, null)
+                    } else {
+                        VoiceCallCoordinator.recordPendingAction("ended", callSid, null, null)
+                    }
                 }
             }
         }
@@ -99,8 +123,12 @@ class VoiceConnectionService : ConnectionService() {
                     conn.onAnswer()
                 } else {
                     VoiceCallCoordinator.cancelIncomingCallNotification(this)
-                    VoiceCallCoordinator.recordPendingAction("answered", sid, null, null)
-                    VoiceCallCoordinator.listener?.invoke("answered", sid, null)
+                    val activeListener = listener ?: VoiceCallCoordinator.listener
+                    if (activeListener != null) {
+                        activeListener.invoke("answered", sid, null)
+                    } else {
+                        VoiceCallCoordinator.recordPendingAction("answered", sid, null, null)
+                    }
                     launchMainActivity(sid)
                 }
             }
@@ -111,8 +139,12 @@ class VoiceConnectionService : ConnectionService() {
                     conn.onReject()
                 } else {
                     VoiceCallCoordinator.cancelIncomingCallNotification(this)
-                    VoiceCallCoordinator.recordPendingAction("rejected", sid, null, null)
-                    VoiceCallCoordinator.listener?.invoke("rejected", sid, null)
+                    val activeListener = listener ?: VoiceCallCoordinator.listener
+                    if (activeListener != null) {
+                        activeListener.invoke("rejected", sid, null)
+                    } else {
+                        VoiceCallCoordinator.recordPendingAction("rejected", sid, null, null)
+                    }
                 }
             }
             VoiceCallCoordinator.ACTION_END_CALL -> {
@@ -228,6 +260,12 @@ class VoiceConnectionService : ConnectionService() {
 
         override fun onShowIncomingCallUi() {
             VoiceCallCoordinator.showIncomingCallNotification(service, callerName, callSid, from)
+        }
+
+        internal fun onAnswerFromApp() {
+            VoiceCallCoordinator.cancelIncomingCallNotification(service)
+            setActive()
+            service.startOngoingForeground(callerName, callSid)
         }
 
         internal fun onAnswerFromActivity() {

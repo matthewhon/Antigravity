@@ -31,7 +31,7 @@ object VoiceCallCoordinator {
     const val ACTION_END_CALL = "com.pastoralcaremessaging.ACTION_END_CALL"
     const val EXTRA_CALL_SID = "callSid"
 
-    private const val PENDING_TTL_MS = 15_000L
+    private const val PENDING_TTL_MS = 45_000L
 
     @Volatile
     var pendingCallAction: String? = null

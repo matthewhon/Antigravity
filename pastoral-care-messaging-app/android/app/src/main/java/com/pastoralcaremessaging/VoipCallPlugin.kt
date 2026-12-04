@@ -193,6 +193,12 @@ class VoipCallPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun markCallAnswered(call: PluginCall) {
+        VoiceConnectionService.answerFromApp(context)
+        call.resolve()
+    }
+
+    @PluginMethod
     fun endCall(call: PluginCall) {
         VoiceConnectionService.disconnectFromApp(context)
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager

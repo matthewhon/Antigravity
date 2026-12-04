@@ -297,6 +297,7 @@ export function useSignalWireVoice({ churchId, voiceAddonEnabled, apiBaseUrl }: 
         if (Capacitor.getPlatform() === 'ios') {
             await VoipPush.configureAudioSession?.().catch(() => {});
         } else if (Capacitor.getPlatform() === 'android') {
+            await VoipCall.markCallAnswered?.().catch(() => {});
             await VoipCall.configureAudioSession?.().catch(() => {});
         }
         await (callObj as any).answer?.({ audio: true, video: false });
