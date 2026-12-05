@@ -29,6 +29,9 @@ rules_version = '2';
 //   selectedEventIds (list, max 60), totalLcu (0..3000), tier ('low'|'moderate'|'priority'|'urgent'),
 //   wantsPastoralCare, preferredContactMethod, memberNote (max 2000), submittedAt,
 //   reviewedBy, reviewedAt, convertedToEvents (public create with strict validation; pastoral care read/update/delete)
+// - email_templates/{docId}: id, churchId, name, category, description, subject,
+//   previewText, blocks (list, max 200), templateSettings (map, max 50 keys),
+//   createdBy, createdAt, updatedAt (church-scoped reusable email templates)
 // - Tenant-scoped collections: all include `churchId` (string)
 // ===============================================================
 
@@ -226,6 +229,30 @@ service cloud.firestore {
         (!('reviewedBy' in data) || data.reviewedBy == null || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
         (!('reviewedAt' in data) || data.reviewedAt == null || (data.reviewedAt is number && data.reviewedAt > 0)) &&
         (!('convertedToEvents' in data) || data.convertedToEvents == null || data.convertedToEvents is bool);
+    }
+
+    function isValidEmailTemplate(data) {
+      return data.keys().hasOnly([
+          'id', 'churchId', 'name', 'category', 'description', 'subject',
+          'previewText', 'blocks', 'templateSettings', 'createdBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'id', 'churchId', 'name', 'blocks', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        (!('category' in data) || data.category == null || (data.category is string && data.category.size() <= 100)) &&
+        (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 1000)) &&
+        (!('subject' in data) || data.subject == null || (data.subject is string && data.subject.size() <= 300)) &&
+        (!('previewText' in data) || data.previewText == null || (data.previewText is string && data.previewText.size() <= 500)) &&
+        data.blocks is list && data.blocks.size() <= 200 &&
+        (data.blocks.size() == 0 || data.blocks[0] is map) &&
+        (!('templateSettings' in data) || data.templateSettings == null || (data.templateSettings is map && data.templateSettings.size() <= 50)) &&
+        (!('createdBy' in data) || data.createdBy == null || (data.createdBy is string && data.createdBy.size() <= 200)) &&
+        ((data.createdAt is number && data.createdAt > 0) || data.createdAt is timestamp) &&
+        ((data.updatedAt is number && data.updatedAt > 0) || data.updatedAt is timestamp);
     }
 
     // ===============================================================
@@ -548,6 +575,19 @@ service cloud.firestore {
       allow read, delete: if isDocInUserChurch();
       allow create: if isNewDocInUserChurch();
       allow update: if isDocInUserChurch() && churchIdNotModified();
+    }
+
+    match /email_templates/{docId} {
+      allow read, delete: if isDocInUserChurch();
+      allow create: if isNewDocInUserChurch() &&
+        isValidEmailTemplate(request.resource.data) &&
+        request.resource.data.id == docId;
+      allow update: if isDocInUserChurch() &&
+        churchIdNotModified() &&
+        isValidEmailTemplate(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        (!('createdBy' in resource.data) || (('createdBy' in request.resource.data) && request.resource.data.createdBy == resource.data.createdBy));
     }
 
     match /email_unsubscribes/{docId} {

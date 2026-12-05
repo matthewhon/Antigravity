@@ -23,11 +23,14 @@ const BulletinManager = lazy(() => import('./BulletinManager').then(m => ({ defa
 const ChurchHelperView = lazy(() => import('./ChurchHelperView').then(m => ({ default: m.ChurchHelperView })));
 const NewsletterWidgetManager = lazy(() => import('./NewsletterWidgetManager').then(m => ({ default: m.NewsletterWidgetManager })));
 const VoiceToolView = lazy(() => import('./VoiceToolView').then(m => ({ default: m.VoiceToolView })));
-import { EmailCampaign, TemplateSettings, PcoList, Church, User, EmailUnsubscribe, SmsOptOut, hasBroadcastAccess, TenantFile } from '../types';
+const EmailTemplateGalleryModal = lazy(() => import('./EmailTemplateGalleryModal').then(m => ({ default: m.EmailTemplateGalleryModal })));
+import type { SelectedEmailTemplatePayload } from './EmailTemplateGalleryModal';
+import { SEQUENCE_EMAIL_TEMPLATES } from '../constants/emailTemplates';
+import { EmailCampaign, TemplateSettings, SavedEmailTemplate, PcoList, Church, User, EmailUnsubscribe, SmsOptOut, hasBroadcastAccess, TenantFile } from '../types';
 import { 
   Trash2, Eye, Pencil, Loader2, X, UserMinus, Search, Copy, BarChart2, MessageSquare, Phone,
   Mail, CheckCircle, Circle, ChevronUp, ChevronDown, Clock, Calendar, Plus, Send, ArrowLeft, AlignLeft, Users, AtSign, FileText, Smartphone, ExternalLink, Sparkles,
-  Inbox, Megaphone, KeyRound, ChartColumn, ArrowRight, MessageSquareText
+  Inbox, Megaphone, KeyRound, ChartColumn, ArrowRight, MessageSquareText, Bookmark, History, LayoutTemplate
 } from 'lucide-react';
 import { ToolPage, ToolHeader, ToolTabs, ToolButton, ToolEmptyState, TOOL_META } from './tool-shell';
 
@@ -315,13 +318,21 @@ interface CampaignListViewProps {
   onPreview: (c: EmailCampaign) => void;
   onDelete: (id: string) => void;
   onDuplicate: (c: EmailCampaign) => void;
+  onSaveAsTemplate: (c: EmailCampaign) => void;
+  onStartFromLastSent: () => void;
+  onOpenGallery: () => void;
   onCreate: () => void;
 }
 
 const CampaignListView: React.FC<CampaignListViewProps & { setIsQuickSendOpen: (v: boolean) => void }> = ({
-  churchId, church, campaigns, isLoading, onOpen, onPreview, onDelete, onDuplicate, onCreate, setIsQuickSendOpen
+  churchId, church, campaigns, isLoading, onOpen, onPreview, onDelete, onDuplicate, onSaveAsTemplate, onStartFromLastSent, onOpenGallery, onCreate, setIsQuickSendOpen
 }) => {
   const [tab, setTab] = React.useState<'all' | 'draft' | 'scheduled' | 'sent'>('draft');
+  const lastSentCampaign = React.useMemo(() => {
+    const sent = campaigns.filter(c => c.status === 'sent');
+    if (sent.length === 0) return null;
+    return sent.sort((a, b) => (b.sentAt || b.updatedAt || 0) - (a.sentAt || a.updatedAt || 0))[0];
+  }, [campaigns]);
   const filtered = tab === 'all' ? campaigns : campaigns.filter(c => c.status === tab);
   const counts = {
     all: campaigns.length,
@@ -344,15 +355,44 @@ const CampaignListView: React.FC<CampaignListViewProps & { setIsQuickSendOpen: (
         tool="emails"
         actions={
           <>
+            <ToolButton variant="secondary" icon={LayoutTemplate} onClick={onOpenGallery}>
+              Templates
+            </ToolButton>
             <ToolButton variant="secondary" icon={Send} onClick={() => setIsQuickSendOpen(true)}>
               Quick Send Email
             </ToolButton>
-            <ToolButton variant="primary" icon={Plus} onClick={onCreate}>
+            <ToolButton variant="primary" icon={Plus} onClick={onOpenGallery}>
               Create Campaign
             </ToolButton>
           </>
         }
       />
+
+      {/* Start from Last Sent shortcut */}
+      {lastSentCampaign && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/70 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+              <History size={16} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-indigo-950 dark:text-indigo-100">
+                Start from last week’s email
+              </div>
+              <div className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80 truncate">
+                Reuse layout &amp; settings from “{lastSentCampaign.subject || lastSentCampaign.name}”
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onStartFromLastSent}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-xs"
+          >
+            <Copy size={12} /> Start from Last Sent
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-col lg:flex-row gap-8 items-start">
         {/* Main Content Column */}
@@ -438,6 +478,13 @@ const CampaignListView: React.FC<CampaignListViewProps & { setIsQuickSendOpen: (
                     <Pencil size={14} />
                   </button>
                   <button
+                    onClick={e => { e.stopPropagation(); onSaveAsTemplate(c); }}
+                    className="p-1.5 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+                    title="Save as Template"
+                  >
+                    <Bookmark size={14} />
+                  </button>
+                  <button
                     onClick={e => { e.stopPropagation(); onDuplicate(c); }}
                     className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition"
                     title="Duplicate"
@@ -521,11 +568,12 @@ interface EmailEditorProps {
   onLogoUploaded?: (logoUrl: string) => void;
   onLogoRemoved?: () => void;
   onBrandKitSaved?: (brandKit: TemplateSettings) => void;
+  onSaveAsTemplate?: (campaign: EmailCampaign) => void;
 }
 
 const EmailEditor: React.FC<EmailEditorProps> = ({
   campaign, churchId, church, onBack, onSave, onSend, onSendTest, onSchedule, isSending, isScheduled,
-  onLogoUploaded, onLogoRemoved, onBrandKitSaved,
+  onLogoUploaded, onLogoRemoved, onBrandKitSaved, onSaveAsTemplate,
 }) => {
   const [logoUploading, setLogoUploading] = useState(false);
 
@@ -805,6 +853,15 @@ const EmailEditor: React.FC<EmailEditorProps> = ({
               </button>
             ))}
           </div>
+          {onSaveAsTemplate && (
+            <button
+              className="px-3 py-2 text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition font-semibold flex items-center gap-1.5"
+              onClick={() => onSaveAsTemplate(localCampaign)}
+              title="Save this email as a reusable template"
+            >
+              <Bookmark size={13} /> Save Template
+            </button>
+          )}
           <button
             className="px-3 py-2 text-sm text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition font-medium"
             onClick={onSendTest}
@@ -1771,6 +1828,31 @@ export const QuickSendModal: React.FC<{
         <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">Send an email message directly to a group, list, or newsletter subscribers.</p>
         
         <div className="space-y-4 overflow-y-auto flex-1 pr-2">
+
+          {/* Ministry Copy Template Picker */}
+          <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1.5">
+              Load a Ready-to-Send Ministry Template (Optional)
+            </label>
+            <select
+              defaultValue=""
+              onChange={e => {
+                const tpl = SEQUENCE_EMAIL_TEMPLATES.find(t => t.id === e.target.value);
+                if (!tpl) return;
+                const chName = church?.name || 'Our Church';
+                setSubject(tpl.subject.replace(/\{churchName\}/g, chName));
+                setContent(tpl.quickSendBody.replace(/\{churchName\}/g, chName));
+              }}
+              className="w-full text-xs border border-indigo-200 dark:border-indigo-800 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="">Choose a template (Welcome, Event, Volunteer, Giving…)</option>
+              {SEQUENCE_EMAIL_TEMPLATES.map(t => (
+                <option key={t.id} value={t.id}>
+                  {t.sequenceName ? `${t.sequenceName} — ` : ''}{t.name}
+                </option>
+              ))}
+            </select>
+          </div>
           
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2 cursor-pointer">
@@ -1931,6 +2013,8 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
   const effectiveTab = activePage ?? activeTab;
   const [emailSection, setEmailSection] = useState<'campaigns' | 'newsletter'>('campaigns');
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
+  const [savedTemplates, setSavedTemplates] = useState<SavedEmailTemplate[]>([]);
+  const [showTemplateGallery, setShowTemplateGallery] = useState(false);
   const [activeCampaign, setActiveCampaign] = useState<EmailCampaign | null>(null);
   const [previewCampaign, setPreviewCampaign] = useState<EmailCampaign | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -2012,11 +2096,15 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
     setTimeout(() => setToast(null), 4000);
   };
 
-  // Load campaigns
+  // Load campaigns & saved templates
   useEffect(() => {
     setIsLoading(true);
-    firestore.getEmailCampaigns(churchId).then(c => {
+    Promise.all([
+      firestore.getEmailCampaigns(churchId),
+      firestore.getEmailTemplates(churchId),
+    ]).then(([c, tpls]) => {
       setCampaigns(c);
+      setSavedTemplates(tpls);
       setIsLoading(false);
     }).catch(() => setIsLoading(false));
   }, [churchId]);
@@ -2085,6 +2173,99 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
     } catch (e: any) {
       console.error('[ToolsView] Failed to create campaign:', e);
       showToast(`Failed to create campaign: ${e?.message || 'Unknown error'}`, 'error');
+    }
+  };
+
+  const handleCreateFromTemplate = async (payload: SelectedEmailTemplatePayload) => {
+    setShowTemplateGallery(false);
+    const c = newCampaign(churchId, payload.name, church?.name, church?.emailBrandKit);
+    c.subject = payload.subject;
+    c.previewText = payload.previewText || '';
+    c.blocks = payload.blocks;
+    if (payload.templateSettings) {
+      c.templateSettings = payload.templateSettings;
+    }
+    if (church?.emailSettings?.fromEmail) {
+      c.fromEmail = church.emailSettings.fromEmail;
+      c.fromName = church.emailSettings.fromName || church.name || '';
+    }
+    try {
+      await firestore.saveEmailCampaign(c);
+      setCampaigns(prev => [c, ...prev]);
+      setActiveCampaign(c);
+    } catch (e: any) {
+      console.error('[ToolsView] Failed to create campaign from template:', e);
+      showToast(`Failed to create campaign: ${e?.message || 'Unknown error'}`, 'error');
+    }
+  };
+
+  const handleStartFromLastSent = async () => {
+    const sent = campaigns.filter(c => c.status === 'sent');
+    if (sent.length === 0) return;
+    const latest = sent.sort((a, b) => (b.sentAt || b.updatedAt || 0) - (a.sentAt || a.updatedAt || 0))[0];
+    const dateLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const clone: EmailCampaign = {
+      ...latest,
+      id: `email_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      name: `${latest.name.replace(/\s*—\s*[A-Z][a-z]{2}\s+\d{1,2}$/, '')} — ${dateLabel}`,
+      status: 'draft',
+      blocks: JSON.parse(JSON.stringify(latest.blocks || [])),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      sentAt: undefined,
+      scheduledAt: undefined,
+      sendAt: null,
+      retryCount: undefined,
+      lastError: undefined,
+    };
+    try {
+      await firestore.saveEmailCampaign(clone);
+      setCampaigns(prev => [clone, ...prev]);
+      setActiveCampaign(clone);
+      showToast('Started new draft from your last sent email!', 'success');
+    } catch (e: any) {
+      console.error('[ToolsView] Failed to start from last sent:', e);
+      showToast(`Failed to clone email: ${e?.message || 'Unknown error'}`, 'error');
+    }
+  };
+
+  const handleSaveAsTemplate = async (campaign: EmailCampaign) => {
+    const defaultName = campaign.name || campaign.subject || 'Church Email Template';
+    const name = window.prompt('Save as reusable template — enter a template name:', defaultName);
+    if (!name || !name.trim()) return;
+    const now = Date.now();
+    const tpl: SavedEmailTemplate = {
+      id: `tpl_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      churchId,
+      name: name.trim().slice(0, 200),
+      category: 'saved',
+      description: campaign.subject ? `Saved from "${campaign.subject}"` : 'Saved church template',
+      subject: (campaign.subject || '').slice(0, 300),
+      previewText: (campaign.previewText || '').slice(0, 500),
+      blocks: Array.isArray(campaign.blocks) ? JSON.parse(JSON.stringify(campaign.blocks)) : [],
+      templateSettings: campaign.templateSettings ? JSON.parse(JSON.stringify(campaign.templateSettings)) : undefined,
+      createdBy: currentUser?.email || currentUserId || 'staff',
+      createdAt: now,
+      updatedAt: now,
+    };
+    try {
+      await firestore.saveEmailTemplate(tpl);
+      setSavedTemplates(prev => [tpl, ...prev]);
+      showToast(`Saved "${tpl.name}" to your template library!`, 'success');
+    } catch (e: any) {
+      console.error('[ToolsView] Failed to save template:', e);
+      showToast(`Failed to save template: ${e?.message || 'Unknown error'}`, 'error');
+    }
+  };
+
+  const handleDeleteSavedTemplate = async (templateId: string) => {
+    try {
+      await firestore.deleteEmailTemplate(templateId);
+      setSavedTemplates(prev => prev.filter(t => t.id !== templateId));
+      showToast('Template deleted.');
+    } catch (e: any) {
+      console.error('[ToolsView] Failed to delete template:', e);
+      showToast(`Failed to delete template: ${e?.message || 'Unknown error'}`, 'error');
     }
   };
 
@@ -2732,6 +2913,7 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
                 onLogoUploaded={logoUrl => onUpdateChurch?.({ logoUrl })}
                 onLogoRemoved={() => onUpdateChurch?.({ logoUrl: undefined })}
                 onBrandKitSaved={emailBrandKit => onUpdateChurch?.({ emailBrandKit })}
+                onSaveAsTemplate={handleSaveAsTemplate}
               />
             </>
           ) : (
@@ -2807,9 +2989,26 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
                     onPreview={c => setPreviewCampaign(c)}
                     onDelete={handleDelete}
                     onDuplicate={handleDuplicate}
+                    onSaveAsTemplate={handleSaveAsTemplate}
+                    onStartFromLastSent={handleStartFromLastSent}
+                    onOpenGallery={() => setShowTemplateGallery(true)}
                     onCreate={() => setShowNewModal(true)}
                     setIsQuickSendOpen={setShowQuickSendModal}
                   />
+                  {showTemplateGallery && (
+                    <EmailTemplateGalleryModal
+                      church={church}
+                      savedTemplates={savedTemplates}
+                      defaultSettings={DEFAULT_TEMPLATE}
+                      onUseTemplate={handleCreateFromTemplate}
+                      onStartBlank={() => {
+                        setShowTemplateGallery(false);
+                        setShowNewModal(true);
+                      }}
+                      onDeleteSaved={handleDeleteSavedTemplate}
+                      onClose={() => setShowTemplateGallery(false)}
+                    />
+                  )}
                 </>
               )}
             </div>

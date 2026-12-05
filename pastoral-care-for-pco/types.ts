@@ -1563,6 +1563,24 @@ export interface EmailCampaign {
     updatedAt: number;
 }
 
+/** Reusable church-scoped email template saved by staff in `email_templates`. */
+export interface SavedEmailTemplate {
+    id: string;
+    churchId: string;
+    name: string;
+    category?: string;
+    description?: string;
+    subject?: string;
+    previewText?: string;
+    blocks?: any[];
+    contentType?: 'blocks' | 'text' | 'html';
+    content?: string;
+    templateSettings?: TemplateSettings;
+    createdBy?: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
 export interface Ministry {
     id: string;
     churchId: string;

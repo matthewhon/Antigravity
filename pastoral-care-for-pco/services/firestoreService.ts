@@ -1332,6 +1332,37 @@ class FirestoreService {
       } catch (e) { this.handleFirestoreError(e); }
   }
 
+  // --- Saved Email Templates ---
+
+  async getEmailTemplates(churchId: string): Promise<import('../types').SavedEmailTemplate[]> {
+      try {
+          const q = query(collection(db, 'email_templates'), where('churchId', '==', churchId));
+          const snapshot = await getDocs(q);
+          return snapshot.docs
+              .map(d => d.data() as import('../types').SavedEmailTemplate)
+              .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+      } catch (e) {
+          console.error('[FirestoreService] getEmailTemplates failed:', e);
+          return [];
+      }
+  }
+
+  async saveEmailTemplate(template: import('../types').SavedEmailTemplate): Promise<void> {
+      try {
+          const clean = JSON.parse(JSON.stringify(template));
+          await setDoc(doc(db, 'email_templates', template.id), clean);
+      } catch (e) {
+          console.error('[FirestoreService] saveEmailTemplate failed:', e);
+          throw e;
+      }
+  }
+
+  async deleteEmailTemplate(templateId: string): Promise<void> {
+      try {
+          await deleteDoc(doc(db, 'email_templates', templateId));
+      } catch (e) { this.handleFirestoreError(e); }
+  }
+
   // --- Email Unsubscribes ---
 
   async getEmailUnsubscribes(churchId: string): Promise<import('../types').EmailUnsubscribe[]> {
