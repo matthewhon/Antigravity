@@ -4,6 +4,15 @@ import { refreshCampaignBlocks } from './emailScheduler';
 import { fireAndForgetEmailNote } from './pcoNotes';
 import { resolveEmailProvider, recordEmailUsage } from './emailProvider.js';
 import { resolveMergeTags } from './mergeTags';
+import {
+    PcoEventCardLayout,
+    PcoEventButtonStyle,
+    parseEventDateBadge,
+    hexToRgba,
+    buildDirectionsUrl,
+    getEffectiveEventLocation,
+    stripHtmlTags,
+} from '../services/pcoEventCard';
 
 // ─── SendGrid v3 raw send helper ─────────────────────────────────────────────
 // We use fetch() directly instead of @sendgrid/mail so we can set the
@@ -227,14 +236,116 @@ export function renderBlocksToHtml(blocks: any[], templateSettings: any, unsubsc
                   </table>
                 </div>`;
             }
-            // PCO content cards
+            // PCO Event & Registration cards (Butter-inspired 4-layout system)
             case 'pco_registration':
+            case 'pco_event': {
+                const c = block.content || {};
+                const layout: PcoEventCardLayout = c.cardLayout || 'featured';
+                const showImage = c.showImage !== false;
+                const buttonStyle: PcoEventButtonStyle = c.buttonStyle || 'solid';
+                const btnText = c.buttonText || (block.type === 'pco_registration' ? 'Register Now' : 'Learn More');
+                const location = getEffectiveEventLocation(c, block.type);
+                const showDirections = c.showDirections !== undefined ? Boolean(c.showDirections && location) : Boolean(location && block.type === 'pco_event');
+                const badge = parseEventDateBadge(c.date, c.startsAt);
+                const dateLine = [c.date, c.time].filter(Boolean).join(' &middot; ');
+                const desc = stripHtmlTags(c.description);
+                const accent = primaryColor || '#4f46e5';
+                const btnBg = buttonStyle === 'tinted' ? hexToRgba(accent, 0.12) : accent;
+                const btnColor = buttonStyle === 'tinted' ? accent : '#ffffff';
+                const softTint = hexToRgba(accent, 0.09);
+                const softBorder = hexToRgba(accent, 0.22);
+
+                const directionsFooterHtml = showDirections && location
+                    ? `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border-top:1px solid #f1f5f9;">
+                         <tr>
+                           <td style="padding:10px 18px;font-family:${fontFamily};font-size:12px;color:#64748b;">&#128205; ${location}</td>
+                           <td align="right" style="padding:10px 18px;white-space:nowrap;">
+                             <a href="${buildDirectionsUrl(location)}" target="_blank" rel="noopener noreferrer" style="font-family:${fontFamily};font-size:12px;font-weight:600;color:${accent};text-decoration:none;">Get directions &rsaquo;</a>
+                           </td>
+                         </tr>
+                       </table>`
+                    : '';
+
+                if (layout === 'date_badge') {
+                    const metaParts = [c.time, location].filter(Boolean).join(' &middot; ');
+                    return `<div style="border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;margin-bottom:16px;background:#ffffff;">
+                      <table width="100%" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td width="72" valign="top" style="padding:18px 0 18px 18px;">
+                            <table width="56" cellpadding="0" cellspacing="0" style="background:${softTint};border:1px solid ${softBorder};border-radius:12px;">
+                              <tr>
+                                <td align="center" style="padding:8px 4px 2px;font-family:${fontFamily};font-size:10px;font-weight:800;letter-spacing:0.08em;color:${accent};text-transform:uppercase;line-height:1.2;">${badge ? badge.month : 'EVENT'}</td>
+                              </tr>
+                              <tr>
+                                <td align="center" style="padding:0 4px 8px;font-family:${fontFamily};font-size:22px;font-weight:900;color:#0f172a;line-height:1.15;">${badge ? badge.day : '&bull;'}</td>
+                              </tr>
+                            </table>
+                          </td>
+                          <td valign="top" style="padding:18px 18px 18px 12px;">
+                            <div style="font-family:${fontFamily};font-size:17px;font-weight:800;color:#0f172a;line-height:1.25;">${c.name || 'Untitled Event'}</div>
+                            ${metaParts ? `<div style="font-family:${fontFamily};font-size:13px;color:#64748b;margin-top:4px;">${metaParts}</div>` : ''}
+                            ${desc ? `<div style="font-family:${fontFamily};font-size:13.5px;color:#475569;line-height:1.55;margin-top:8px;">${desc}</div>` : ''}
+                            ${c.url ? `<div style="margin-top:12px;"><a href="${c.url}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:9px 18px;background:${btnBg};color:${btnColor};border-radius:10px;text-decoration:none;font-family:${fontFamily};font-size:13px;font-weight:700;">${btnText} &rsaquo;</a></div>` : ''}
+                          </td>
+                        </tr>
+                      </table>
+                      ${directionsFooterHtml}
+                    </div>`;
+                }
+
+                if (layout === 'side_photo') {
+                    return `<div style="border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;margin-bottom:16px;background:#ffffff;">
+                      <table width="100%" cellpadding="0" cellspacing="0">
+                        <tr>
+                          ${showImage && c.imageUrl ? `<td width="136" valign="top" style="padding:18px 0 18px 18px;"><img src="${c.imageUrl}" alt="${c.name || ''}" width="120" style="width:120px;height:120px;object-fit:cover;border-radius:12px;display:block;" /></td>` : ''}
+                          <td valign="top" style="padding:18px ${showImage && c.imageUrl ? '18px 18px 14px' : '18px'};">
+                            ${dateLine ? `<div style="font-family:${fontFamily};font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:${accent};margin-bottom:3px;">${dateLine}</div>` : ''}
+                            <div style="font-family:${fontFamily};font-size:17px;font-weight:800;color:#0f172a;line-height:1.25;">${c.name || 'Untitled Event'}</div>
+                            ${location ? `<div style="font-family:${fontFamily};font-size:12.5px;color:#64748b;margin-top:4px;">${location}</div>` : ''}
+                            ${desc ? `<div style="font-family:${fontFamily};font-size:13.5px;color:#475569;line-height:1.5;margin-top:6px;">${desc}</div>` : ''}
+                            ${c.url ? `<div style="margin-top:12px;"><a href="${c.url}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:9px 18px;background:${btnBg};color:${btnColor};border-radius:10px;text-decoration:none;font-family:${fontFamily};font-size:13px;font-weight:700;">${btnText} &rsaquo;</a></div>` : ''}
+                          </td>
+                        </tr>
+                      </table>
+                      ${directionsFooterHtml}
+                    </div>`;
+                }
+
+                if (layout === 'compact') {
+                    return `<div style="border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;margin-bottom:16px;background:#ffffff;">
+                      <table width="100%" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td valign="middle" style="padding:14px 18px;">
+                            ${dateLine ? `<div style="font-family:${fontFamily};font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:${accent};">${dateLine}</div>` : ''}
+                            <div style="font-family:${fontFamily};font-size:15.5px;font-weight:700;color:#0f172a;margin-top:2px;">${c.name || 'Untitled Event'}</div>
+                            ${location ? `<div style="font-family:${fontFamily};font-size:12.5px;color:#64748b;margin-top:2px;">${location}</div>` : ''}
+                          </td>
+                          ${c.url ? `<td align="right" valign="middle" style="padding:14px 18px 14px 8px;white-space:nowrap;"><a href="${c.url}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:8px 16px;background:${btnBg};color:${btnColor};border-radius:999px;text-decoration:none;font-family:${fontFamily};font-size:12.5px;font-weight:700;">${btnText} &rsaquo;</a></td>` : ''}
+                        </tr>
+                      </table>
+                      ${directionsFooterHtml}
+                    </div>`;
+                }
+
+                // Default: 'featured'
+                return `<div style="border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;margin-bottom:16px;background:#ffffff;">
+                  ${showImage && c.imageUrl ? `<img src="${c.imageUrl}" alt="${c.name || ''}" style="width:100%;height:auto;display:block;" />` : ''}
+                  <div style="padding:20px 20px 18px;">
+                    ${dateLine ? `<div style="margin-bottom:8px;"><span style="display:inline-block;font-family:${fontFamily};font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:${accent};background:${softTint};padding:4px 10px;border-radius:999px;">${dateLine}</span></div>` : ''}
+                    <div style="font-family:${fontFamily};font-size:19px;font-weight:800;color:#0f172a;line-height:1.25;">${c.name || 'Untitled Event'}</div>
+                    ${location ? `<div style="font-family:${fontFamily};font-size:13px;color:#64748b;margin-top:6px;">${location}</div>` : ''}
+                    ${desc ? `<div style="font-family:${fontFamily};font-size:14px;color:#475569;line-height:1.6;margin-top:10px;">${desc}</div>` : ''}
+                    ${c.url ? `<div style="margin-top:16px;"><a href="${c.url}" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;padding:11px 20px;background:${btnBg};color:${btnColor};border-radius:12px;text-decoration:none;font-family:${fontFamily};font-size:14px;font-weight:700;">${btnText}</a></div>` : ''}
+                  </div>
+                  ${directionsFooterHtml}
+                </div>`;
+            }
+            // PCO content cards (Groups & Announcements)
             case 'pco_group':
-            case 'pco_event':
             case 'pco_announcement': {
                 const c = block.content || {};
                 const strip = (h: string) => (h || '').replace(/<[^>]*>/g, '').trim();
-                const btnText = c.buttonText || (block.type === 'pco_group' ? 'Join Group' : (block.type === 'pco_registration' ? 'Register Now' : 'Learn More'));
+                const btnText = c.buttonText || (block.type === 'pco_group' ? 'Join Group' : 'Learn More');
                 return `
                   <div style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-bottom:16px;background:#fff;">
                     ${c.imageUrl ? `<img src="${c.imageUrl}" alt="${c.name || ''}" style="width:100%;height:auto;display:block;" />` : ''}

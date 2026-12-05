@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Search, Loader2, CalendarDays, Users, ClipboardList, CheckSquare, Square, Megaphone } from 'lucide-react';
 import { pcoService } from '../services/pcoService';
 import { EmailBlock } from './EmailBuilder';
+import { formatPcoEventTime } from '../services/pcoEventCard';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -12,6 +13,9 @@ interface PcoItem {
   name: string;
   description?: string;
   date?: string;       // formatted display date
+  startsAt?: string;   // raw ISO timestamp for date badge & time
+  time?: string;       // formatted time e.g. "9:00 AM"
+  location?: string;   // event venue / address
   imageUrl?: string;
   meta?: string;       // e.g. "32 members", "Public"
   url?: string;
@@ -46,20 +50,23 @@ const firstImageUrl = (attrs: any): string | undefined => {
 // Map a raw PCO Registrations API Signup item into our flat PcoItem shape.
 // The Signup resource uses: name, description, logo_url, open_at, close_at, archived, new_registration_url
 // (Event dates live in related SignupTime resources and are attached to item.attributes.starts_at)
-const mapRegistration = (item: any): PcoItem => ({
-  id: item.id,
-  name: item.attributes?.name || 'Unnamed Event',
-  description: item.attributes?.description || '',
-  date: (() => {
-    const start = item.attributes?.starts_at || item.attributes?.open_at || item.attributes?.close_at;
-    return start ? formatDate(start) : '';
-  })(),
-  imageUrl: firstImageUrl(item.attributes),
-  meta: item.attributes?.archived ? 'Archived' : 'Active registration',
-  url: item.attributes?.new_registration_url || (item.id ? `https://registrations.planningcenteronline.com/events/${item.id}` : undefined),
-  buttonText: 'Register Now',
-  raw: item
-});
+const mapRegistration = (item: any): PcoItem => {
+  const start = item.attributes?.starts_at || item.attributes?.open_at || item.attributes?.close_at;
+  return {
+    id: item.id,
+    name: item.attributes?.name || 'Unnamed Event',
+    description: item.attributes?.description || '',
+    date: start ? formatDate(start) : '',
+    startsAt: start || undefined,
+    time: formatPcoEventTime(start),
+    location: item.attributes?.location || '',
+    imageUrl: firstImageUrl(item.attributes),
+    meta: item.attributes?.archived ? 'Archived' : 'Active registration',
+    url: item.attributes?.new_registration_url || (item.id ? `https://registrations.planningcenteronline.com/events/${item.id}` : undefined),
+    buttonText: 'Register Now',
+    raw: item
+  };
+};
 
 
 const mapGroup = (item: any): PcoItem => ({
@@ -73,20 +80,23 @@ const mapGroup = (item: any): PcoItem => ({
   raw: item
 });
 
-const mapCalendar = (item: any): PcoItem => ({
-  id: item.id,
-  name: item.attributes?.name || 'Unnamed Event',
-  description: item.attributes?.description || '',
-  date: (() => {
-    const start = item.attributes?.starts_at || item.attributes?.start_time;
-    return start ? formatDate(start) : '';
-  })(),
-  imageUrl: item.attributes?.image_url,
-  meta: item.attributes?.location || '',
-  url: item.attributes?.registration_url || item.attributes?.app_info?.desktop_url,
-  buttonText: 'Learn More',
-  raw: item
-});
+const mapCalendar = (item: any): PcoItem => {
+  const start = item.attributes?.starts_at || item.attributes?.start_time;
+  return {
+    id: item.id,
+    name: item.attributes?.name || 'Unnamed Event',
+    description: item.attributes?.description || '',
+    date: start ? formatDate(start) : '',
+    startsAt: start || undefined,
+    time: formatPcoEventTime(start),
+    location: item.attributes?.location || '',
+    imageUrl: item.attributes?.image_url,
+    meta: item.attributes?.location || '',
+    url: item.attributes?.registration_url || item.attributes?.app_info?.desktop_url,
+    buttonText: 'Learn More',
+    raw: item
+  };
+};
 
 const mapAnnouncement = (item: any): PcoItem => ({
   id: item.id,
@@ -112,10 +122,19 @@ const buildBlock = (tab: PcoTab, item: PcoItem, selected: boolean): EmailBlock =
       name: item.name,
       description: item.description,
       date: item.date,
+      startsAt: item.startsAt,
+      time: item.time,
+      location: item.location,
       imageUrl: item.imageUrl,
       meta: item.meta,
       url: item.url,
       buttonText: item.buttonText || (type === 'pco_group' ? 'Join Group' : (type === 'pco_registration' ? 'Register Now' : 'Learn More')),
+      ...(type === 'pco_event' || type === 'pco_registration' ? {
+        cardLayout: 'featured',
+        showImage: true,
+        showDirections: Boolean(item.location?.trim()),
+        buttonStyle: 'solid',
+      } : {}),
       pcoId: item.id
     }
   };

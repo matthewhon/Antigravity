@@ -2,8 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { EmailBlock, ColumnLayout } from './EmailBuilder';
 import { TemplateSettings, ServicePlanSnapshot } from '../types';
 import { AnalyticsWidgetBlock, AnalyticsWidgetId } from './DataChartSelector';
-import { CalendarDays, Users, ClipboardList, Image as ImageIcon, Megaphone, Folder, ChevronDown } from 'lucide-react';
+import { CalendarDays, Users, ClipboardList, Image as ImageIcon, Megaphone, Folder, ChevronDown, MapPin, Clock } from 'lucide-react';
 import { sanitizeHtml } from '../services/sanitizeHtml';
+import {
+  PcoEventCardLayout,
+  PcoEventButtonStyle,
+  parseEventDateBadge,
+  hexToRgba,
+  buildDirectionsUrl,
+  getEffectiveEventLocation,
+  stripHtmlTags,
+} from '../services/pcoEventCard';
 
 // ─── YouTube helper ───────────────────────────────────────────────────────────
 
@@ -415,10 +424,302 @@ const PcoServicePlanCard = ({ block, primaryColor, textColor }: { block: EmailBl
 // Rich card for PCO Registration / Group / Calendar event blocks
 const PcoContentCard = ({ block, primaryColor }: { block: EmailBlock; primaryColor: string }) => {
   const c = block.content || {};
+  const isEventLike = block.type === 'pco_event' || block.type === 'pco_registration';
   const Icon = block.type === 'pco_group' ? Users : (block.type === 'pco_registration' || block.type === 'pco_form') ? ClipboardList : block.type === 'pco_announcement' ? Megaphone : CalendarDays;
-  // Strip tags helper for plain-text contexts
-  const stripTags = (html: string) => html.replace(/<[^>]*>/g, '').trim();
+  const accent = primaryColor || '#4f46e5';
   const btnText = c.buttonText || (block.type === 'pco_group' ? 'Join Group' : (block.type === 'pco_registration' ? 'Register Now' : 'Learn More'));
+
+  if (isEventLike) {
+    const layout: PcoEventCardLayout = c.cardLayout || 'featured';
+    const showImage = c.showImage !== false;
+    const buttonStyle: PcoEventButtonStyle = c.buttonStyle || 'solid';
+    const location = getEffectiveEventLocation(c, block.type);
+    const showDirections = c.showDirections !== undefined ? Boolean(c.showDirections && location) : Boolean(location && block.type === 'pco_event');
+    const badge = parseEventDateBadge(c.date, c.startsAt);
+    const dateLine = [c.date, c.time].filter(Boolean).join(' · ');
+
+    const btnBg = buttonStyle === 'tinted' ? hexToRgba(accent, 0.12) : accent;
+    const btnColor = buttonStyle === 'tinted' ? accent : '#ffffff';
+    const softTint = hexToRgba(accent, 0.09);
+    const softBorder = hexToRgba(accent, 0.22);
+
+    const directionsFooter = showDirections && location ? (
+      <div
+        style={{
+          padding: '10px 18px',
+          background: '#f8fafc',
+          borderTop: '1px solid #f1f5f9',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          fontSize: 12,
+        }}
+      >
+        <span style={{ color: '#64748b', display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <MapPin size={13} style={{ flexShrink: 0, color: '#94a3b8' }} />
+          {location}
+        </span>
+        <a
+          href={buildDirectionsUrl(location)}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: accent, fontWeight: 600, textDecoration: 'none', flexShrink: 0 }}
+        >
+          Get directions ›
+        </a>
+      </div>
+    ) : null;
+
+    if (layout === 'date_badge') {
+      return (
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 16, overflow: 'hidden', background: '#ffffff', marginBottom: 4, boxShadow: '0 1px 3px rgba(15,23,42,0.04)' }}>
+          <div style={{ padding: '18px', display: 'flex', alignItems: 'flex-start', gap: 16 }}>
+            <div
+              style={{
+                width: 56,
+                flexShrink: 0,
+                borderRadius: 12,
+                background: softTint,
+                border: `1px solid ${softBorder}`,
+                padding: '8px 4px',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', color: accent, textTransform: 'uppercase', lineHeight: 1.2 }}>
+                {badge ? badge.month : 'EVENT'}
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 900, color: '#0f172a', lineHeight: 1.15, marginTop: 2 }}>
+                {badge ? badge.day : '•'}
+              </div>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 17, fontWeight: 800, color: '#0f172a', letterSpacing: '-0.015em', lineHeight: 1.25 }}>
+                {c.name || 'Untitled Event'}
+              </div>
+              {(c.time || location) && (
+                <div style={{ fontSize: 13, color: '#64748b', marginTop: 5, display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'center' }}>
+                  {c.time && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Clock size={12} style={{ color: '#94a3b8' }} /> {c.time}
+                    </span>
+                  )}
+                  {location && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <MapPin size={12} style={{ color: '#94a3b8' }} /> {location}
+                    </span>
+                  )}
+                </div>
+              )}
+              {c.description && (
+                <div
+                  style={{ fontSize: 13.5, color: '#475569', lineHeight: 1.55, marginTop: 8 }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
+                />
+              )}
+              {c.url && (
+                <a
+                  href={c.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'inline-block',
+                    marginTop: 12,
+                    padding: '9px 18px',
+                    background: btnBg,
+                    color: btnColor,
+                    borderRadius: 10,
+                    textDecoration: 'none',
+                    fontSize: 13,
+                    fontWeight: 700,
+                  }}
+                >
+                  {btnText} ›
+                </a>
+              )}
+            </div>
+          </div>
+          {directionsFooter}
+        </div>
+      );
+    }
+
+    if (layout === 'side_photo') {
+      return (
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 16, overflow: 'hidden', background: '#ffffff', marginBottom: 4, boxShadow: '0 1px 3px rgba(15,23,42,0.04)' }}>
+          <div style={{ padding: '18px', display: 'flex', alignItems: 'flex-start', gap: 16 }}>
+            {showImage && (
+              c.imageUrl ? (
+                <img
+                  src={c.imageUrl}
+                  alt={c.name}
+                  style={{ width: 120, height: 120, objectFit: 'cover', borderRadius: 12, flexShrink: 0, display: 'block', background: '#f1f5f9' }}
+                  onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                />
+              ) : (
+                <div style={{ width: 120, height: 120, borderRadius: 12, flexShrink: 0, background: softTint, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon size={28} color={accent} />
+                </div>
+              )
+            )}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {dateLine && (
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: accent }}>
+                  {dateLine}
+                </div>
+              )}
+              <div style={{ fontSize: 17, fontWeight: 800, color: '#0f172a', letterSpacing: '-0.015em', lineHeight: 1.25, marginTop: dateLine ? 3 : 0 }}>
+                {c.name || 'Untitled Event'}
+              </div>
+              {location && (
+                <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <MapPin size={12} style={{ color: '#94a3b8' }} /> {location}
+                </div>
+              )}
+              {c.description && (
+                <div
+                  style={{ fontSize: 13.5, color: '#475569', lineHeight: 1.5, marginTop: 6 }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
+                />
+              )}
+              {c.url && (
+                <a
+                  href={c.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'inline-block',
+                    marginTop: 12,
+                    padding: '9px 18px',
+                    background: btnBg,
+                    color: btnColor,
+                    borderRadius: 10,
+                    textDecoration: 'none',
+                    fontSize: 13,
+                    fontWeight: 700,
+                  }}
+                >
+                  {btnText} ›
+                </a>
+              )}
+            </div>
+          </div>
+          {directionsFooter}
+        </div>
+      );
+    }
+
+    if (layout === 'compact') {
+      return (
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, overflow: 'hidden', background: '#ffffff', marginBottom: 4, boxShadow: '0 1px 2px rgba(15,23,42,0.03)' }}>
+          <div style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+            <div style={{ minWidth: 0 }}>
+              {dateLine && (
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: accent }}>
+                  {dateLine}
+                </div>
+              )}
+              <div style={{ fontSize: 15.5, fontWeight: 700, color: '#0f172a', marginTop: 2 }}>
+                {c.name || 'Untitled Event'}
+              </div>
+              {location && (
+                <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 2 }}>
+                  {location}
+                </div>
+              )}
+            </div>
+            {c.url && (
+              <a
+                href={c.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  flexShrink: 0,
+                  display: 'inline-block',
+                  padding: '8px 16px',
+                  background: btnBg,
+                  color: btnColor,
+                  borderRadius: 999,
+                  textDecoration: 'none',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
+                {btnText} ›
+              </a>
+            )}
+          </div>
+          {directionsFooter}
+        </div>
+      );
+    }
+
+    // Default: 'featured' (Butter-inspired modern card)
+    return (
+      <div style={{ border: '1px solid #e5e7eb', borderRadius: 16, overflow: 'hidden', background: '#ffffff', marginBottom: 4, boxShadow: '0 1px 3px rgba(15,23,42,0.04)' }}>
+        {showImage && (
+          c.imageUrl ? (
+            <img
+              src={c.imageUrl}
+              alt={c.name}
+              style={{ width: '100%', height: 'auto', display: 'block' }}
+              onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
+            />
+          ) : (
+            <div style={{ background: softTint, height: 84, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Icon size={30} color={accent} />
+            </div>
+          )
+        )}
+        <div style={{ padding: '20px 20px 18px' }}>
+          {dateLine && (
+            <div style={{ marginBottom: 8 }}>
+              <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: accent, background: softTint, padding: '4px 10px', borderRadius: 999 }}>
+                {dateLine}
+              </span>
+            </div>
+          )}
+          <div style={{ fontSize: 19, fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em', lineHeight: 1.25 }}>
+            {c.name || 'Untitled Event'}
+          </div>
+          {location && (
+            <div style={{ fontSize: 13, color: '#64748b', marginTop: 6, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <MapPin size={13} style={{ color: '#94a3b8' }} /> {location}
+            </div>
+          )}
+          {c.description && (
+            <div
+              style={{ fontSize: 14, color: '#475569', lineHeight: 1.6, marginTop: 10 }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
+            />
+          )}
+          {c.url && (
+            <a
+              href={c.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'block',
+                textAlign: 'center',
+                marginTop: 16,
+                padding: '11px 20px',
+                background: btnBg,
+                color: btnColor,
+                borderRadius: 12,
+                textDecoration: 'none',
+                fontSize: 14,
+                fontWeight: 700,
+              }}
+            >
+              {btnText}
+            </a>
+          )}
+        </div>
+        {directionsFooter}
+      </div>
+    );
+  }
+
   return (
     <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'hidden', background: '#fff', marginBottom: 4 }}>
       {c.imageUrl ? (
@@ -434,7 +735,7 @@ const PcoContentCard = ({ block, primaryColor }: { block: EmailBlock; primaryCol
         </div>
       )}
       <div style={{ padding: '12px 16px' }}>
-        {c.date && <div style={{ fontSize: 12, color: primaryColor, fontWeight: 600, marginBottom: 4 }}>{c.date}</div>}
+        {c.date && <div style={{ fontSize: 12, color: accent, fontWeight: 600, marginBottom: 4 }}>{c.date}</div>}
         <div style={{ fontSize: 16, fontWeight: 700, color: '#1e293b', marginBottom: 4 }}>{c.name}</div>
         {c.description && (
           <div
@@ -442,9 +743,9 @@ const PcoContentCard = ({ block, primaryColor }: { block: EmailBlock; primaryCol
             dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
           />
         )}
-        {c.meta && <div style={{ fontSize: 11, color: '#94a3b8' }}>{stripTags(c.meta)}</div>}
+        {c.meta && <div style={{ fontSize: 11, color: '#94a3b8' }}>{stripHtmlTags(c.meta)}</div>}
         {c.url && (
-          <a href={c.url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 10, padding: '8px 18px', background: primaryColor, color: '#fff', borderRadius: 8, textDecoration: 'none', fontSize: 13, fontWeight: 600 }}>{btnText}</a>
+          <a href={c.url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 10, padding: '8px 18px', background: accent, color: '#fff', borderRadius: 8, textDecoration: 'none', fontSize: 13, fontWeight: 600 }}>{btnText}</a>
         )}
       </div>
     </div>

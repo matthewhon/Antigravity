@@ -18,12 +18,22 @@ import { VariablePicker } from './VariablePicker';
 import { Poll, ChurchNote } from '../types';
 import { sanitizeHtml } from '../services/sanitizeHtml';
 import {
+  PCO_EVENT_CARD_LAYOUTS,
+  PcoEventCardLayout,
+  PcoEventButtonStyle,
+  parseEventDateBadge,
+  formatPcoEventTime,
+  buildDirectionsUrl,
+  getEffectiveEventLocation,
+  stripHtmlTags,
+} from '../services/pcoEventCard';
+import {
   Type, Heading as HeadingIcon, Image as ImageIcon, MousePointerClick, File,
   Minus, Video, Code, Users, Calendar, ClipboardList, GripVertical, Trash2,
   Copy, ChevronRight, ChevronDown, Palette, AlignLeft, AlignCenter, AlignRight, LayoutGrid, Plus,
   AtSign, Search, Loader2, X, ChevronUp, Bold, Italic, List, ListOrdered, Link, Upload, Images,
   Sparkles, Send, RotateCcw, Check, ChevronLeft, MessageSquare, FileText, Heart, Megaphone, DollarSign,
-  ArrowUpToLine, Folder, FolderClosed, FolderOpen, CheckSquare, Square, ExternalLink, Filter
+  ArrowUpToLine, Folder, FolderClosed, FolderOpen, CheckSquare, Square, ExternalLink, Filter, MapPin, Clock
 } from 'lucide-react';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -139,11 +149,198 @@ const BlockThumbnail: React.FC<{ block: EmailBlock }> = ({ block }) => {
         />
       );
     case 'pco_registration':
+    case 'pco_event': {
+      const layout: PcoEventCardLayout = c.cardLayout || 'featured';
+      const showImage = c.showImage !== false;
+      const buttonStyle: PcoEventButtonStyle = c.buttonStyle || 'solid';
+      const buttonText = c.buttonText || (block.type === 'pco_registration' ? 'Register Now' : 'Learn More');
+      const location = getEffectiveEventLocation(c, block.type);
+      const showDirections = c.showDirections !== undefined ? Boolean(c.showDirections && location) : Boolean(location && block.type === 'pco_event');
+      const badge = parseEventDateBadge(c.date, c.startsAt);
+      const dateLine = [c.date, c.time].filter(Boolean).join(' · ');
+      const ctaClass = buttonStyle === 'tinted'
+        ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100'
+        : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm';
+
+      if (layout === 'date_badge') {
+        return (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-xs">
+            <div className="p-3.5 flex items-start gap-3.5">
+              <div className="w-12 shrink-0 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-900/60 py-1.5 text-center">
+                <div className="text-[10px] font-extrabold tracking-wider text-indigo-600 dark:text-indigo-400 uppercase leading-tight">
+                  {badge ? badge.month : 'EVENT'}
+                </div>
+                <div className="text-lg font-black text-slate-900 dark:text-white leading-tight">
+                  {badge ? badge.day : '•'}
+                </div>
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">{c.name || 'Untitled Event'}</div>
+                {(c.time || location) && (
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    {c.time && <span className="inline-flex items-center gap-1"><Clock size={11} /> {c.time}</span>}
+                    {location && <span className="inline-flex items-center gap-1"><MapPin size={11} /> {location}</span>}
+                  </div>
+                )}
+                {c.description && (
+                  <div
+                    className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2 mt-1.5"
+                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
+                  />
+                )}
+                {c.url && (
+                  <a
+                    href={c.url} target="_blank" rel="noopener noreferrer"
+                    onClick={e => e.stopPropagation()}
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors mt-2.5 ${ctaClass}`}
+                  >
+                    {buttonText} ›
+                  </a>
+                )}
+              </div>
+            </div>
+            {showDirections && location && (
+              <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-500 dark:text-slate-400 truncate inline-flex items-center gap-1"><MapPin size={11} className="shrink-0" /> {location}</span>
+                <a href={buildDirectionsUrl(location)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 hover:underline">Get directions ›</a>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (layout === 'side_photo') {
+        return (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-xs">
+            <div className="p-3.5 flex items-start gap-3.5">
+              {showImage && (
+                c.imageUrl ? (
+                  <img
+                    src={c.imageUrl}
+                    alt={c.name}
+                    className="w-24 h-24 rounded-xl object-cover shrink-0 bg-slate-100 dark:bg-slate-700"
+                    onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                  />
+                ) : (
+                  <div className="w-24 h-24 rounded-xl shrink-0 bg-gradient-to-br from-indigo-50 to-indigo-100 dark:from-indigo-900/30 dark:to-indigo-800/30 flex items-center justify-center">
+                    <Calendar size={22} className="text-indigo-400" />
+                  </div>
+                )
+              )}
+              <div className="flex-1 min-w-0">
+                {dateLine && (
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">{dateLine}</div>
+                )}
+                <div className="text-sm font-bold text-slate-900 dark:text-white tracking-tight mt-0.5">{c.name || 'Untitled Event'}</div>
+                {location && (
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 inline-flex items-center gap-1"><MapPin size={11} /> {location}</div>
+                )}
+                {c.description && (
+                  <div
+                    className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2 mt-1"
+                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
+                  />
+                )}
+                {c.url && (
+                  <a
+                    href={c.url} target="_blank" rel="noopener noreferrer"
+                    onClick={e => e.stopPropagation()}
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors mt-2 ${ctaClass}`}
+                  >
+                    {buttonText} ›
+                  </a>
+                )}
+              </div>
+            </div>
+            {showDirections && location && (
+              <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-500 dark:text-slate-400 truncate inline-flex items-center gap-1"><MapPin size={11} className="shrink-0" /> {location}</span>
+                <a href={buildDirectionsUrl(location)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 hover:underline">Get directions ›</a>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (layout === 'compact') {
+        return (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              {dateLine && <div className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wide">{dateLine}</div>}
+              <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{c.name || 'Untitled Event'}</div>
+              {location && <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{location}</div>}
+            </div>
+            {c.url && (
+              <a
+                href={c.url} target="_blank" rel="noopener noreferrer"
+                onClick={e => e.stopPropagation()}
+                className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${ctaClass}`}
+              >
+                {buttonText} ›
+              </a>
+            )}
+          </div>
+        );
+      }
+
+      // Default: 'featured' (Butter-inspired modern card)
+      return (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-800 shadow-xs">
+          {showImage && (
+            c.imageUrl ? (
+              <img
+                src={c.imageUrl}
+                alt={c.name}
+                className="w-full block h-auto"
+                onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
+              />
+            ) : (
+              <div className="w-full h-16 bg-gradient-to-r from-indigo-50 to-indigo-100 dark:from-indigo-900/30 dark:to-indigo-800/30 flex items-center justify-center">
+                <Calendar size={20} className="text-indigo-400" />
+              </div>
+            )
+          )}
+          <div className="p-4">
+            {dateLine && (
+              <div className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded-full mb-2">
+                {dateLine}
+              </div>
+            )}
+            <div className="text-base font-bold text-slate-900 dark:text-white tracking-tight">{c.name || 'Untitled Event'}</div>
+            {location && (
+              <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 inline-flex items-center gap-1">
+                <MapPin size={12} className="shrink-0" /> {location}
+              </div>
+            )}
+            {c.description && (
+              <div
+                className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed prose prose-xs max-w-none line-clamp-3 mt-1.5"
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.description) }}
+              />
+            )}
+            {c.url && (
+              <a
+                href={c.url} target="_blank" rel="noopener noreferrer"
+                onClick={e => e.stopPropagation()}
+                className={`w-full justify-center inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors mt-3 ${ctaClass}`}
+              >
+                {buttonText}
+              </a>
+            )}
+          </div>
+          {showDirections && location && (
+            <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-500 dark:text-slate-400 truncate inline-flex items-center gap-1"><MapPin size={11} className="shrink-0" /> {location}</span>
+              <a href={buildDirectionsUrl(location)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 hover:underline">Get directions ›</a>
+            </div>
+          )}
+        </div>
+      );
+    }
     case 'pco_group':
-    case 'pco_event':
     case 'pco_announcement': {
-      const stripTags = (html: string) => html?.replace(/<[^>]*>/g, '').trim() || '';
-      const buttonText = c.buttonText || (block.type === 'pco_group' ? 'Join Group' : (block.type === 'pco_registration' ? 'Register Now' : 'Learn More'));
+      const stripTags = stripHtmlTags;
+      const buttonText = c.buttonText || (block.type === 'pco_group' ? 'Join Group' : 'Learn More');
       return (
         <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-800">
           {/* Hero image — full width, natural aspect ratio */}
@@ -158,10 +355,8 @@ const BlockThumbnail: React.FC<{ block: EmailBlock }> = ({ block }) => {
             <div className="w-full h-16 bg-gradient-to-r from-indigo-100 to-indigo-200 dark:from-indigo-900/30 dark:to-indigo-800/30 flex items-center justify-center">
               {block.type === 'pco_group' ? (
                 <Users size={20} className="text-indigo-400" />
-              ) : block.type === 'pco_announcement' ? (
-                <Megaphone size={20} className="text-indigo-400" />
               ) : (
-                <Calendar size={20} className="text-indigo-400" />
+                <Megaphone size={20} className="text-indigo-400" />
               )}
             </div>
           )}
@@ -1493,13 +1688,84 @@ const InlineMediaEditor: React.FC<{
     );
   }
   if (['pco_group', 'pco_registration', 'pco_event', 'pco_announcement'].includes(block.type)) {
+    const isEventLike = block.type === 'pco_event' || block.type === 'pco_registration';
     const defaultBtnText = block.type === 'pco_group' ? 'Join Group' : block.type === 'pco_registration' ? 'Register Now' : 'Learn More';
     const typeLabel = block.type === 'pco_group' ? 'Group' : block.type === 'pco_registration' ? 'Registration' : block.type === 'pco_announcement' ? 'Announcement' : 'Event';
+    const currentLayout: PcoEventCardLayout = c.cardLayout || 'featured';
+    const currentButtonStyle: PcoEventButtonStyle = c.buttonStyle || 'solid';
+    const effectiveLocation = getEffectiveEventLocation(c, block.type);
+    const showImage = c.showImage !== false;
+    const showDirections = c.showDirections !== undefined ? Boolean(c.showDirections) : Boolean(effectiveLocation && block.type === 'pco_event');
+
     return (
       <div className="space-y-3 p-3" onClick={e => e.stopPropagation()}>
         <div className="text-[11px] text-slate-500 font-bold flex items-center justify-between">
           <span>Planning Center {typeLabel}: {c.name || 'Untitled'}</span>
         </div>
+
+        {/* Visual Card Style Picker for Events & Registrations */}
+        {isEventLike && (
+          <div>
+            <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Card Style</label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {PCO_EVENT_CARD_LAYOUTS.map(opt => {
+                const active = currentLayout === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onUpdate({ ...c, cardLayout: opt.value })}
+                    className={`flex flex-col items-center gap-1 px-2 py-2 rounded-xl border text-center transition ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-indigo-300'
+                    }`}
+                  >
+                    {/* Mini layout wireframe */}
+                    <div className="w-8 h-6 flex flex-col justify-center gap-0.5">
+                      {opt.value === 'featured' && (
+                        <>
+                          <div className="h-3 w-full rounded-sm bg-current opacity-25" />
+                          <div className="h-1 w-5 rounded-sm bg-current opacity-60" />
+                          <div className="h-1 w-full rounded-sm bg-current opacity-35" />
+                        </>
+                      )}
+                      {opt.value === 'date_badge' && (
+                        <div className="flex items-center gap-1">
+                          <div className="w-3 h-4 rounded-sm bg-current opacity-35 shrink-0" />
+                          <div className="flex-1 space-y-0.5">
+                            <div className="h-1 w-full rounded-sm bg-current opacity-60" />
+                            <div className="h-1 w-3 rounded-sm bg-current opacity-30" />
+                          </div>
+                        </div>
+                      )}
+                      {opt.value === 'side_photo' && (
+                        <div className="flex items-center gap-1">
+                          <div className="w-3.5 h-4 rounded-sm bg-current opacity-25 shrink-0" />
+                          <div className="flex-1 space-y-0.5">
+                            <div className="h-1 w-full rounded-sm bg-current opacity-60" />
+                            <div className="h-1 w-4 rounded-sm bg-current opacity-30" />
+                          </div>
+                        </div>
+                      )}
+                      {opt.value === 'compact' && (
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex-1 space-y-0.5">
+                            <div className="h-1 w-4 rounded-sm bg-current opacity-60" />
+                            <div className="h-1 w-3 rounded-sm bg-current opacity-30" />
+                          </div>
+                          <div className="w-2.5 h-2 rounded-full bg-current opacity-40 shrink-0" />
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-semibold leading-tight">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div>
           <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Title / Name</label>
           <input
@@ -1510,6 +1776,45 @@ const InlineMediaEditor: React.FC<{
             className="w-full text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
         </div>
+
+        {isEventLike && (
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Date</label>
+              <input
+                type="text"
+                value={c.date || ''}
+                onChange={e => onUpdate({ ...c, date: e.target.value })}
+                placeholder="e.g. Sep 7, 2026"
+                className="w-full text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Time</label>
+              <input
+                type="text"
+                value={c.time || ''}
+                onChange={e => onUpdate({ ...c, time: e.target.value })}
+                placeholder="e.g. 9:00 AM"
+                className="w-full text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+        )}
+
+        {isEventLike && (
+          <div>
+            <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Location / Address</label>
+            <input
+              type="text"
+              value={effectiveLocation}
+              onChange={e => onUpdate({ ...c, location: e.target.value, meta: block.type === 'pco_event' ? e.target.value : c.meta })}
+              placeholder="e.g. Main Sanctuary or 123 Oak St"
+              className="w-full text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Button Text</label>
@@ -1521,17 +1826,65 @@ const InlineMediaEditor: React.FC<{
               className="w-full text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
             />
           </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Meta / Subtitle</label>
-            <input
-              type="text"
-              value={c.meta || ''}
-              onChange={e => onUpdate({ ...c, meta: e.target.value })}
-              placeholder="e.g. 12 members"
-              className="w-full text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            />
-          </div>
+          {isEventLike ? (
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Button Style</label>
+              <div className="flex rounded-lg overflow-hidden border border-slate-200 dark:border-slate-600">
+                {(['solid', 'tinted'] as const).map(style => (
+                  <button
+                    key={style}
+                    type="button"
+                    onClick={() => onUpdate({ ...c, buttonStyle: style })}
+                    className={`flex-1 py-1.5 text-xs font-semibold capitalize transition ${
+                      currentButtonStyle === style
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-600'
+                    }`}
+                  >
+                    {style}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Meta / Subtitle</label>
+              <input
+                type="text"
+                value={c.meta || ''}
+                onChange={e => onUpdate({ ...c, meta: e.target.value })}
+                placeholder="e.g. 12 members"
+                className="w-full text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+          )}
         </div>
+
+        {isEventLike && (
+          <div className="flex flex-wrap items-center gap-4 pt-0.5">
+            {(currentLayout === 'featured' || currentLayout === 'side_photo') && (
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showImage}
+                  onChange={e => onUpdate({ ...c, showImage: e.target.checked })}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                Show image
+              </label>
+            )}
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showDirections}
+                onChange={e => onUpdate({ ...c, showDirections: e.target.checked })}
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              Show "Get directions" link
+            </label>
+          </div>
+        )}
+
         <div>
           <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Button URL / Link</label>
           <input
@@ -1950,6 +2303,9 @@ const PCO_PICK_CONFIG: Record<PcoPickType, {
         id: item.id,
         name: attrs.name || 'Unnamed',
         date: dateStr,
+        startsAt: targetDate || undefined,
+        time: formatPcoEventTime(targetDate),
+        location: attrs.location || '',
         imageUrl: attrs.logo_url,
         description: attrs.description,
         meta: attrs.archived ? 'Archived' : 'Active',
@@ -1980,6 +2336,9 @@ const PCO_PICK_CONFIG: Record<PcoPickType, {
       id: item.id,
       name: item.attributes?.name || 'Unnamed',
       date: item.attributes?.starts_at ? new Date(item.attributes.starts_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : undefined,
+      startsAt: item.attributes?.starts_at || undefined,
+      time: formatPcoEventTime(item.attributes?.starts_at),
+      location: item.attributes?.location || '',
       imageUrl: item.attributes?.image_url,
       description: item.attributes?.description,
       meta: item.attributes?.location || '',
@@ -2259,9 +2618,18 @@ const CollapsibleSectionBlockRenderer: React.FC<{
         headline: item.headline || item.name,
         description: item.description,
         date: item.date,
+        startsAt: item.startsAt,
+        time: item.time,
+        location: item.location,
         imageUrl: item.imageUrl,
         meta: item.meta,
         url: item.url || item.churchCenterUrl,
+        ...(type === 'pco_event' || type === 'pco_registration' ? {
+          cardLayout: 'featured',
+          showImage: true,
+          showDirections: Boolean(item.location?.trim()),
+          buttonStyle: 'solid',
+        } : {}),
         churchCenterUrl: item.churchCenterUrl,
         givingButtonText: item.givingButtonText || 'Give Online',
         pledgeButtonText: item.pledgeButtonText || 'Pledge Now',
@@ -3555,9 +3923,18 @@ export const EmailBuilder: React.FC<EmailBuilderProps> = ({
         headline: item.headline || item.name,
         description: item.description,
         date: item.date,
+        startsAt: item.startsAt,
+        time: item.time,
+        location: item.location,
         imageUrl: item.imageUrl,
         meta: item.meta,
         url: item.url || item.churchCenterUrl,
+        ...(type === 'pco_event' || type === 'pco_registration' ? {
+          cardLayout: 'featured',
+          showImage: true,
+          showDirections: Boolean(item.location?.trim()),
+          buttonStyle: 'solid',
+        } : {}),
         churchCenterUrl: item.churchCenterUrl,
         givingButtonText: item.givingButtonText || 'Give Online',
         pledgeButtonText: item.pledgeButtonText || 'Pledge Now',
