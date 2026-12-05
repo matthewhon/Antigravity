@@ -28,6 +28,16 @@ import {
   stripHtmlTags,
 } from '../services/pcoEventCard';
 import {
+  ChurchSectionBlockType,
+  CHURCH_SECTION_BLOCK_TYPES,
+  ChurchSectionTemplateDef,
+} from '../constants/churchSectionTemplates';
+import {
+  ChurchSectionPalette,
+  ChurchSectionPreview,
+  ChurchSectionEditor,
+} from './ChurchSectionBlocks';
+import {
   Type, Heading as HeadingIcon, Image as ImageIcon, MousePointerClick, File,
   Minus, Video, Code, Users, Calendar, ClipboardList, GripVertical, Trash2,
   Copy, ChevronRight, ChevronDown, Palette, AlignLeft, AlignCenter, AlignRight, LayoutGrid, Plus,
@@ -46,6 +56,7 @@ export type BlockType =
   | 'pastoral_care_chart' | 'data_chart'
   | 'columns'
   | 'collapsible_section'
+  | ChurchSectionBlockType
   // Bulletin-only embedded blocks
   | 'embedded_note' | 'embedded_poll' | 'embedded_form' | 'pco_giving_form';
 
@@ -103,6 +114,9 @@ const BLOCK_DEFS: { type: BlockType; label: string; icon: React.ReactNode; defau
 
 const BlockThumbnail: React.FC<{ block: EmailBlock }> = ({ block }) => {
   const c = block.content || {};
+  if (CHURCH_SECTION_BLOCK_TYPES.has(block.type)) {
+    return <ChurchSectionPreview type={block.type} content={c} />;
+  }
   switch (block.type) {
     case 'text':
     case 'header':
@@ -1990,7 +2004,8 @@ const INLINE_EDITABLE = new Set([
   'text', 'header', 'html', 'image', 'video', 'button', 'file',
   'embedded_note', 'embedded_poll', 'embedded_form',
   'pco_giving_form', 'pco_form', 'pco_pledge_campaign',
-  'pco_group', 'pco_registration', 'pco_event', 'pco_announcement'
+  'pco_group', 'pco_registration', 'pco_event', 'pco_announcement',
+  ...Array.from(CHURCH_SECTION_BLOCK_TYPES),
 ]);
 
 const SortableCanvasBlock: React.FC<{
@@ -2035,6 +2050,8 @@ const SortableCanvasBlock: React.FC<{
           <div className="p-3">
             {isTextBlock ? (
               <InlineTextEditor block={block} onUpdate={onUpdate} churchId={churchId} />
+            ) : CHURCH_SECTION_BLOCK_TYPES.has(block.type) ? (
+              <ChurchSectionEditor type={block.type} content={block.content} churchId={churchId} onUpdate={onUpdate} />
             ) : ['embedded_note', 'embedded_poll', 'embedded_form'].includes(block.type) ? (
               <EmbedBlockEditor block={block} onUpdate={onUpdate} churchId={churchId} />
             ) : (
@@ -3866,6 +3883,7 @@ export const EmailBuilder: React.FC<EmailBuilderProps> = ({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [quickPickType, setQuickPickType] = useState<PcoPickType | null>(null);
+  const [sidebarTab, setSidebarTab] = useState<'sections' | 'blocks'>('sections');
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const [addingBlockAtIndex, setAddingBlockAtIndex] = useState<number | 'end' | 'empty' | null>(null);
 
@@ -3908,6 +3926,17 @@ export const EmailBuilder: React.FC<EmailBuilderProps> = ({
     setBlocks(prev => insertBlockHelper(prev, newBlock, insertAfterIndex));
     setSelectedId(newBlock.id);
     return newBlock;
+  };
+
+  const addChurchSection = (def: ChurchSectionTemplateDef) => {
+    const clonedContent = JSON.parse(JSON.stringify(def.defaultContent || {}));
+    const newBlock: EmailBlock = {
+      id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      type: def.type,
+      content: clonedContent,
+    };
+    setBlocks(prev => insertBlockHelper(prev, newBlock));
+    setSelectedId(newBlock.id);
   };
 
   const deleteBlock = (id: string) => {
@@ -4005,24 +4034,49 @@ export const EmailBuilder: React.FC<EmailBuilderProps> = ({
       {/* ── Left Sidebar ── */}
       <div className="w-72 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 overflow-y-auto flex flex-col">
 
-        {/* Blocks grid */}
+        {/* Sections / Blocks switcher */}
         <div className="p-4">
-          <div className="flex items-center gap-1.5 mb-3">
-            <LayoutGrid size={13} className="text-slate-400" />
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Blocks</span>
+          <div className="flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 mb-3">
+            <button
+              type="button"
+              onClick={() => setSidebarTab('sections')}
+              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition ${
+                sidebarTab === 'sections'
+                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'
+              }`}
+            >
+              Church Sections
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab('blocks')}
+              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition ${
+                sidebarTab === 'blocks'
+                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'
+              }`}
+            >
+              Basic Blocks
+            </button>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {BLOCK_DEFS.map(def => (
-              <button
-                key={def.type}
-                onClick={() => addBlock(def)}
-                className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 hover:text-indigo-700 dark:hover:text-indigo-300 text-slate-600 dark:text-slate-400 transition group border border-transparent hover:border-indigo-200 dark:hover:border-indigo-700"
-              >
-                <span className="group-hover:scale-110 transition">{def.icon}</span>
-                <span className="text-[11px] font-medium">{def.label}</span>
-              </button>
-            ))}
-          </div>
+
+          {sidebarTab === 'sections' ? (
+            <ChurchSectionPalette onInsertSection={addChurchSection} />
+          ) : (
+            <div className="grid grid-cols-3 gap-2">
+              {BLOCK_DEFS.map(def => (
+                <button
+                  key={def.type}
+                  onClick={() => addBlock(def)}
+                  className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 hover:text-indigo-700 dark:hover:text-indigo-300 text-slate-600 dark:text-slate-400 transition group border border-transparent hover:border-indigo-200 dark:hover:border-indigo-700"
+                >
+                  <span className="group-hover:scale-110 transition">{def.icon}</span>
+                  <span className="text-[11px] font-medium">{def.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Layouts section */}

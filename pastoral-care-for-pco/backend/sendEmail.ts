@@ -13,6 +13,8 @@ import {
     getEffectiveEventLocation,
     stripHtmlTags,
 } from '../services/pcoEventCard';
+import { CHURCH_SECTION_BLOCK_TYPES } from '../constants/churchSectionTemplates';
+import { renderChurchSectionHtml } from './churchSectionHtml';
 
 // ─── SendGrid v3 raw send helper ─────────────────────────────────────────────
 // We use fetch() directly instead of @sendgrid/mail so we can set the
@@ -103,6 +105,7 @@ const SELF_CARD_EMAIL_BLOCKS = new Set([
     'pastoral_care_chart',
     'data_chart',
     'analytics_block',
+    ...Array.from(CHURCH_SECTION_BLOCK_TYPES),
 ]);
 
 export function renderBlocksToHtml(
@@ -179,6 +182,14 @@ export function renderBlocksToHtml(
     } else {
         bodyContent = (blocks || []).map((block: any) => {
             const renderBlockInner = (): string => {
+            if (CHURCH_SECTION_BLOCK_TYPES.has(block.type)) {
+                return renderChurchSectionHtml(block.type, block.content, {
+                    primaryColor,
+                    fontFamily,
+                    textColor,
+                    cardBg: bg,
+                }) || '';
+            }
             switch (block.type) {
             case 'header': {
                 // Tiptap content is already HTML (may contain <h1>–<h3>, <p>, etc.)

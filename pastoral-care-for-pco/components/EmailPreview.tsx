@@ -13,6 +13,8 @@ import {
   getEffectiveEventLocation,
   stripHtmlTags,
 } from '../services/pcoEventCard';
+import { CHURCH_SECTION_BLOCK_TYPES } from '../constants/churchSectionTemplates';
+import { ChurchSectionPreview } from './ChurchSectionBlocks';
 
 // ─── YouTube helper ───────────────────────────────────────────────────────────
 
@@ -123,6 +125,7 @@ const SELF_CARD_BLOCK_TYPES = new Set([
   'pco_service_plan',
   'pastoral_care_chart',
   'data_chart',
+  ...Array.from(CHURCH_SECTION_BLOCK_TYPES),
 ]);
 
 const resolveMergeTags = (html: string) => {
@@ -1033,6 +1036,9 @@ const RenderPreviewBlock: React.FC<{ block: EmailBlock; settings: TemplateSettin
   }
   if (block.type === 'collapsible_section') {
     return <InteractiveCollapsibleSection block={block} settings={settings} />;
+  }
+  if (CHURCH_SECTION_BLOCK_TYPES.has(block.type)) {
+    return <ChurchSectionPreview type={block.type} content={block.content} settings={settings} />;
   }
   if (block.type === 'pco_registration' || block.type === 'pco_group' || block.type === 'pco_event' || block.type === 'pco_announcement') {
     return <PcoContentCard block={block} primaryColor={settings.primaryColor} />;
