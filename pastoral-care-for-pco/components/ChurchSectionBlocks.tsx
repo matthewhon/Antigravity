@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Calendar, Clock, MapPin, Megaphone, Video, Heart, BookOpen, Images,
-  Plus, Trash2, Loader2, Play, Sparkles, Check, ExternalLink, RefreshCw
+  Plus, Trash2, Loader2, Play, Sparkles, Check, ExternalLink, RefreshCw, Upload, X
 } from 'lucide-react';
+import { storage, auth } from '../services/firebase';
+import { ref as storageRef, uploadBytesResumable, getDownloadURL, listAll } from 'firebase/storage';
 import {
   CHURCH_SECTION_CATEGORIES,
   CHURCH_SECTION_TEMPLATES,
@@ -678,7 +680,231 @@ export const ChurchSectionPreview: React.FC<{
   }
 };
 
-// ─── 3a. Live Giving & Budget Editor Subcomponent ─────────────────────────────
+// ─── 3a. Reusable Image Field (Upload + Church Media Library + URL) ───────────
+
+const SectionMediaLibraryModal: React.FC<{
+  churchId?: string;
+  onPick: (url: string) => void;
+  onClose: () => void;
+}> = ({ churchId, onPick, onClose }) => {
+  const [images, setImages] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const urls: string[] = [];
+      const seen = new Set<string>();
+      const add = (u?: string) => {
+        if (u && !seen.has(u)) {
+          seen.add(u);
+          urls.push(u);
+        }
+      };
+
+      if (churchId) {
+        try {
+          const files = await firestore.getTenantFiles(churchId);
+          files
+            .filter((f: any) => f.publicUrl && (f.mimeType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(f.originalName || '')))
+            .forEach((f: any) => add(f.publicUrl));
+        } catch (err) {
+          console.warn('[ChurchSectionBlocks] Failed to load tenant files:', err);
+        }
+      }
+
+      try {
+        const res = await listAll(storageRef(storage, 'email_images'));
+        const storageUrls = await Promise.all(res.items.map(item => getDownloadURL(item).catch(() => '')));
+        storageUrls.forEach(add);
+      } catch {
+        // Folder may not exist yet
+      }
+
+      if (!cancelled) {
+        setImages(urls);
+        setLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [churchId]);
+
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+          <h3 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+            <Images size={15} className="text-indigo-500" /> Church Media Library
+          </h3>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4">
+          {loading ? (
+            <div className="flex items-center justify-center py-12 text-slate-400 text-xs">
+              <Loader2 size={18} className="animate-spin mr-2" /> Loading images…
+            </div>
+          ) : images.length === 0 ? (
+            <div className="text-center py-12 text-slate-400 text-xs">
+              No images in your library yet. Use Upload to add your first image!
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-2.5">
+              {images.map((url, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => { onPick(url); onClose(); }}
+                  className="aspect-square rounded-xl overflow-hidden border-2 border-transparent hover:border-indigo-500 bg-slate-100 dark:bg-slate-800 transition"
+                >
+                  <img src={url} alt="" className="w-full h-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const SectionImageField: React.FC<{
+  label?: string;
+  value: string;
+  churchId?: string;
+  placeholder?: string;
+  onChange: (url: string) => void;
+  compact?: boolean;
+}> = ({ label, value, churchId, placeholder = 'https://…', onChange, compact = false }) => {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [showLibrary, setShowLibrary] = useState(false);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Please select an image file (PNG, JPG, WebP, GIF, etc.).');
+      return;
+    }
+    setUploading(true);
+    setProgress(0);
+    try {
+      const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const path = churchId
+        ? `tenants/${churchId}/uploads/${fileId}_${safeName}`
+        : `email_images/${Date.now()}_${safeName}`;
+      const sRef = storageRef(storage, path);
+      await new Promise<void>((resolve, reject) => {
+        const task = uploadBytesResumable(sRef, file, { contentType: file.type || 'image/jpeg' });
+        task.on(
+          'state_changed',
+          snap => {
+            if (snap.totalBytes > 0) setProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100));
+          },
+          reject,
+          () => resolve()
+        );
+      });
+      const url = await getDownloadURL(sRef);
+      if (churchId) {
+        try {
+          await firestore.saveTenantFile({
+            id: fileId,
+            churchId,
+            uploaderUid: auth.currentUser?.uid || 'system',
+            originalName: file.name,
+            mimeType: file.type || 'image/jpeg',
+            sizeBytes: file.size,
+            publicUrl: url,
+            gcsPath: path,
+            createdAt: Date.now(),
+            folder: 'email picture gallery',
+            tags: ['email'],
+          });
+        } catch (err) {
+          console.warn('[ChurchSectionBlocks] Failed to save tenant file metadata:', err);
+        }
+      }
+      onChange(url);
+    } catch (err) {
+      console.error('[ChurchSectionBlocks] Image upload failed:', err);
+      alert('Image upload failed. Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      {label && (
+        <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+          {label}
+        </label>
+      )}
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+
+      <div className="flex items-center gap-1.5">
+        {value && (
+          <img
+            src={value}
+            alt=""
+            className={`${compact ? 'w-7 h-7' : 'w-8 h-8'} rounded-lg object-cover shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-100`}
+            onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
+          />
+        )}
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={uploading}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-[11px] font-semibold shrink-0 transition disabled:opacity-60"
+        >
+          {uploading ? <Loader2 size={11} className="animate-spin" /> : <Upload size={11} />}
+          {uploading ? `${progress}%` : 'Upload'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowLibrary(true)}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold shrink-0 transition"
+        >
+          <Images size={11} /> Library
+        </button>
+        <input
+          type="text"
+          value={value || ''}
+          onChange={e => onChange(e.target.value)}
+          placeholder={placeholder}
+          className="flex-1 min-w-0 text-xs border border-slate-200 dark:border-slate-600 rounded-lg px-2 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            title="Clear image"
+            className="p-1 text-slate-400 hover:text-red-500 shrink-0"
+          >
+            <X size={13} />
+          </button>
+        )}
+      </div>
+
+      {showLibrary && (
+        <SectionMediaLibraryModal
+          churchId={churchId}
+          onPick={url => onChange(url)}
+          onClose={() => setShowLibrary(false)}
+        />
+      )}
+    </div>
+  );
+};
+
+// ─── 3b. Live Giving & Budget Editor Subcomponent ─────────────────────────────
 
 const BudgetUpdateLiveEditor: React.FC<{
   content: any;
@@ -1050,7 +1276,12 @@ export const ChurchSectionEditor: React.FC<{
           </div>
         </div>
         <div><label className={labelCls}>Title</label><input className={inputCls} value={content.title || ''} onChange={e => onUpdate({ ...content, title: e.target.value })} /></div>
-        <div><label className={labelCls}>Image URL</label><input className={inputCls} placeholder="https://..." value={content.imageUrl || ''} onChange={e => onUpdate({ ...content, imageUrl: e.target.value })} /></div>
+        <SectionImageField
+          label="Image"
+          value={content.imageUrl || ''}
+          churchId={churchId}
+          onChange={url => onUpdate({ ...content, imageUrl: url })}
+        />
         <div><label className={labelCls}>Body Copy</label><textarea rows={3} className={inputCls} value={content.body || ''} onChange={e => onUpdate({ ...content, body: e.target.value })} /></div>
         <div className="grid grid-cols-2 gap-2">
           <div><label className={labelCls}>Button Text</label><input className={inputCls} value={content.buttonText || ''} onChange={e => onUpdate({ ...content, buttonText: e.target.value })} /></div>
@@ -1091,10 +1322,13 @@ export const ChurchSectionEditor: React.FC<{
           <div><label className={labelCls}>Sign-off</label><input className={inputCls} value={content.signoff || ''} onChange={e => onUpdate({ ...content, signoff: e.target.value })} /></div>
           <div><label className={labelCls}>Author Name</label><input className={inputCls} value={content.authorName || ''} onChange={e => onUpdate({ ...content, authorName: e.target.value })} /></div>
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div><label className={labelCls}>Title / Role</label><input className={inputCls} value={content.authorTitle || ''} onChange={e => onUpdate({ ...content, authorTitle: e.target.value })} /></div>
-          <div><label className={labelCls}>Photo URL (optional)</label><input className={inputCls} value={content.avatarUrl || ''} onChange={e => onUpdate({ ...content, avatarUrl: e.target.value })} /></div>
-        </div>
+        <div><label className={labelCls}>Title / Role</label><input className={inputCls} value={content.authorTitle || ''} onChange={e => onUpdate({ ...content, authorTitle: e.target.value })} /></div>
+        <SectionImageField
+          label="Author Photo (optional)"
+          value={content.avatarUrl || ''}
+          churchId={churchId}
+          onChange={url => onUpdate({ ...content, avatarUrl: url })}
+        />
       </div>
     );
   }
@@ -1143,6 +1377,13 @@ export const ChurchSectionEditor: React.FC<{
           </div>
         )}
         <div><label className={labelCls}>YouTube / Video URL</label><input className={inputCls} placeholder="https://youtube.com/watch?v=..." value={content.videoUrl || ''} onChange={e => onUpdate({ ...content, videoUrl: e.target.value })} /></div>
+        <SectionImageField
+          label="Custom Thumbnail (optional — auto-fills from YouTube)"
+          value={content.thumbnailUrl || ''}
+          churchId={churchId}
+          placeholder="Leave blank to use YouTube thumbnail"
+          onChange={url => onUpdate({ ...content, thumbnailUrl: url })}
+        />
         <div className="grid grid-cols-2 gap-2">
           <div><label className={labelCls}>Series Eyebrow</label><input className={inputCls} value={content.series || ''} onChange={e => onUpdate({ ...content, series: e.target.value })} /></div>
           <div><label className={labelCls}>Button Text</label><input className={inputCls} value={content.buttonText || ''} onChange={e => onUpdate({ ...content, buttonText: e.target.value })} /></div>
@@ -1321,9 +1562,17 @@ export const ChurchSectionEditor: React.FC<{
           </div>
         </div>
         {photos.map((p, idx) => (
-          <div key={p.id || idx} className="flex items-center gap-2">
-            <input className={inputCls} placeholder={`Photo ${idx + 1} URL`} value={p.url || ''} onChange={e => updatePhoto(idx, { url: e.target.value })} />
-            <button type="button" onClick={() => onUpdate({ ...content, photos: photos.filter((_, i) => i !== idx) })} className="text-slate-400 hover:text-red-500 shrink-0"><Trash2 size={13} /></button>
+          <div key={p.id || idx} className="flex items-center gap-1.5">
+            <div className="flex-1 min-w-0">
+              <SectionImageField
+                value={p.url || ''}
+                churchId={churchId}
+                placeholder={`Photo ${idx + 1} URL`}
+                onChange={url => updatePhoto(idx, { url })}
+                compact
+              />
+            </div>
+            <button type="button" onClick={() => onUpdate({ ...content, photos: photos.filter((_, i) => i !== idx) })} className="text-slate-400 hover:text-red-500 shrink-0 p-1"><Trash2 size={13} /></button>
           </div>
         ))}
         <button type="button" onClick={() => onUpdate({ ...content, photos: [...photos, { id: `p_${Date.now()}`, url: '', alt: `Photo ${photos.length + 1}` }] })} className="w-full py-1.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-500 hover:text-indigo-600">+ Add Photo</button>
