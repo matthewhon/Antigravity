@@ -122,6 +122,11 @@ export interface AiWorkflowDraftStep {
     message?: string;
     emailSubject?: string;
     emailBody?: string;
+    emailPreviewText?: string;
+    emailTemplateId?: string;
+    emailTemplateName?: string;
+    emailBlocks?: any[];
+    emailTemplateSettings?: any;
     staffNote?: string;
 }
 

@@ -771,6 +771,7 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                 // Resolve registration event link placeholders {eventLink} or {registrationLink}
                 let bodyText = step.message || '';
                 let emailHtml = step.emailBody || '';
+                let resolvedEventLink = '';
 
                 if (wf.triggerEventId) {
                     try {
@@ -794,6 +795,7 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                             }
                         }
 
+                        resolvedEventLink = eventLink;
                         bodyText = bodyText.replace(/\{eventLink\}|\{registrationLink\}/gi, eventLink);
                         emailHtml = emailHtml.replace(/\{eventLink\}|\{registrationLink\}/gi, eventLink);
                     } catch (e: any) {
@@ -803,9 +805,14 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                     const churchSnap = await db.collection('churches').doc(churchId).get();
                     const subdomain = churchSnap.data()?.subdomain;
                     const eventLink = subdomain ? `https://${subdomain}.churchcenter.com/registrations` : 'https://churchcenter.com';
+                    resolvedEventLink = eventLink;
                     bodyText = bodyText.replace(/\{eventLink\}|\{registrationLink\}/gi, eventLink);
                     emailHtml = emailHtml.replace(/\{eventLink\}|\{registrationLink\}/gi, eventLink);
                 }
+
+                const resolvedEmailBlocks = Array.isArray(step.emailBlocks) && step.emailBlocks.length > 0
+                    ? JSON.parse(JSON.stringify(step.emailBlocks).replace(/\{eventLink\}|\{registrationLink\}/gi, resolvedEventLink))
+                    : undefined;
 
                 // ── Fire the step ─────────────────────────────────────────────
                 // Track whether the message was actually dispatched so the catch
@@ -830,16 +837,19 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                     messageSent = true;
 
                 } else if (channelType === 'email') {
-                    // Build minimal email campaign payload and call sendEmail
+                    // Build email payload (supports both rich block-based templates and plain emailBody)
                     if (personInfo.email) {
                         const { sendEmail } = await import('./sendEmail.js');
                         const fakeReq = {
                             body: {
                                 churchId,
-                                subject:     step.emailSubject || '(no subject)',
-                                htmlContent: emailHtml,
-                                toAddresses: [personInfo.email],
-                                personData:  { [personInfo.email]: personInfo },
+                                subject:          step.emailSubject || '(no subject)',
+                                htmlContent:      emailHtml,
+                                blocks:           resolvedEmailBlocks,
+                                templateSettings: step.emailTemplateSettings,
+                                previewText:      step.emailPreviewText,
+                                toAddresses:      [personInfo.email],
+                                personData:       { [personInfo.email]: personInfo },
                             }
                         } as any;
                         const fakeRes = createWorkflowFakeRes();

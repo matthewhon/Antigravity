@@ -2063,7 +2063,7 @@ export const sendEmail = async (req: any, res: any) => {
         return;
     }
 
-    const { campaignId, churchId, testEmail, collectionName, subject, htmlContent, toAddresses, personData } = req.body || {};
+    const { campaignId, churchId, testEmail, collectionName, subject, htmlContent, blocks: adHocBlocks, templateSettings: adHocTemplateSettings, previewText: adHocPreviewText, toAddresses, personData } = req.body || {};
     if (!churchId) {
         res.status(400).json({ error: 'Missing churchId' });
         return;
@@ -2126,13 +2126,38 @@ export const sendEmail = async (req: any, res: any) => {
             for (const email of toAddresses) {
                 const personInfo = (personData && personData[email]) || {};
                 const resolvedSubject = resolveMergeTags(subject || '', personInfo, churchData);
-                const resolvedBody = resolveMergeTags(htmlContent || '', personInfo, churchData);
+                let personalizedHtml: string;
 
-                const personalizedHtml = `
-                    <div style="font-family:sans-serif;font-size:15px;line-height:1.6;color:#1f2937;max-width:600px;margin:0 auto;padding:20px 0;">
-                        ${resolvedBody.replace(/\n/g, '<br />')}
-                    </div>
-                `;
+                if (Array.isArray(adHocBlocks) && adHocBlocks.length > 0) {
+                    const resolvedBlocks = JSON.parse(resolveMergeTags(JSON.stringify(adHocBlocks), personInfo, churchData));
+                    const resolvedPreview = adHocPreviewText ? resolveMergeTags(adHocPreviewText, personInfo, churchData) : '';
+                    const mergedSettings = {
+                        primaryColor: '#4f46e5',
+                        textColor: '#1f2937',
+                        backgroundColor: '#ffffff',
+                        canvasColor: '#f4f4f5',
+                        cardStyle: 'cards',
+                        headerStyle: 'minimal',
+                        fontFamily: 'sans-serif',
+                        ...(churchData?.emailBrandKit || {}),
+                        ...(adHocTemplateSettings || {}),
+                    };
+                    personalizedHtml = renderBlocksToHtml(
+                        resolvedBlocks,
+                        mergedSettings,
+                        '',
+                        'blocks',
+                        undefined,
+                        { previewText: resolvedPreview, churchLogoUrl: churchData?.logoUrl, churchName: churchData?.name }
+                    );
+                } else {
+                    const resolvedBody = resolveMergeTags(htmlContent || '', personInfo, churchData);
+                    personalizedHtml = `
+                        <div style="font-family:sans-serif;font-size:15px;line-height:1.6;color:#1f2937;max-width:600px;margin:0 auto;padding:20px 0;">
+                            ${resolvedBody.replace(/\n/g, '<br />')}
+                        </div>
+                    `;
+                }
 
                 if (churchId === 'c1') {
                     log.info(`[Simulation] Simulated sending ad-hoc email to ${email} with subject: ${resolvedSubject}`, 'system', { churchId }, churchId);

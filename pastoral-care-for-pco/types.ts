@@ -2636,6 +2636,11 @@ export interface SmsWorkflowStep {
     // -- Email ------------------------------------------------------------------
     emailSubject?: string;
     emailBody?: string;     // HTML or plain text body for the email step
+    emailPreviewText?: string;
+    emailTemplateId?: string;
+    emailTemplateName?: string;
+    emailBlocks?: any[];
+    emailTemplateSettings?: TemplateSettings;
     // -- Staff Reminder (staff_sms | staff_email) -----------------------------------------
     /** How the staff recipients are resolved. 'individuals' = named list, 'list' = PCO List, 'group' = PCO Group */
     staffTargetType?: 'individuals' | 'list' | 'group';
@@ -2736,6 +2741,11 @@ export interface WorkflowActionNode {
     // -- Email --------------------------------------------------------------
     emailSubject?: string;
     emailBody?: string;
+    emailPreviewText?: string;
+    emailTemplateId?: string;
+    emailTemplateName?: string;
+    emailBlocks?: any[];
+    emailTemplateSettings?: TemplateSettings;
     // -- Staff Reminder -----------------------------------------------------
     staffTargetType?: 'individuals' | 'list' | 'group';
     staffRecipients?: { name: string; phone?: string; email?: string }[];

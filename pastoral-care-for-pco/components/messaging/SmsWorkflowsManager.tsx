@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { auth, db as firebaseDb, storage } from '../../services/firebase';
 import { ref as storageRef, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import {
@@ -6,10 +6,11 @@ import {
     query, where, orderBy, limit, getDocs, getDoc, setDoc
 } from 'firebase/firestore';
 import { pcoService } from '../../services/pcoService';
+import { firestore } from '../../services/firestoreService';
 import {
     SmsKeyword, SmsWorkflow, SmsWorkflowStep, SmsWorkflowEnrollment, SmsTag,
     WorkflowChannelType, WorkflowNode, WorkflowActionNode, WorkflowDelayNode,
-    WorkflowBranchNode, TwilioPhoneNumber, RecipeCategory
+    WorkflowBranchNode, TwilioPhoneNumber, RecipeCategory, Church, SavedEmailTemplate, TemplateSettings
 } from '../../types';
 import {
     MessageSquare, Users, Plus, ArrowLeft, Trash2, Pencil, ChevronDown,
@@ -18,11 +19,29 @@ import {
     ChevronRight, RotateCcw, Mail, Tag, Upload, GitBranch, Info, ListPlus,
     Play, Beaker, Hand, ClipboardList, Cake, Gem, Ticket, Lightbulb,
     User as UserIcon, CircleCheck, Ban, Megaphone, Bell, Target, CalendarDays,
-    MailOpen, StickyNote, Timer, CalendarClock, Cog, Globe2
+    MailOpen, StickyNote, Timer, CalendarClock, Cog, Globe2, LayoutTemplate
 } from 'lucide-react';
 import { ToolPage, ToolHeader, ToolButton, ToolEmptyState } from '../tool-shell';
 import { RecipeLibraryModal } from '../RecipeLibraryModal';
 import { VariablePicker } from '../VariablePicker';
+import type { SelectedEmailTemplatePayload } from '../EmailTemplateGalleryModal';
+
+const EmailTemplateGalleryModal = lazy(() => import('../EmailTemplateGalleryModal').then(m => ({ default: m.EmailTemplateGalleryModal })));
+const EmailPreview = lazy(() => import('../EmailPreview').then(m => ({ default: m.EmailPreview })));
+
+const WORKFLOW_DEFAULT_EMAIL_SETTINGS: TemplateSettings = {
+    primaryColor: '#4f46e5',
+    textColor: '#1f2937',
+    backgroundColor: '#ffffff',
+    canvasColor: '#f4f4f5',
+    cardStyle: 'cards',
+    headerStyle: 'minimal',
+    linkColor: '#2563eb',
+    fontFamily: 'sans-serif',
+    header: '',
+    footer: '',
+    showLogo: true,
+};
 import { publishWorkflowAsSharedRecipe } from '../../services/recipeImportService';
 import { useTwilioNumbers } from './NumberManager';
 import { formatPhone } from './smsUtils';
@@ -930,6 +949,41 @@ const ActionNodeCard: React.FC<{
 
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const [showEmojis, setShowEmojis] = React.useState(false);
+    const [showEmailGallery, setShowEmailGallery] = React.useState(false);
+    const [savedEmailTemplates, setSavedEmailTemplates] = React.useState<SavedEmailTemplate[]>([]);
+    const [churchDoc, setChurchDoc] = React.useState<Church | undefined>(undefined);
+    const [loadingTemplates, setLoadingTemplates] = React.useState(false);
+
+    const openEmailTemplateGallery = async () => {
+        setShowEmailGallery(true);
+        if (!churchDoc && churchId && !loadingTemplates) {
+            setLoadingTemplates(true);
+            try {
+                const [ch, tpls] = await Promise.all([
+                    firestore.getChurch(churchId),
+                    firestore.getEmailTemplates(churchId),
+                ]);
+                if (ch) setChurchDoc(ch);
+                setSavedEmailTemplates(tpls);
+            } catch (e) {
+                console.warn('[SmsWorkflowsManager] Failed to load email templates:', e);
+            } finally {
+                setLoadingTemplates(false);
+            }
+        }
+    };
+
+    const handleApplyEmailTemplate = (payload: SelectedEmailTemplatePayload) => {
+        setShowEmailGallery(false);
+        onChange({
+            emailTemplateName: payload.name,
+            emailSubject: payload.subject || payload.name,
+            emailPreviewText: payload.previewText || '',
+            emailBlocks: payload.blocks,
+            emailTemplateSettings: payload.templateSettings,
+            emailBody: payload.previewText || `Template: ${payload.name}`,
+        });
+    };
 
     const insertAtCursor = (text: string, field: 'message' | 'emailBody' = 'message') => {
         const el = textareaRef.current;
@@ -1132,81 +1186,166 @@ const ActionNodeCard: React.FC<{
 
             {channel === 'email' && (
                 <div className="space-y-3">
-                    <div className="flex items-start gap-2 p-3 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-700 dark:text-emerald-300">
-                        <Mail size={13} className="mt-0.5 shrink-0" />
-                        <span>Email steps are sent using your church's Email settings (from name, address, template). The recipient must have an email on file in Planning Center.</span>
-                    </div>
-                    <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">Subject Line</label>
-                        <input
-                            type="text"
-                            value={step.emailSubject || ''}
-                            onChange={e => onChange({ emailSubject: e.target.value })}
-                            placeholder="e.g. Welcome to Grace Church! 👋"
-                            className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        />
-                    </div>
-                    <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                            <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">Email Body</label>
-                            <span className="text-[10px] text-slate-400">{(step.emailBody || '').length} chars</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-700 dark:text-emerald-300">
+                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                            <Mail size={13} className="mt-0.5 shrink-0" />
+                            <span>
+                                {step.emailBlocks && step.emailBlocks.length > 0
+                                    ? <>Using rich email template: <strong>{step.emailTemplateName || 'Custom Template'}</strong> ({step.emailBlocks.length} {step.emailBlocks.length === 1 ? 'section' : 'sections'})</>
+                                    : <>Email steps use your church's Email settings. Choose a rich template or write a plain-text email below.</>
+                                }
+                            </span>
                         </div>
-                        <textarea
-                            ref={textareaRef}
-                            rows={6}
-                            value={step.emailBody || ''}
-                            onChange={e => onChange({ emailBody: e.target.value })}
-                            placeholder={`Dear {firstName},\n\nWe're so glad you joined us...`}
-                            className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none font-medium leading-relaxed"
-                        />
-                        <div className="flex gap-1.5 mt-1.5 flex-wrap items-center">
-                            <div className="relative">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                                type="button"
+                                onClick={openEmailTemplateGallery}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition shadow-xs"
+                            >
+                                <LayoutTemplate size={12} />
+                                {step.emailBlocks && step.emailBlocks.length > 0 ? 'Change Template' : 'Use Email Template'}
+                            </button>
+                            {step.emailBlocks && step.emailBlocks.length > 0 && (
                                 <button
                                     type="button"
-                                    title="Insert emoji"
-                                    onClick={() => setShowEmojis(v => !v)}
-                                    className="flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 bg-slate-100 dark:bg-slate-700 rounded-lg hover:bg-slate-200 transition border border-slate-200 dark:border-slate-600"
+                                    onClick={() => onChange({
+                                        emailBlocks: undefined,
+                                        emailTemplateId: undefined,
+                                        emailTemplateName: undefined,
+                                        emailTemplateSettings: undefined,
+                                    })}
+                                    className="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-red-600 text-[11px] font-semibold transition"
                                 >
-                                    <Smile size={12} /> Emoji
+                                    Switch to Plain Text
                                 </button>
-                                {showEmojis && (
-                                    <div className="absolute left-0 bottom-full mb-1 p-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl flex gap-1.5 z-20 flex-wrap max-w-[200px]">
-                                        {COMMON_EMOJIS.map(em => (
-                                            <button key={em} type="button" onClick={() => { insertAtCursor(em, 'emailBody'); setShowEmojis(false); }}
-                                                className="text-base hover:scale-125 transition p-1 cursor-pointer"
-                                            >{em}</button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                            <VariablePicker churchId={churchId} onInsert={tag => insertAtCursor(tag, 'emailBody')} buttonLabel="Variables" />
-                            {ALL_MERGE_TAGS.slice(0, 8).map(({ tag }) => (
-                                <button key={tag} type="button" onClick={() => insertAtCursor(tag, 'emailBody')}
-                                    className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 rounded-lg border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition"
-                                >{tag}</button>
-                            ))}
+                            )}
                         </div>
                     </div>
-                    {(step.emailSubject?.trim() || step.emailBody?.trim()) && (
-                        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden">
-                            <div className="bg-slate-50 dark:bg-slate-800 px-4 py-2 border-b border-slate-200 dark:border-slate-700">
-                                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-0.5">Preview</p>
-                                <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{step.emailSubject?.replace('{firstName}', 'John') || '(no subject)'}</p>
-                            </div>
-                            <div className="px-4 py-3 text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
-                                {(step.emailBody || '')
-                                    .split('{firstName}').join('John').split('{lastName}').join('Smith')
-                                    .split('{fullName}').join('John Smith').split('{email}').join('john@example.com')
-                                    .split('{phone}').join('(615) 555-0100').split('{birthday}').join('Jan 15')
-                                    .split('{anniversary}').join('Jun 10').split('{city}').join('Nashville')
-                                    .split('{state}').join('TN')
-                                    .split('{church.name}').join('Grace Church').split('{churchName}').join('Grace Church')
-                                    .split('{church.phone}').join('(615) 555-0199').split('{churchPhone}').join('(615) 555-0199')
-                                    .split('{church.address}').join('123 Church St, Nashville, TN').split('{churchAddress}').join('123 Church St, Nashville, TN')
-                                    .split('{church.website}').join('https://gracechurch.org').split('{churchWebsite}').join('https://gracechurch.org')
-                                    || <span className="opacity-40 italic">No body yet</span>}
-                            </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">Subject Line</label>
+                            <input
+                                type="text"
+                                value={step.emailSubject || ''}
+                                onChange={e => onChange({ emailSubject: e.target.value })}
+                                placeholder="e.g. Welcome to Grace Church! 👋"
+                                className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
                         </div>
+                        <div>
+                            <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">Preview Text (Preheader)</label>
+                            <input
+                                type="text"
+                                value={step.emailPreviewText || ''}
+                                onChange={e => onChange({ emailPreviewText: e.target.value })}
+                                placeholder="Short inbox summary…"
+                                className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                        </div>
+                    </div>
+
+                    {step.emailBlocks && step.emailBlocks.length > 0 ? (
+                        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-3 max-h-[420px] overflow-y-auto">
+                            <Suspense fallback={<div className="py-8 text-center text-xs text-slate-400">Loading template preview…</div>}>
+                                <EmailPreview
+                                    blocks={step.emailBlocks}
+                                    settings={step.emailTemplateSettings || churchDoc?.emailBrandKit || WORKFLOW_DEFAULT_EMAIL_SETTINGS}
+                                    churchLogoUrl={churchDoc?.logoUrl}
+                                    churchName={churchDoc?.name}
+                                    showViewportToggle
+                                    subject={step.emailSubject}
+                                    previewText={step.emailPreviewText}
+                                    fromName={churchDoc?.emailSettings?.fromName || churchDoc?.name}
+                                />
+                            </Suspense>
+                        </div>
+                    ) : (
+                        <>
+                            <div>
+                                <div className="flex items-center justify-between mb-1.5">
+                                    <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">Email Body</label>
+                                    <span className="text-[10px] text-slate-400">{(step.emailBody || '').length} chars</span>
+                                </div>
+                                <textarea
+                                    ref={textareaRef}
+                                    rows={6}
+                                    value={step.emailBody || ''}
+                                    onChange={e => onChange({ emailBody: e.target.value })}
+                                    placeholder={`Dear {firstName},\n\nWe're so glad you joined us...`}
+                                    className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none font-medium leading-relaxed"
+                                />
+                                <div className="flex gap-1.5 mt-1.5 flex-wrap items-center">
+                                    <div className="relative">
+                                        <button
+                                            type="button"
+                                            title="Insert emoji"
+                                            onClick={() => setShowEmojis(v => !v)}
+                                            className="flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 bg-slate-100 dark:bg-slate-700 rounded-lg hover:bg-slate-200 transition border border-slate-200 dark:border-slate-600"
+                                        >
+                                            <Smile size={12} /> Emoji
+                                        </button>
+                                        {showEmojis && (
+                                            <div className="absolute left-0 bottom-full mb-1 p-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl flex gap-1.5 z-20 flex-wrap max-w-[200px]">
+                                                {COMMON_EMOJIS.map(em => (
+                                                    <button key={em} type="button" onClick={() => { insertAtCursor(em, 'emailBody'); setShowEmojis(false); }}
+                                                        className="text-base hover:scale-125 transition p-1 cursor-pointer"
+                                                    >{em}</button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <VariablePicker churchId={churchId} onInsert={tag => insertAtCursor(tag, 'emailBody')} buttonLabel="Variables" />
+                                    {ALL_MERGE_TAGS.slice(0, 8).map(({ tag }) => (
+                                        <button key={tag} type="button" onClick={() => insertAtCursor(tag, 'emailBody')}
+                                            className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 rounded-lg border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition"
+                                        >{tag}</button>
+                                    ))}
+                                </div>
+                            </div>
+                            {(step.emailSubject?.trim() || step.emailBody?.trim()) && (
+                                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden">
+                                    <div className="bg-slate-50 dark:bg-slate-800 px-4 py-2 border-b border-slate-200 dark:border-slate-700">
+                                        <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-0.5">Preview</p>
+                                        <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{step.emailSubject?.replace('{firstName}', 'John') || '(no subject)'}</p>
+                                    </div>
+                                    <div className="px-4 py-3 text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                                        {(step.emailBody || '')
+                                            .split('{firstName}').join('John').split('{lastName}').join('Smith')
+                                            .split('{fullName}').join('John Smith').split('{email}').join('john@example.com')
+                                            .split('{phone}').join('(615) 555-0100').split('{birthday}').join('Jan 15')
+                                            .split('{anniversary}').join('Jun 10').split('{city}').join('Nashville')
+                                            .split('{state}').join('TN')
+                                            .split('{church.name}').join('Grace Church').split('{churchName}').join('Grace Church')
+                                            .split('{church.phone}').join('(615) 555-0199').split('{churchPhone}').join('(615) 555-0199')
+                                            .split('{church.address}').join('123 Church St, Nashville, TN').split('{churchAddress}').join('123 Church St, Nashville, TN')
+                                            .split('{church.website}').join('https://gracechurch.org').split('{churchWebsite}').join('https://gracechurch.org')
+                                            || <span className="opacity-40 italic">No body yet</span>}
+                                    </div>
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {showEmailGallery && (
+                        <Suspense fallback={null}>
+                            <EmailTemplateGalleryModal
+                                church={churchDoc}
+                                savedTemplates={savedEmailTemplates}
+                                defaultSettings={WORKFLOW_DEFAULT_EMAIL_SETTINGS}
+                                onUseTemplate={handleApplyEmailTemplate}
+                                onStartBlank={() => {
+                                    setShowEmailGallery(false);
+                                    onChange({
+                                        emailBlocks: undefined,
+                                        emailTemplateId: undefined,
+                                        emailTemplateName: undefined,
+                                        emailTemplateSettings: undefined,
+                                    });
+                                }}
+                                onClose={() => setShowEmailGallery(false)}
+                            />
+                        </Suspense>
                     )}
                 </div>
             )}
@@ -2302,6 +2441,11 @@ const WorkflowEditor: React.FC<{
                 mediaUrls: s.mediaUrls,
                 emailSubject: s.emailSubject,
                 emailBody: s.emailBody,
+                emailPreviewText: s.emailPreviewText,
+                emailTemplateId: s.emailTemplateId,
+                emailTemplateName: s.emailTemplateName,
+                emailBlocks: s.emailBlocks,
+                emailTemplateSettings: s.emailTemplateSettings,
                 staffTargetType: s.staffTargetType,
                 staffRecipients: s.staffRecipients,
                 staffListId: s.staffListId,
@@ -2328,6 +2472,11 @@ const WorkflowEditor: React.FC<{
                 mediaUrls: an.mediaUrls,
                 emailSubject: an.emailSubject,
                 emailBody: an.emailBody,
+                emailPreviewText: an.emailPreviewText,
+                emailTemplateId: an.emailTemplateId,
+                emailTemplateName: an.emailTemplateName,
+                emailBlocks: an.emailBlocks,
+                emailTemplateSettings: an.emailTemplateSettings,
                 staffTargetType: an.staffTargetType,
                 staffRecipients: an.staffRecipients,
                 staffListId: an.staffListId,
@@ -2419,6 +2568,11 @@ const WorkflowEditor: React.FC<{
                 message: s.message || '',
                 emailSubject: s.emailSubject,
                 emailBody: s.emailBody,
+                emailPreviewText: s.emailPreviewText,
+                emailTemplateId: s.emailTemplateId,
+                emailTemplateName: s.emailTemplateName,
+                emailBlocks: s.emailBlocks,
+                emailTemplateSettings: s.emailTemplateSettings,
             });
         });
         setNodes(newNodes);
@@ -2461,6 +2615,11 @@ const WorkflowEditor: React.FC<{
                 message: s.message || '',
                 emailSubject: s.emailSubject,
                 emailBody: s.emailBody,
+                emailPreviewText: s.emailPreviewText,
+                emailTemplateId: s.emailTemplateId,
+                emailTemplateName: s.emailTemplateName,
+                emailBlocks: s.emailBlocks,
+                emailTemplateSettings: s.emailTemplateSettings,
             } as WorkflowActionNode);
         });
 
@@ -2515,7 +2674,8 @@ const WorkflowEditor: React.FC<{
     const validateActionNode = (an: WorkflowActionNode): string | null => {
         const ch = an.channelType ?? 'sms';
         if (ch === 'email') {
-            if (!an.emailSubject?.trim() || !an.emailBody?.trim()) return 'All Email steps need a subject and body.';
+            const hasBlocks = Array.isArray(an.emailBlocks) && an.emailBlocks.length > 0;
+            if (!an.emailSubject?.trim() || (!an.emailBody?.trim() && !hasBlocks)) return 'All Email steps need a subject and either a template or body.';
         } else if (ch === 'staff_email') {
             if (!an.emailSubject?.trim() || !an.emailBody?.trim()) return 'All Staff Email steps need a subject and body.';
             const tt = an.staffTargetType ?? 'individuals';
