@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Calendar, Clock, MapPin, Megaphone, Video, Heart, BookOpen, Images,
-  Plus, Trash2, Loader2, Play, Sparkles, Check, ExternalLink
+  Plus, Trash2, Loader2, Play, Sparkles, Check, ExternalLink, RefreshCw
 } from 'lucide-react';
 import {
   CHURCH_SECTION_CATEGORIES,
@@ -15,9 +15,16 @@ import {
   buildDirectionsUrl,
   formatPcoEventTime,
 } from '../services/pcoEventCard';
+import {
+  ALL_FUNDS_KEY,
+  BUDGET_UPDATE_PERIODS,
+  BudgetUpdatePeriod,
+  computeBudgetUpdateMetrics,
+  getAvailableGivingFunds,
+} from '../services/givingBudgetHelper';
 import { pcoService } from '../services/pcoService';
 import { firestore } from '../services/firestoreService';
-import { TemplateSettings } from '../types';
+import { BudgetRecord, DetailedDonation, PcoFund, TemplateSettings } from '../types';
 
 function extractYouTubeId(url: string): string | null {
   if (!url) return null;
@@ -671,6 +678,185 @@ export const ChurchSectionPreview: React.FC<{
   }
 };
 
+// ─── 3a. Live Giving & Budget Editor Subcomponent ─────────────────────────────
+
+const BudgetUpdateLiveEditor: React.FC<{
+  content: any;
+  churchId?: string;
+  onUpdate: (next: any) => void;
+  inputCls: string;
+  labelCls: string;
+}> = ({ content, churchId, onUpdate, inputCls, labelCls }) => {
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [funds, setFunds] = useState<PcoFund[]>([]);
+  const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
+  const [donations, setDonations] = useState<DetailedDonation[]>([]);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const selectedFund: string = content.fundName || ALL_FUNDS_KEY;
+  const selectedPeriod: BudgetUpdatePeriod = content.period || 'ytd';
+
+  const applySelection = useCallback(
+    (
+      fundName: string,
+      period: BudgetUpdatePeriod,
+      bList: BudgetRecord[],
+      dList: DetailedDonation[]
+    ) => {
+      const calc = computeBudgetUpdateMetrics({
+        fundName,
+        period,
+        budgets: bList,
+        donations: dList,
+      });
+      onUpdate({
+        ...content,
+        fundName,
+        period,
+        eyebrow: calc.eyebrow,
+        heading: calc.heading,
+        currentAmount: calc.currentAmount,
+        goalAmount: calc.goalAmount,
+        note: calc.note,
+      });
+      setStatusMsg(
+        calc.hasBudget
+          ? `Populated from ${calc.donationCount.toLocaleString()} gifts · ${calc.percent}% of budget`
+          : `Populated $${calc.currentAmount.toLocaleString()} from ${calc.donationCount.toLocaleString()} gifts (no active budget set — enter a manual goal below)`
+      );
+    },
+    [content, onUpdate]
+  );
+
+  const loadGivingData = useCallback(async (autoApply = false) => {
+    if (!churchId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [fList, bList, dList] = await Promise.all([
+        firestore.getFunds(churchId),
+        firestore.getBudgets(churchId),
+        firestore.getDetailedDonations(churchId),
+      ]);
+      setFunds(fList);
+      setBudgets(bList);
+      setDonations(dList);
+      setLoaded(true);
+      if (autoApply) {
+        applySelection(selectedFund, selectedPeriod, bList, dList);
+      }
+    } catch (e: any) {
+      setError(e?.message || 'Could not load giving & budget data.');
+    } finally {
+      setLoading(false);
+    }
+  }, [churchId, selectedFund, selectedPeriod, applySelection]);
+
+  useEffect(() => {
+    if (churchId && !loaded && !loading) {
+      loadGivingData(false);
+    }
+  }, [churchId, loaded, loading, loadGivingData]);
+
+  const availableFunds = getAvailableGivingFunds(funds, budgets, donations);
+
+  return (
+    <div className="space-y-3 p-3" onClick={e => e.stopPropagation()}>
+      {/* Live Giving & Budget Auto-Populate Box */}
+      {churchId && (
+        <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+              <Sparkles size={12} className="text-indigo-500" />
+              Populate from Giving &amp; Budgets
+            </span>
+            <button
+              type="button"
+              onClick={() => loadGivingData(true)}
+              disabled={loading}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold transition disabled:opacity-50"
+            >
+              {loading ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />}
+              {loading ? 'Loading…' : 'Populate Now'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className={labelCls}>Fund</label>
+              <select
+                className={inputCls}
+                value={selectedFund}
+                disabled={loading}
+                onChange={e => {
+                  const nextFund = e.target.value;
+                  if (loaded) {
+                    applySelection(nextFund, selectedPeriod, budgets, donations);
+                  } else {
+                    onUpdate({ ...content, fundName: nextFund });
+                  }
+                }}
+              >
+                <option value={ALL_FUNDS_KEY}>All Budgeted Funds</option>
+                {availableFunds.map(f => (
+                  <option key={f.name} value={f.name}>
+                    {f.name}{f.hasActiveBudget ? ' (Budget set)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Time Period</label>
+              <select
+                className={inputCls}
+                value={selectedPeriod}
+                disabled={loading}
+                onChange={e => {
+                  const nextPeriod = e.target.value as BudgetUpdatePeriod;
+                  if (loaded) {
+                    applySelection(selectedFund, nextPeriod, budgets, donations);
+                  } else {
+                    onUpdate({ ...content, period: nextPeriod });
+                  }
+                }}
+              >
+                {BUDGET_UPDATE_PERIODS.map(p => (
+                  <option key={p.value} value={p.value}>{p.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {error && (
+            <div className="text-[11px] text-red-600 dark:text-red-400">{error}</div>
+          )}
+          {statusMsg && !error && (
+            <div className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+              <Check size={11} className="shrink-0" /> {statusMsg}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <div><label className={labelCls}>Eyebrow</label><input className={inputCls} value={content.eyebrow || ''} onChange={e => onUpdate({ ...content, eyebrow: e.target.value })} /></div>
+        <div><label className={labelCls}>Heading</label><input className={inputCls} value={content.heading || ''} onChange={e => onUpdate({ ...content, heading: e.target.value })} /></div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div><label className={labelCls}>Amount Given ($)</label><input type="number" className={inputCls} value={content.currentAmount ?? 0} onChange={e => onUpdate({ ...content, currentAmount: Number(e.target.value) })} /></div>
+        <div><label className={labelCls}>Goal / Budget ($)</label><input type="number" className={inputCls} value={content.goalAmount ?? 0} onChange={e => onUpdate({ ...content, goalAmount: Number(e.target.value) })} /></div>
+      </div>
+      <div><label className={labelCls}>Note</label><textarea rows={2} className={inputCls} value={content.note || ''} onChange={e => onUpdate({ ...content, note: e.target.value })} /></div>
+      <div className="grid grid-cols-2 gap-2">
+        <div><label className={labelCls}>Button Text</label><input className={inputCls} value={content.buttonText || ''} onChange={e => onUpdate({ ...content, buttonText: e.target.value })} /></div>
+        <div><label className={labelCls}>Button URL</label><input className={inputCls} value={content.buttonUrl || ''} onChange={e => onUpdate({ ...content, buttonUrl: e.target.value })} /></div>
+      </div>
+    </div>
+  );
+};
+
 // ─── 3. Inline Editor for Modular Church Sections ─────────────────────────────
 
 export const ChurchSectionEditor: React.FC<{
@@ -1083,21 +1269,13 @@ export const ChurchSectionEditor: React.FC<{
 
   if (type === 'budget_update') {
     return (
-      <div className="space-y-3 p-3" onClick={e => e.stopPropagation()}>
-        <div className="grid grid-cols-2 gap-2">
-          <div><label className={labelCls}>Eyebrow</label><input className={inputCls} value={content.eyebrow || ''} onChange={e => onUpdate({ ...content, eyebrow: e.target.value })} /></div>
-          <div><label className={labelCls}>Heading</label><input className={inputCls} value={content.heading || ''} onChange={e => onUpdate({ ...content, heading: e.target.value })} /></div>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div><label className={labelCls}>Amount Given ($)</label><input type="number" className={inputCls} value={content.currentAmount ?? 0} onChange={e => onUpdate({ ...content, currentAmount: Number(e.target.value) })} /></div>
-          <div><label className={labelCls}>Goal Amount ($)</label><input type="number" className={inputCls} value={content.goalAmount ?? 0} onChange={e => onUpdate({ ...content, goalAmount: Number(e.target.value) })} /></div>
-        </div>
-        <div><label className={labelCls}>Note</label><textarea rows={2} className={inputCls} value={content.note || ''} onChange={e => onUpdate({ ...content, note: e.target.value })} /></div>
-        <div className="grid grid-cols-2 gap-2">
-          <div><label className={labelCls}>Button Text</label><input className={inputCls} value={content.buttonText || ''} onChange={e => onUpdate({ ...content, buttonText: e.target.value })} /></div>
-          <div><label className={labelCls}>Button URL</label><input className={inputCls} value={content.buttonUrl || ''} onChange={e => onUpdate({ ...content, buttonUrl: e.target.value })} /></div>
-        </div>
-      </div>
+      <BudgetUpdateLiveEditor
+        content={content}
+        churchId={churchId}
+        onUpdate={onUpdate}
+        inputCls={inputCls}
+        labelCls={labelCls}
+      />
     );
   }
 
