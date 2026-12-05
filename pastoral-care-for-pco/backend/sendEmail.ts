@@ -93,18 +93,81 @@ function extractYouTubeId(url: string): string | null {
  * Minimal HTML renderer for email blocks.
  * Converts the campaign's block array into a sendable HTML string.
  */
-export function renderBlocksToHtml(blocks: any[], templateSettings: any, unsubscribeHtml = '', contentType?: 'blocks' | 'html' | 'text', content?: string): string {
+const SELF_CARD_EMAIL_BLOCKS = new Set([
+    'pco_event',
+    'pco_registration',
+    'pco_group',
+    'pco_announcement',
+    'pco_pledge_campaign',
+    'pco_service_plan',
+    'pastoral_care_chart',
+    'data_chart',
+    'analytics_block',
+]);
+
+export function renderBlocksToHtml(
+    blocks: any[],
+    templateSettings: any,
+    unsubscribeHtml = '',
+    contentType?: 'blocks' | 'html' | 'text',
+    content?: string,
+    options?: { previewText?: string; churchLogoUrl?: string; churchName?: string }
+): string {
     const bg = templateSettings?.backgroundColor || '#ffffff';
     const textColor = templateSettings?.textColor || '#1f2937';
     const primaryColor = templateSettings?.primaryColor || '#4f46e5';
     const fontFamily = templateSettings?.fontFamily || 'sans-serif';
     const footer = templateSettings?.footer || '';
+    const churchAddress = templateSettings?.churchAddress || '';
+    const cardStyle: 'cards' | 'flat' = templateSettings?.cardStyle === 'cards' ? 'cards' : 'flat';
+    const headerStyle: 'minimal' | 'centered' | 'banner' = templateSettings?.headerStyle || 'centered';
+    const canvasColor = templateSettings?.canvasColor || '#f4f4f5';
+    const effectiveLogo = templateSettings?.logoUrl || options?.churchLogoUrl || '';
+    const showLogo = templateSettings?.showLogo !== false && Boolean(effectiveLogo);
+    const effectiveChurchName = templateSettings?.churchName || options?.churchName || '';
+    const previewText = (options?.previewText || '').trim();
 
-    const headerHtml = '';
+    const preheaderHtml = previewText
+        ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:transparent;opacity:0;">${previewText}${'&nbsp;&zwnj;'.repeat(24)}</div>`
+        : '';
 
-    const footerHtml = footer
-        ? `<div style="padding:16px 32px;text-align:center;border-top:1px solid #e5e7eb;">
-             <p style="margin:0;font-family:${fontFamily};font-size:11px;color:#9ca3af;">${footer}</p>
+    let headerHtml = '';
+    if (headerStyle === 'minimal' && (showLogo || effectiveChurchName)) {
+        headerHtml = `<table width="100%" cellpadding="0" cellspacing="0" style="${cardStyle === 'cards' ? 'margin-bottom:14px;' : 'border-bottom:1px solid #e5e7eb;padding:18px 32px;'}">
+          <tr>
+            <td style="${cardStyle === 'cards' ? 'padding:4px 4px 8px;' : ''}">
+              <table cellpadding="0" cellspacing="0">
+                <tr>
+                  ${showLogo ? `<td style="padding-right:10px;vertical-align:middle;"><img src="${effectiveLogo}" alt="${effectiveChurchName}" width="32" height="32" style="width:32px;height:32px;border-radius:999px;object-fit:cover;display:block;" /></td>` : ''}
+                  ${effectiveChurchName ? `<td style="vertical-align:middle;font-family:${fontFamily};font-size:15px;font-weight:700;color:#0f172a;">${effectiveChurchName}</td>` : ''}
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>`;
+    } else if (headerStyle === 'banner' && (showLogo || effectiveChurchName)) {
+        headerHtml = `<table width="100%" cellpadding="0" cellspacing="0" style="background:${primaryColor};${cardStyle === 'cards' ? 'border-radius:16px;margin-bottom:16px;' : ''}">
+          <tr>
+            <td align="center" style="padding:20px 24px;">
+              ${showLogo ? `<img src="${effectiveLogo}" alt="${effectiveChurchName}" style="max-height:48px;max-width:200px;object-fit:contain;display:block;margin:0 auto ${effectiveChurchName ? '10px' : '0'};" />` : ''}
+              ${effectiveChurchName ? `<div style="font-family:${fontFamily};font-size:18px;font-weight:800;color:#ffffff;">${effectiveChurchName}</div>` : ''}
+            </td>
+          </tr>
+        </table>`;
+    } else if (showLogo) {
+        headerHtml = `<table width="100%" cellpadding="0" cellspacing="0" style="${cardStyle === 'cards' ? 'margin-bottom:16px;' : 'border-bottom:1px solid #e5e7eb;'}">
+          <tr>
+            <td align="center" style="padding:${cardStyle === 'cards' ? '8px 0 12px' : '24px 32px 18px'};">
+              <img src="${effectiveLogo}" alt="${effectiveChurchName || 'Church logo'}" style="max-height:60px;max-width:240px;object-fit:contain;display:block;margin:0 auto;" />
+            </td>
+          </tr>
+        </table>`;
+    }
+
+    const footerHtml = (footer || churchAddress)
+        ? `<div style="padding:18px 24px 8px;text-align:center;${cardStyle === 'cards' ? '' : 'border-top:1px solid #e5e7eb;'}">
+             ${churchAddress ? `<p style="margin:0 0 4px;font-family:${fontFamily};font-size:11px;color:#64748b;">${churchAddress}</p>` : ''}
+             ${footer ? `<p style="margin:0;font-family:${fontFamily};font-size:11px;color:#9ca3af;">${footer}</p>` : ''}
            </div>`
         : '';
 
@@ -115,6 +178,7 @@ export function renderBlocksToHtml(blocks: any[], templateSettings: any, unsubsc
         bodyContent = `<div style="font-family:${fontFamily};color:${textColor};font-size:15px;line-height:1.65;margin:0 0 16px;white-space:pre-wrap;">${content || ''}</div>`;
     } else {
         bodyContent = (blocks || []).map((block: any) => {
+            const renderBlockInner = (): string => {
             switch (block.type) {
             case 'header': {
                 // Tiptap content is already HTML (may contain <h1>–<h3>, <p>, etc.)
@@ -707,7 +771,43 @@ export function renderBlocksToHtml(blocks: any[], templateSettings: any, unsubsc
             default:
                 return '';
         }
+            };
+            const rendered = renderBlockInner();
+            if (!rendered) return '';
+            if (cardStyle === 'cards' && !SELF_CARD_EMAIL_BLOCKS.has(block.type) && block.type !== 'divider') {
+                const pad = block.type === 'image' ? '12px' : '20px 24px';
+                return `<div style="background:${bg};border:1px solid #e5e7eb;border-radius:16px;padding:${pad};margin-bottom:14px;">${rendered}</div>`;
+            }
+            return rendered;
     }).join('\n');
+    }
+
+    if (cardStyle === 'cards') {
+        const wrappedBody = (contentType === 'html' || contentType === 'text')
+            ? `<div style="background:${bg};border:1px solid #e5e7eb;border-radius:16px;padding:22px 24px;margin-bottom:14px;">${bodyContent}</div>`
+            : bodyContent;
+        return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+</head>
+<body style="margin:0;padding:0;background:${canvasColor};">
+  ${preheaderHtml}
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:${canvasColor};padding:28px 16px;">
+    <tr>
+      <td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;">
+          ${headerHtml ? `<tr><td>${headerHtml}</td></tr>` : ''}
+          <tr><td>${wrappedBody}</td></tr>
+          ${footerHtml ? `<tr><td>${footerHtml}</td></tr>` : ''}
+          ${unsubscribeHtml ? `<tr><td>${unsubscribeHtml}</td></tr>` : ''}
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
     }
 
     return `<!DOCTYPE html>
@@ -717,6 +817,7 @@ export function renderBlocksToHtml(blocks: any[], templateSettings: any, unsubsc
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
 </head>
 <body style="margin:0;padding:0;background:#f3f4f6;">
+  ${preheaderHtml}
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 16px;">
     <tr>
       <td align="center">
@@ -1705,7 +1806,15 @@ export async function executeSend(
                     const resolvedSubject = resolveMergeTags(variantSubject, personInfo, churchData);
                     const resolvedBlocks = JSON.parse(resolveMergeTags(JSON.stringify(blocks), personInfo, churchData));
                     const resolvedContent = campaign.content ? resolveMergeTags(campaign.content, personInfo, churchData) : campaign.content;
-                    const personalizedHtml = renderBlocksToHtml(resolvedBlocks, campaign.templateSettings || {}, unsubHtml, campaign.contentType, resolvedContent);
+                    const resolvedPreviewText = campaign.previewText ? resolveMergeTags(campaign.previewText, personInfo, churchData) : '';
+                    const personalizedHtml = renderBlocksToHtml(
+                        resolvedBlocks,
+                        campaign.templateSettings || {},
+                        unsubHtml,
+                        campaign.contentType,
+                        resolvedContent,
+                        { previewText: resolvedPreviewText, churchLogoUrl: churchData?.logoUrl, churchName: churchData?.name }
+                    );
 
                     if (churchId === 'c1') {
                         log.info(`[Simulation] Simulated A/B (${variant.id}) email to ${recipientEmail} with subject: ${resolvedSubject}`, 'system', { campaignId, churchId, variantId: variant.id }, churchId);
@@ -1815,12 +1924,17 @@ export async function executeSend(
                 ? resolveMergeTags(campaign.content, personInfo, churchData)
                 : campaign.content;
 
+            const resolvedPreviewText = campaign.previewText
+                ? resolveMergeTags(campaign.previewText, personInfo, churchData)
+                : '';
+
             const personalizedHtml = renderBlocksToHtml(
                 resolvedBlocks,
                 campaign.templateSettings || {},
                 unsubHtml,
                 campaign.contentType,
-                resolvedContent
+                resolvedContent,
+                { previewText: resolvedPreviewText, churchLogoUrl: churchData?.logoUrl, churchName: churchData?.name }
             );
             if (churchId === 'c1') {
                 log.info(`[Simulation] Simulated sending email to ${recipientEmail} with subject: ${resolvedSubject}`, 'system', { campaignId, churchId }, churchId);

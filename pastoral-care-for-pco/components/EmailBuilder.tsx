@@ -78,6 +78,8 @@ interface EmailBuilderProps {
   context?: 'email' | 'bulletin';
   /** Called when the user picks an AI-suggested subject line */
   onSubjectSelect?: (subject: string) => void;
+  /** Called when the user picks an AI-suggested preview/preheader text */
+  onPreviewTextSelect?: (previewText: string) => void;
   /** Called when the user selects AI-suggested subjects for A/B testing */
   onAbVariantsSelect?: (variants: { text: string; style: string }[]) => void;
 }
@@ -3063,8 +3065,9 @@ const EmailAIPanel: React.FC<{
   onInsert: (html: string, replaceSelectedBlock: boolean) => void;
   onInsertAtTop?: (html: string) => void;
   onPickSubject?: (subject: string) => void;
+  onPickPreviewText?: (previewText: string) => void;
   onAbVariantsSelect?: (variants: { text: string; style: string }[]) => void;
-}> = ({ isOpen, onClose, selectedBlock, campaignSubject, churchId, churchName, senderName, channel = 'email', allBlocks = [], onInsert, onInsertAtTop, onPickSubject, onAbVariantsSelect }) => {
+}> = ({ isOpen, onClose, selectedBlock, campaignSubject, churchId, churchName, senderName, channel = 'email', allBlocks = [], onInsert, onInsertAtTop, onPickSubject, onPickPreviewText, onAbVariantsSelect }) => {
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const [input, setInput] = useState('');
   const [tone, setTone] = useState<AiTone>('Warm & Pastoral');
@@ -3595,7 +3598,18 @@ const EmailAIPanel: React.FC<{
                               </button>
                             ))}
                             {msg.previewText && (
-                              <p className="text-[10px] text-slate-400">Preview: {msg.previewText}</p>
+                              onPickPreviewText ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onPickPreviewText(msg.previewText!)}
+                                  title="Use as email preview text (preheader)"
+                                  className="w-full text-left text-[10px] px-2 py-1 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition"
+                                >
+                                  Preview: {msg.previewText} <span className="font-semibold text-indigo-500">· Use</span>
+                                </button>
+                              ) : (
+                                <p className="text-[10px] text-slate-400">Preview: {msg.previewText}</p>
+                              )
                             )}
                           </div>
                         )}
@@ -3847,7 +3861,7 @@ const EmailAIPanel: React.FC<{
 
 export const EmailBuilder: React.FC<EmailBuilderProps> = ({
   blocks = [], setBlocks, onImportPco, onOpenPastoralCare, onOpenDataChart, onOpenSettings, churchId = '',
-  campaignSubject, churchName, senderName, context = 'email', onSubjectSelect, onAbVariantsSelect,
+  campaignSubject, churchName, senderName, context = 'email', onSubjectSelect, onPreviewTextSelect, onAbVariantsSelect,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -4295,6 +4309,7 @@ export const EmailBuilder: React.FC<EmailBuilderProps> = ({
         onInsert={handleAiInsert}
         onInsertAtTop={handleAiInsertAtTop}
         onPickSubject={onSubjectSelect}
+        onPickPreviewText={onPreviewTextSelect}
         onAbVariantsSelect={onAbVariantsSelect}
       />
     </div>

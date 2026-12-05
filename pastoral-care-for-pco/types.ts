@@ -555,6 +555,8 @@ export interface Church {
     smsSettings?: SmsSettings;
     /** Church-wide logo URL (stored in Firebase Storage, used as default in email templates) */
     logoUrl?: string;
+    /** Church-wide Email Brand Kit defaults automatically applied to new email campaigns & sections */
+    emailBrandKit?: TemplateSettings;
     /** PCO List ID used to identify regular attenders of the church */
     regularAttendersListId?: string;
     /** Display name of the selected regular attenders PCO list */
@@ -1411,9 +1413,18 @@ export interface TemplateSettings {
     primaryColor: string;
     textColor?: string;
     backgroundColor?: string;
+    canvasColor?: string;
     linkColor?: string;
     fontFamily?: string;
     font?: string;
+    /** 'cards' = Butter-style stacked white rounded cards on a soft canvas; 'flat' = classic single white sheet */
+    cardStyle?: 'cards' | 'flat';
+    /** 'minimal' = small circular logo + church name; 'centered' = centered logo; 'banner' = primary-colored header bar */
+    headerStyle?: 'minimal' | 'centered' | 'banner';
+    /** Optional church name override shown in minimal/banner email headers */
+    churchName?: string;
+    /** Optional physical church address shown in email footer */
+    churchAddress?: string;
     header?: string;
     headerText?: string;
     footer?: string;
@@ -1527,6 +1538,8 @@ export interface EmailCampaign {
     replyTo?: string;
     // Content
     subject?: string;
+    /** Inbox preheader / preview text displayed next to the subject line in email clients */
+    previewText?: string;
     blocks?: any[];
     contentType?: 'blocks' | 'text' | 'html';
     content?: string;

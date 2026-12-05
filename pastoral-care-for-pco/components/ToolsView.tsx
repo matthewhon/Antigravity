@@ -76,6 +76,9 @@ const DEFAULT_TEMPLATE: TemplateSettings = {
   primaryColor: '#4f46e5',
   textColor: '#1f2937',
   backgroundColor: '#ffffff',
+  canvasColor: '#f4f4f5',
+  cardStyle: 'cards',
+  headerStyle: 'minimal',
   linkColor: '#2563eb',
   fontFamily: 'sans-serif',
   header: '',
@@ -95,16 +98,19 @@ const ALL_MERGE_TAGS = [
   { tag: '{anniversary}', label: 'Anniversary' },
 ];
 
-export const newCampaign = (churchId: string, name: string, churchName?: string): EmailCampaign => ({
+export const newCampaign = (churchId: string, name: string, churchName?: string, brandKit?: TemplateSettings): EmailCampaign => ({
   id: `email_${Date.now()}`,
   churchId,
   name,
   status: 'draft',
   subject: name,
+  previewText: '',
   blocks: [],
   templateSettings: {
     ...DEFAULT_TEMPLATE,
-    footer: `© ${new Date().getFullYear()} ${churchName || 'Church Name'}`
+    churchName: churchName || '',
+    footer: `© ${new Date().getFullYear()} ${churchName || 'Church Name'}`,
+    ...(brandKit || {}),
   },
   createdAt: Date.now(),
   updatedAt: Date.now()
@@ -196,8 +202,18 @@ const CampaignPreviewModal: React.FC<{ campaign: EmailCampaign; onClose: () => v
               <p className="text-sm">No content blocks yet</p>
             </div>
           ) : (
-            <div className="rounded-xl overflow-hidden shadow-lg">
-              <EmailPreview blocks={blocks} settings={settings} churchLogoUrl={churchLogoUrl} contentType={campaign.contentType} content={campaign.content} />
+            <div className="rounded-xl overflow-hidden">
+              <EmailPreview
+                blocks={blocks}
+                settings={settings}
+                churchLogoUrl={churchLogoUrl}
+                contentType={campaign.contentType}
+                content={campaign.content}
+                showViewportToggle
+                subject={campaign.subject}
+                previewText={campaign.previewText}
+                fromName={campaign.fromName}
+              />
             </div>
           )}
         </div>
@@ -504,13 +520,19 @@ interface EmailEditorProps {
   isScheduled: boolean;
   onLogoUploaded?: (logoUrl: string) => void;
   onLogoRemoved?: () => void;
+  onBrandKitSaved?: (brandKit: TemplateSettings) => void;
 }
 
 const EmailEditor: React.FC<EmailEditorProps> = ({
   campaign, churchId, church, onBack, onSave, onSend, onSendTest, onSchedule, isSending, isScheduled,
-  onLogoUploaded, onLogoRemoved,
+  onLogoUploaded, onLogoRemoved, onBrandKitSaved,
 }) => {
   const [logoUploading, setLogoUploading] = useState(false);
+
+  const handleSaveBrandDefault = useCallback(async (brandKit: TemplateSettings) => {
+    await firestore.updateChurch(churchId, { emailBrandKit: brandKit });
+    onBrandKitSaved?.(brandKit);
+  }, [churchId, onBrandKitSaved]);
 
   // Upload a new church logo to Firebase Storage, then persist the URL to Firestore
   const handleLogoUpload = useCallback(async (file: File) => {
@@ -1054,19 +1076,43 @@ const EmailEditor: React.FC<EmailEditorProps> = ({
                 </div>
               </AccordionSection>
 
-              {/* Subject */}
+              {/* Subject & Preview Text */}
               <AccordionSection
-                id="subject" title="Subject" icon={<FileText size={16} />}
+                id="subject" title="Subject & Preview Text" icon={<FileText size={16} />}
                 subtitle={isSubjectComplete ? localCampaign.subject! : 'No subject line'}
                 isComplete={isSubjectComplete} isOpen={openSection === 'subject'} onToggle={() => toggleSection('subject')}
               >
-                <input
-                  type="text"
-                  className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Enter email subject…"
-                  value={localCampaign.subject || ''}
-                  onChange={e => update({ subject: e.target.value })}
-                />
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Subject Line</label>
+                    <input
+                      type="text"
+                      className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      placeholder="Enter email subject…"
+                      value={localCampaign.subject || ''}
+                      onChange={e => update({ subject: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-400">Preview Text (Preheader)</label>
+                      <span className={`text-[10px] font-semibold ${
+                        (localCampaign.previewText?.length || 0) > 100
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-slate-400'
+                      }`}>
+                        {localCampaign.previewText?.length || 0} / 90 chars
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      placeholder="Short summary shown next to the subject in inboxes…"
+                      value={localCampaign.previewText || ''}
+                      onChange={e => update({ previewText: e.target.value })}
+                    />
+                  </div>
+                </div>
               </AccordionSection>
 
               {/* Send Time */}
@@ -1187,7 +1233,18 @@ const EmailEditor: React.FC<EmailEditorProps> = ({
                 </button>
               </div>
               <div className="max-w-xl mx-auto">
-                <EmailPreview blocks={blocks} settings={settings} contentType={localCampaign.contentType} content={localCampaign.content} />
+                <EmailPreview
+                  blocks={blocks}
+                  settings={settings}
+                  churchLogoUrl={church?.logoUrl}
+                  churchName={church?.name}
+                  contentType={localCampaign.contentType}
+                  content={localCampaign.content}
+                  showViewportToggle
+                  subject={localCampaign.subject}
+                  previewText={localCampaign.previewText}
+                  fromName={localCampaign.fromName}
+                />
               </div>
             </div>
           </div>
@@ -1218,6 +1275,8 @@ const EmailEditor: React.FC<EmailEditorProps> = ({
                 onOpenPastoralCare={() => setIsPastoralCareDrawerOpen(true)}
                 onOpenDataChart={() => setIsDataChartDrawerOpen(true)}
                 onOpenSettings={() => setIsSettingsDrawerOpen(true)}
+                onSubjectSelect={subject => update({ subject })}
+                onPreviewTextSelect={previewText => update({ previewText })}
               />
             </div>
           </div>
@@ -1242,8 +1301,19 @@ const EmailEditor: React.FC<EmailEditorProps> = ({
                 <AlignLeft size={12} /> Back to Config
               </button>
             </div>
-            <div className="max-w-2xl mx-auto shadow-xl rounded-2xl overflow-hidden">
-              <EmailPreview blocks={blocks} settings={settings} churchLogoUrl={church?.logoUrl} contentType={localCampaign.contentType} content={localCampaign.content} />
+            <div className="max-w-2xl mx-auto">
+              <EmailPreview
+                blocks={blocks}
+                settings={settings}
+                churchLogoUrl={church?.logoUrl}
+                churchName={church?.name}
+                contentType={localCampaign.contentType}
+                content={localCampaign.content}
+                showViewportToggle
+                subject={localCampaign.subject}
+                previewText={localCampaign.previewText}
+                fromName={localCampaign.fromName}
+              />
             </div>
           </div>
         )}
@@ -1354,14 +1424,16 @@ const EmailEditor: React.FC<EmailEditorProps> = ({
       </div>
 
       {/* ─── Drawers ─── */}
-      <Drawer isOpen={isSettingsDrawerOpen} onClose={() => setIsSettingsDrawerOpen(false)} title="Template Settings">
+      <Drawer isOpen={isSettingsDrawerOpen} onClose={() => setIsSettingsDrawerOpen(false)} title="Template & Brand Settings">
         <TemplateSettingsEditor
           settings={settings}
           onChange={s => update({ templateSettings: s })}
           churchLogoUrl={church?.logoUrl}
+          churchName={church?.name}
           onUploadLogo={handleLogoUpload}
           onRemoveLogo={handleLogoRemove}
           logoUploading={logoUploading}
+          onSaveAsChurchDefault={handleSaveBrandDefault}
         />
       </Drawer>
 
@@ -2000,7 +2072,7 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
 
   const handleCreate = async (name: string) => {
     setShowNewModal(false);
-    const c = newCampaign(churchId, name, church?.name);
+    const c = newCampaign(churchId, name, church?.name, church?.emailBrandKit);
     // Prefill From fields from tenant email settings if configured
     if (church?.emailSettings?.fromEmail) {
       c.fromEmail = church.emailSettings.fromEmail;
@@ -2659,6 +2731,7 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
                 isScheduled={activeCampaign.status === 'scheduled'}
                 onLogoUploaded={logoUrl => onUpdateChurch?.({ logoUrl })}
                 onLogoRemoved={() => onUpdateChurch?.({ logoUrl: undefined })}
+                onBrandKitSaved={emailBrandKit => onUpdateChurch?.({ emailBrandKit })}
               />
             </>
           ) : (

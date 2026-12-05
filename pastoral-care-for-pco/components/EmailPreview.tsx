@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { EmailBlock, ColumnLayout } from './EmailBuilder';
 import { TemplateSettings, ServicePlanSnapshot } from '../types';
 import { AnalyticsWidgetBlock, AnalyticsWidgetId } from './DataChartSelector';
-import { CalendarDays, Users, ClipboardList, Image as ImageIcon, Megaphone, Folder, ChevronDown, MapPin, Clock } from 'lucide-react';
+import { CalendarDays, Users, ClipboardList, Image as ImageIcon, Megaphone, Folder, ChevronDown, MapPin, Clock, Monitor, Smartphone } from 'lucide-react';
 import { sanitizeHtml } from '../services/sanitizeHtml';
 import {
   PcoEventCardLayout,
@@ -102,9 +102,28 @@ interface Props {
   settings: TemplateSettings;
   /** Church-wide logo URL fallback (from Firestore Church doc). Used when settings.logoUrl is not set. */
   churchLogoUrl?: string;
+  /** Church display name fallback for minimal/banner email headers */
+  churchName?: string;
   contentType?: 'blocks' | 'text' | 'html';
   content?: string;
+  /** Show Desktop (600px) / Mobile (375px) viewport toggle above the email */
+  showViewportToggle?: boolean;
+  /** Optional inbox preview snippet metadata */
+  subject?: string;
+  previewText?: string;
+  fromName?: string;
 }
+
+const SELF_CARD_BLOCK_TYPES = new Set([
+  'pco_event',
+  'pco_registration',
+  'pco_group',
+  'pco_announcement',
+  'pco_pledge_campaign',
+  'pco_service_plan',
+  'pastoral_care_chart',
+  'data_chart',
+]);
 
 const resolveMergeTags = (html: string) => {
   if (!html) return '';
@@ -1192,7 +1211,20 @@ const RenderPreviewBlock: React.FC<{ block: EmailBlock; settings: TemplateSettin
 
 // ─── Main Preview Component ───────────────────────────────────────────────────
 
-export const EmailPreview: React.FC<Props> = ({ blocks = [], settings, churchLogoUrl, contentType = 'blocks', content }) => {
+export const EmailPreview: React.FC<Props> = ({
+  blocks = [],
+  settings,
+  churchLogoUrl,
+  churchName,
+  contentType = 'blocks',
+  content,
+  showViewportToggle = false,
+  subject,
+  previewText,
+  fromName,
+}) => {
+  const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
+
   useEffect(() => {
     ensureProseStyles();
   }, []);
@@ -1201,44 +1233,184 @@ export const EmailPreview: React.FC<Props> = ({ blocks = [], settings, churchLog
     ? SOCIAL_LINKS.filter(s => (settings as any)[s.key]?.trim())
     : [];
 
-  // Effective logo: per-campaign override → church-wide default
+  // Effective logo & church name
   const effectiveLogo = settings.logoUrl || churchLogoUrl;
   const showLogo = settings.showLogo !== false && !!effectiveLogo;
+  const effectiveChurchName = settings.churchName || churchName || '';
+  const cardStyle = settings.cardStyle || 'flat';
+  const headerStyle = settings.headerStyle || 'centered';
+  const canvasColor = settings.canvasColor || '#f4f4f5';
+  const primaryColor = settings.primaryColor || '#4f46e5';
 
-  return (
-    <div
-      className="p-6 rounded-2xl shadow-lg min-h-[600px]"
-      style={{ backgroundColor: settings.backgroundColor, color: settings.textColor, fontFamily: settings.fontFamily }}
-    >
-      {showLogo && (
-        <header className="mb-6 border-b border-slate-200 pb-4 text-center">
-          <div className="flex justify-center mb-3">
+  const renderHeader = () => {
+    if (headerStyle === 'minimal') {
+      if (!showLogo && !effectiveChurchName) return null;
+      return (
+        <header
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: cardStyle === 'cards' ? '4px 4px 16px' : '0 0 18px',
+            marginBottom: cardStyle === 'cards' ? 4 : 20,
+            borderBottom: cardStyle === 'cards' ? 'none' : '1px solid #e5e7eb',
+          }}
+        >
+          {showLogo && (
             <img
               src={effectiveLogo}
-              alt="Church logo"
-              style={{ maxHeight: 60, maxWidth: 240, objectFit: 'contain', display: 'block' }}
+              alt={effectiveChurchName || 'Church logo'}
+              style={{ width: 32, height: 32, borderRadius: 999, objectFit: 'cover', display: 'block', border: '1px solid rgba(15,23,42,0.08)' }}
               onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
             />
-          </div>
+          )}
+          {effectiveChurchName && (
+            <span style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', letterSpacing: '-0.01em' }}>
+              {effectiveChurchName}
+            </span>
+          )}
         </header>
-      )}
+      );
+    }
 
-      <div className="space-y-4">
-        {contentType === 'html' ? (
-          <div className="ep-prose" dangerouslySetInnerHTML={{ __html: sanitizeHtml(resolveMergeTags(content || '')) }} />
-        ) : contentType === 'text' ? (
-          <div style={{ whiteSpace: 'pre-wrap', fontSize: 15, lineHeight: 1.65 }}>{resolveMergeTags(content || '')}</div>
-        ) : (
-          blocks.map(block => (
-            <div key={block.id}>
-              <RenderPreviewBlock block={block} settings={settings} />
+    if (headerStyle === 'banner') {
+      if (!showLogo && !effectiveChurchName) return null;
+      return (
+        <header
+          style={{
+            background: primaryColor,
+            color: '#ffffff',
+            borderRadius: cardStyle === 'cards' ? 16 : 12,
+            padding: '20px 24px',
+            marginBottom: cardStyle === 'cards' ? 16 : 24,
+            textAlign: 'center',
+          }}
+        >
+          {showLogo && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: effectiveChurchName ? 10 : 0 }}>
+              <img
+                src={effectiveLogo}
+                alt={effectiveChurchName || 'Church logo'}
+                style={{ maxHeight: 48, maxWidth: 200, objectFit: 'contain', display: 'block' }}
+                onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
+              />
             </div>
-          ))
-        )}
+          )}
+          {effectiveChurchName && (
+            <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.015em' }}>
+              {effectiveChurchName}
+            </div>
+          )}
+        </header>
+      );
+    }
+
+    // Default: 'centered'
+    if (!showLogo) return null;
+    return (
+      <header
+        style={{
+          marginBottom: cardStyle === 'cards' ? 16 : 24,
+          paddingBottom: cardStyle === 'cards' ? 8 : 16,
+          borderBottom: cardStyle === 'cards' ? 'none' : '1px solid #e2e8f0',
+          textAlign: 'center',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <img
+            src={effectiveLogo}
+            alt="Church logo"
+            style={{ maxHeight: 60, maxWidth: 240, objectFit: 'contain', display: 'block' }}
+            onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
+          />
+        </div>
+      </header>
+    );
+  };
+
+  const renderBody = () => {
+    if (contentType === 'html') {
+      const inner = <div className="ep-prose" dangerouslySetInnerHTML={{ __html: sanitizeHtml(resolveMergeTags(content || '')) }} />;
+      return cardStyle === 'cards' ? (
+        <div style={{ background: settings.backgroundColor || '#ffffff', borderRadius: 16, padding: '22px 24px', border: '1px solid #e5e7eb', boxShadow: '0 1px 3px rgba(15,23,42,0.04)' }}>
+          {inner}
+        </div>
+      ) : inner;
+    }
+    if (contentType === 'text') {
+      const inner = <div style={{ whiteSpace: 'pre-wrap', fontSize: 15, lineHeight: 1.65 }}>{resolveMergeTags(content || '')}</div>;
+      return cardStyle === 'cards' ? (
+        <div style={{ background: settings.backgroundColor || '#ffffff', borderRadius: 16, padding: '22px 24px', border: '1px solid #e5e7eb', boxShadow: '0 1px 3px rgba(15,23,42,0.04)' }}>
+          {inner}
+        </div>
+      ) : inner;
+    }
+
+    if (cardStyle === 'cards') {
+      return (
+        <div className="space-y-3.5">
+          {blocks.map(block => {
+            if (SELF_CARD_BLOCK_TYPES.has(block.type)) {
+              return (
+                <div key={block.id}>
+                  <RenderPreviewBlock block={block} settings={settings} />
+                </div>
+              );
+            }
+            if (block.type === 'divider') {
+              return (
+                <div key={block.id} style={{ padding: '4px 0' }}>
+                  <RenderPreviewBlock block={block} settings={settings} />
+                </div>
+              );
+            }
+            return (
+              <div
+                key={block.id}
+                style={{
+                  background: settings.backgroundColor || '#ffffff',
+                  borderRadius: 16,
+                  padding: block.type === 'image' ? 12 : '20px 22px',
+                  border: '1px solid #e5e7eb',
+                  boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
+                }}
+              >
+                <RenderPreviewBlock block={block} settings={settings} />
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-4">
+        {blocks.map(block => (
+          <div key={block.id}>
+            <RenderPreviewBlock block={block} settings={settings} />
+          </div>
+        ))}
       </div>
+    );
+  };
+
+  const emailCanvas = (
+    <div
+      className={cardStyle === 'cards' ? 'p-5 sm:p-6 rounded-2xl shadow-lg min-h-[520px]' : 'p-6 rounded-2xl shadow-lg min-h-[520px]'}
+      style={{
+        backgroundColor: cardStyle === 'cards' ? canvasColor : (settings.backgroundColor || '#ffffff'),
+        color: settings.textColor || '#1f2937',
+        fontFamily: settings.fontFamily || 'sans-serif',
+      }}
+    >
+      {renderHeader()}
+      {renderBody()}
 
       {/* ── Footer ─────────────────────────────────────────────────── */}
-      <footer className="mt-8 border-t border-slate-200 pt-5 text-sm text-slate-500 text-center space-y-4">
+      <footer
+        className="mt-8 pt-5 text-xs text-slate-500 text-center space-y-3"
+        style={{ borderTop: cardStyle === 'cards' ? 'none' : '1px solid #e2e8f0' }}
+      >
         {activeSocial.length > 0 && (
           <div className="flex justify-center items-center gap-3">
             {activeSocial.map(({ key, label, color, path }) => (
@@ -1252,8 +1424,8 @@ export const EmailPreview: React.FC<Props> = ({ blocks = [], settings, churchLog
                   color: '#fff',
                   backgroundColor: color,
                   borderRadius: 8,
-                  width: 36,
-                  height: 36,
+                  width: 34,
+                  height: 34,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1261,15 +1433,90 @@ export const EmailPreview: React.FC<Props> = ({ blocks = [], settings, churchLog
                   flexShrink: 0,
                 }}
               >
-                <svg width={18} height={18} viewBox="0 0 24 24" fill="currentColor">
+                <svg width={16} height={16} viewBox="0 0 24 24" fill="currentColor">
                   <path d={path} />
                 </svg>
               </a>
             ))}
           </div>
         )}
-        <p>{settings.footer}</p>
+        {settings.churchAddress && (
+          <p style={{ margin: 0, color: '#64748b', fontSize: 12 }}>{settings.churchAddress}</p>
+        )}
+        {settings.footer && (
+          <p style={{ margin: 0, color: '#94a3b8', fontSize: 12 }}>{settings.footer}</p>
+        )}
       </footer>
+    </div>
+  );
+
+  if (!showViewportToggle) {
+    return emailCanvas;
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* Desktop / Mobile Viewport Toggle Bar */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setViewport('desktop')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              viewport === 'desktop'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Monitor size={13} /> Desktop
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewport('mobile')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              viewport === 'mobile'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Smartphone size={13} /> Mobile
+          </button>
+        </div>
+        <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+          {viewport === 'mobile' ? '375px phone view' : '600px inbox view'}
+        </span>
+      </div>
+
+      {/* Inbox Snippet Preview (From · Subject · Preheader) */}
+      {(subject || previewText) && (
+        <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-slate-900 dark:text-white truncate">
+              {fromName || effectiveChurchName || 'Your Church'}
+            </span>
+            <span className="text-[10px] text-slate-400 shrink-0">Inbox preview</span>
+          </div>
+          <div className="text-xs text-slate-800 dark:text-slate-200 font-semibold truncate mt-0.5">
+            {subject || '(No subject)'}
+          </div>
+          {previewText && (
+            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              {previewText}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Viewport Frame */}
+      <div
+        className={`mx-auto transition-all duration-200 ${
+          viewport === 'mobile'
+            ? 'max-w-[375px] ring-4 ring-slate-800/10 dark:ring-white/10 rounded-[28px] overflow-hidden'
+            : 'w-full'
+        }`}
+      >
+        {emailCanvas}
+      </div>
     </div>
   );
 };
