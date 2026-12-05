@@ -1720,6 +1720,41 @@ Return ONLY the JSON object, no markdown, no explanation:`;
     // POST /api/public/newsletter/:churchId/subscribe — subscribe to newsletter (with PCO deduplication & actions)
     app.post('/api/public/newsletter/:churchId/subscribe', express.json(), subscribeNewsletter);
 
+    // GET /api/public/newsletter/:churchId/archive — public archive of sent newsletters opted in via publishToArchive
+    app.get('/api/public/newsletter/:churchId/archive', async (req: any, res: any) => {
+      const { churchId } = req.params;
+      try {
+        const db = getDb();
+        const snap = await db.collection('email_campaigns')
+          .where('churchId', '==', churchId)
+          .get();
+
+        const issues = snap.docs
+          .map(d => d.data() as any)
+          .filter(c => c.status === 'sent' && c.publishToArchive === true)
+          .sort((a, b) => (b.sentAt || b.updatedAt || 0) - (a.sentAt || a.updatedAt || 0))
+          .slice(0, 30)
+          .map(c => ({
+            id: c.id,
+            name: c.name || c.subject || 'Newsletter',
+            subject: c.subject || c.name || 'Newsletter',
+            previewText: c.previewText || '',
+            fromName: c.fromName || '',
+            fromEmail: c.fromEmail || '',
+            sentAt: c.sentAt || c.updatedAt || c.createdAt || 0,
+            blocks: Array.isArray(c.blocks) ? c.blocks : [],
+            contentType: c.contentType || 'blocks',
+            content: c.content || '',
+            templateSettings: c.templateSettings || null,
+          }));
+
+        return res.json({ issues });
+      } catch (e: any) {
+        console.error('[PublicNewsletterArchive] GET Error:', e);
+        return res.status(500).json({ error: e.message || 'Internal server error' });
+      }
+    });
+
 
     // GET /polls/:pollId — returns poll config for the public page
     app.get('/polls/:pollId', async (req: any, res: any) => {

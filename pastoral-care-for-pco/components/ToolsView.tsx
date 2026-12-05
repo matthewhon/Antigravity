@@ -30,7 +30,7 @@ import { EmailCampaign, TemplateSettings, SavedEmailTemplate, PcoList, Church, U
 import { 
   Trash2, Eye, Pencil, Loader2, X, UserMinus, Search, Copy, BarChart2, MessageSquare, Phone,
   Mail, CheckCircle, Circle, ChevronUp, ChevronDown, Clock, Calendar, Plus, Send, ArrowLeft, AlignLeft, Users, AtSign, FileText, Smartphone, ExternalLink, Sparkles,
-  Inbox, Megaphone, KeyRound, ChartColumn, ArrowRight, MessageSquareText, Bookmark, History, LayoutTemplate
+  Inbox, Megaphone, KeyRound, ChartColumn, ArrowRight, MessageSquareText, Bookmark, History, LayoutTemplate, AlertTriangle, Archive
 } from 'lucide-react';
 import { ToolPage, ToolHeader, ToolTabs, ToolButton, ToolEmptyState, TOOL_META } from './tool-shell';
 
@@ -1279,6 +1279,79 @@ const EmailEditor: React.FC<EmailEditorProps> = ({
                   </div>
                 )}
               </AccordionSection>
+
+              {/* Public Newsletter Archive Toggle */}
+              <div className="border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 bg-white dark:bg-slate-800 mb-3 flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Archive size={16} className="text-indigo-500 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white">Publish to Newsletter Archive</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Show this issue on your public newsletter page after sending.</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => update({ publishToArchive: !localCampaign.publishToArchive })}
+                  className={`shrink-0 w-10 h-5 rounded-full relative transition-colors ${localCampaign.publishToArchive ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'}`}
+                  title="Toggle public archive"
+                >
+                  <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${localCampaign.publishToArchive ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                </button>
+              </div>
+
+              {/* Before You Send Preflight Checklist */}
+              {(() => {
+                const subj = (localCampaign.subject || '').trim();
+                const pre = (localCampaign.previewText || '').trim();
+                const from = (localCampaign.fromName || '').trim();
+                const fromEmail = (localCampaign.fromEmail || '').toLowerCase();
+                const serializedBlocks = JSON.stringify(blocks || []);
+                const hasPlaceholderLinks = /"(?:url|buttonUrl)":"#"/.test(serializedBlocks);
+                const hasEmptyImages = blocks.some(b => b.type === 'image' && !b.content?.src);
+
+                const checks = [
+                  {
+                    ok: subj.length > 0 && subj.length <= 65,
+                    label: subj.length === 0 ? 'Add a subject line' : subj.length > 65 ? `Subject is ${subj.length} chars (keep under 65 for phones)` : 'Subject line is clear & mobile-friendly',
+                  },
+                  {
+                    ok: pre.length > 0,
+                    label: pre.length > 0 ? 'Preview text (preheader) is set' : 'Add preview text to boost inbox opens',
+                  },
+                  {
+                    ok: from.length > 0 && !/^(no-?reply|info|admin)@/.test(fromEmail),
+                    label: from.length === 0 ? 'Set a friendly From Name (e.g. Pastor David)' : /^(no-?reply|info|admin)@/.test(fromEmail) ? 'Consider sending from a real person/ministry name' : `Sending from "${from}"`,
+                  },
+                  {
+                    ok: !hasPlaceholderLinks && !hasEmptyImages,
+                    label: hasPlaceholderLinks ? 'Replace placeholder "#" links before sending' : hasEmptyImages ? 'One or more image blocks have no image set' : 'All links & images look ready',
+                  },
+                ];
+                const passed = checks.filter(c => c.ok).length;
+                return (
+                  <div className="border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Before You Send</span>
+                      <span className={`text-[11px] font-bold ${passed === checks.length ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                        {passed}/{checks.length} ready
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {checks.map((chk, idx) => (
+                        <div key={idx} className="flex items-start gap-2 text-xs">
+                          {chk.ok
+                            ? <CheckCircle size={13} className="text-emerald-500 shrink-0 mt-0.5" />
+                            : <AlertTriangle size={13} className="text-amber-500 shrink-0 mt-0.5" />
+                          }
+                          <span className={chk.ok ? 'text-slate-600 dark:text-slate-300' : 'text-amber-700 dark:text-amber-300 font-medium'}>
+                            {chk.label}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Live preview on the right */}

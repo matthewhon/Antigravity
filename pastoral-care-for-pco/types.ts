@@ -1558,6 +1558,9 @@ export interface EmailCampaign {
     // Retry logic
     retryCount?: number;            // How many send attempts have been made
     lastError?: string | null;      // Last failure message (shown in UI)
+    // Public Newsletter Archive
+    /** When true, sent campaign appears in the church's public Newsletter Archive */
+    publishToArchive?: boolean;
     // Metadata
     createdAt: number;
     updatedAt: number;

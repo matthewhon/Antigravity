@@ -1,5 +1,22 @@
-import React, { useState, useEffect } from 'react';
-import { Mail, CheckCircle, Loader2, AlertCircle, Sparkles, Check, Church } from 'lucide-react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
+import { Mail, CheckCircle, Loader2, AlertCircle, Sparkles, Check, Church, Archive, X, Calendar } from 'lucide-react';
+import type { TemplateSettings } from '../types';
+
+const EmailPreview = lazy(() => import('./EmailPreview').then(m => ({ default: m.EmailPreview })));
+
+interface ArchivedIssue {
+  id: string;
+  name: string;
+  subject: string;
+  previewText?: string;
+  fromName?: string;
+  fromEmail?: string;
+  sentAt: number;
+  blocks: any[];
+  contentType?: 'blocks' | 'text' | 'html';
+  content?: string;
+  templateSettings?: TemplateSettings | null;
+}
 
 interface SenderOption {
   name: string;
@@ -51,6 +68,12 @@ export const PublicNewsletterView: React.FC<PublicNewsletterViewProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [subscribedChannels, setSubscribedChannels] = useState<string[]>([]);
 
+  // Public Archive State
+  const [viewMode, setViewMode] = useState<'subscribe' | 'archive'>('subscribe');
+  const [archiveIssues, setArchiveIssues] = useState<ArchivedIssue[]>([]);
+  const [archiveChannelFilter, setArchiveChannelFilter] = useState<string>('all');
+  const [readingIssue, setReadingIssue] = useState<ArchivedIssue | null>(null);
+
   useEffect(() => {
     const fetchInfo = async () => {
       setLoading(true);
@@ -67,6 +90,13 @@ export const PublicNewsletterView: React.FC<PublicNewsletterViewProps> = ({
         if (data.senders && data.senders.length > 0) {
           setSelectedSenders(data.senders.map(s => s.email.toLowerCase()));
         }
+        // Load public newsletter archive in background (non-blocking)
+        fetch(`/api/public/newsletter/${churchId}/archive`)
+          .then(r => (r.ok ? r.json() : { issues: [] }))
+          .then(a => {
+            if (Array.isArray(a?.issues)) setArchiveIssues(a.issues);
+          })
+          .catch(() => {});
       } catch (err: any) {
         console.error('[PublicNewsletterView] Load error:', err);
         setError(err.message || 'Unable to load newsletter signup.');
@@ -221,9 +251,98 @@ export const PublicNewsletterView: React.FC<PublicNewsletterViewProps> = ({
           </div>
         </div>
 
+        {/* Subscribe / Past Issues Tab Bar (shown when archived newsletters exist) */}
+        {archiveIssues.length > 0 && (
+          <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-4">
+            <button
+              type="button"
+              onClick={() => setViewMode('subscribe')}
+              className={`flex-1 py-3 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
+                viewMode === 'subscribe'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" /> Subscribe
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('archive')}
+              className={`flex-1 py-3 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
+                viewMode === 'archive'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+            >
+              <Archive className="w-3.5 h-3.5" /> Past Issues ({archiveIssues.length})
+            </button>
+          </div>
+        )}
+
         {/* Content Body */}
         <div className="p-6 sm:p-8">
-          {submitSuccess ? (
+          {viewMode === 'archive' ? (
+            <div className="space-y-4">
+              {info.senders.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setArchiveChannelFilter('all')}
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold transition ${
+                      archiveChannelFilter === 'all'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    All Channels
+                  </button>
+                  {info.senders.map(s => (
+                    <button
+                      key={s.email}
+                      type="button"
+                      onClick={() => setArchiveChannelFilter(s.email.toLowerCase())}
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold transition ${
+                        archiveChannelFilter === s.email.toLowerCase()
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                {archiveIssues
+                  .filter(iss => archiveChannelFilter === 'all' || (iss.fromEmail || '').toLowerCase() === archiveChannelFilter)
+                  .map(iss => (
+                    <button
+                      key={iss.id}
+                      type="button"
+                      onClick={() => setReadingIssue(iss)}
+                      className="w-full text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:border-indigo-400 transition group"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 mb-1">
+                        <span className="font-semibold text-indigo-600 dark:text-indigo-400">{iss.fromName || info.churchName}</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          {iss.sentAt ? new Date(iss.sentAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}
+                        </span>
+                      </div>
+                      <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
+                        {iss.subject}
+                      </div>
+                      {iss.previewText && (
+                        <div className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-1">
+                          {iss.previewText}
+                        </div>
+                      )}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          ) : submitSuccess ? (
             /* ─── Immediate Interactive Success Screen ─── */
             <div className="text-center py-6 px-2 animate-in fade-in duration-300">
               <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm ring-8 ring-emerald-50 dark:ring-emerald-950/20">
@@ -421,6 +540,42 @@ export const PublicNewsletterView: React.FC<PublicNewsletterViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Archived Issue Reader Modal */}
+      {readingIssue && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-6" onClick={() => setReadingIssue(null)}>
+          <div className="w-full max-w-2xl max-h-[90vh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{readingIssue.subject}</div>
+                <div className="text-xs text-slate-400 truncate">
+                  {readingIssue.fromName || info.churchName}
+                  {readingIssue.sentAt ? ` · ${new Date(readingIssue.sentAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReadingIssue(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 bg-slate-100 dark:bg-slate-950">
+              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">Loading issue…</div>}>
+                <EmailPreview
+                  blocks={readingIssue.blocks || []}
+                  settings={readingIssue.templateSettings || { primaryColor: '#4f46e5', textColor: '#1f2937', backgroundColor: '#ffffff', fontFamily: 'sans-serif', cardStyle: 'cards', headerStyle: 'minimal' }}
+                  churchLogoUrl={info.logoUrl || undefined}
+                  churchName={info.churchName}
+                  contentType={readingIssue.contentType}
+                  content={readingIssue.content}
+                />
+              </Suspense>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
