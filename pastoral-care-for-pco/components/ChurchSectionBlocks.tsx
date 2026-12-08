@@ -26,7 +26,9 @@ import {
 } from '../services/givingBudgetHelper';
 import { pcoService } from '../services/pcoService';
 import { firestore } from '../services/firestoreService';
-import { BudgetRecord, DetailedDonation, PcoFund, TemplateSettings } from '../types';
+import { getAuthJsonHeaders } from '../services/authHeaders';
+import { formatCalendarWeekLabel, getCalendarWeekKey } from '../services/photoUtils';
+import { BudgetRecord, DetailedDonation, PcoFund, PhotoAlbum, TemplateSettings, TenantFile } from '../types';
 
 function extractYouTubeId(url: string): string | null {
   if (!url) return null;
@@ -687,42 +689,64 @@ const SectionMediaLibraryModal: React.FC<{
   onPick: (url: string) => void;
   onClose: () => void;
 }> = ({ churchId, onPick, onClose }) => {
-  const [images, setImages] = useState<string[]>([]);
+  const [tenantImages, setTenantImages] = useState<TenantFile[]>([]);
+  const [legacyUrls, setLegacyUrls] = useState<string[]>([]);
+  const [albums, setAlbums] = useState<PhotoAlbum[]>([]);
+  const [selectedAlbumId, setSelectedAlbumId] = useState('');
+  const [selectedWeek, setSelectedWeek] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [aiResults, setAiResults] = useState<TenantFile[] | null>(null);
+  const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const urls: string[] = [];
       const seen = new Set<string>();
-      const add = (u?: string) => {
-        if (u && !seen.has(u)) {
-          seen.add(u);
-          urls.push(u);
-        }
-      };
+      const approvedFiles: TenantFile[] = [];
 
       if (churchId) {
         try {
-          const files = await firestore.getTenantFiles(churchId);
+          const [files, albumList] = await Promise.all([
+            firestore.getTenantFiles(churchId),
+            firestore.getPhotoAlbums(churchId).catch(() => []),
+          ]);
+          if (!cancelled) setAlbums(albumList as PhotoAlbum[]);
           files
-            .filter((f: any) => f.publicUrl && (f.mimeType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(f.originalName || '')))
-            .forEach((f: any) => add(f.publicUrl));
+            .filter(
+              (f: any) =>
+                f.publicUrl &&
+                (!f.approvalStatus || f.approvalStatus === 'approved') &&
+                (f.mimeType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(f.originalName || ''))
+            )
+            .forEach((f: any) => {
+              if (!seen.has(f.publicUrl)) {
+                seen.add(f.publicUrl);
+                approvedFiles.push(f);
+              }
+            });
         } catch (err) {
           console.warn('[ChurchSectionBlocks] Failed to load tenant files:', err);
         }
       }
 
+      const extras: string[] = [];
       try {
         const res = await listAll(storageRef(storage, 'email_images'));
         const storageUrls = await Promise.all(res.items.map(item => getDownloadURL(item).catch(() => '')));
-        storageUrls.forEach(add);
+        storageUrls.forEach(u => {
+          if (u && !seen.has(u)) {
+            seen.add(u);
+            extras.push(u);
+          }
+        });
       } catch {
         // Folder may not exist yet
       }
 
       if (!cancelled) {
-        setImages(urls);
+        setTenantImages(approvedFiles);
+        setLegacyUrls(extras);
         setLoading(false);
       }
     };
@@ -730,9 +754,67 @@ const SectionMediaLibraryModal: React.FC<{
     return () => { cancelled = true; };
   }, [churchId]);
 
+  const handleAiSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q || !churchId) {
+      setAiResults(null);
+      return;
+    }
+    setSearching(true);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch('/api/files/search', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          churchId,
+          query: q,
+          albumId: selectedAlbumId || undefined,
+          weekendKey: selectedWeek || undefined,
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        setAiResults((data.results || []).map((r: any) => r.file));
+      }
+    } catch {
+      // Fallback to local text filter if search endpoint unavailable
+      const ql = q.toLowerCase();
+      setAiResults(
+        tenantImages.filter(f =>
+          [f.originalName, f.caption, f.eventName, f.aiDescription, ...(f.tags || []), ...(f.aiTags || [])]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(ql)
+        )
+      );
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const allWeeks: string[] = Array.from(
+    new Set<string>(
+      tenantImages.map(f => f.weekendKey || getCalendarWeekKey(f.eventDate || f.createdAt)).filter(Boolean)
+    )
+  ).sort((a, b) => b.localeCompare(a));
+
+  const displayedTenantImages = (aiResults ?? tenantImages).filter(f => {
+    if (selectedAlbumId && f.albumId !== selectedAlbumId) return false;
+    if (selectedWeek) {
+      const wk = f.weekendKey || getCalendarWeekKey(f.eventDate || f.createdAt);
+      if (wk !== selectedWeek) return false;
+    }
+    return true;
+  });
+
+  const showLegacy = !selectedAlbumId && !selectedWeek && aiResults === null;
+
   return (
     <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700" onClick={e => e.stopPropagation()}>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[84vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
           <h3 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
             <Images size={15} className="text-indigo-500" /> Church Media Library
@@ -741,20 +823,100 @@ const SectionMediaLibraryModal: React.FC<{
             <X size={16} />
           </button>
         </div>
+
+        {/* AI Search + Album / Week Filters */}
+        {churchId && (
+          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 space-y-2">
+            <form onSubmit={handleAiSearch} className="flex gap-1.5">
+              <div className="relative flex-1">
+                <Sparkles size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-500" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => {
+                    setSearchQuery(e.target.value);
+                    if (!e.target.value.trim()) setAiResults(null);
+                  }}
+                  placeholder='Search photos (e.g. "baptism", "worship night")...'
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={searching || !searchQuery.trim()}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
+              >
+                {searching ? 'Searching…' : 'AI Search'}
+              </button>
+            </form>
+            <div className="flex flex-wrap gap-2">
+              {albums.length > 0 && (
+                <select
+                  value={selectedAlbumId}
+                  onChange={e => setSelectedAlbumId(e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 outline-none"
+                >
+                  <option value="">All Albums</option>
+                  {albums.map(a => (
+                    <option key={a.id} value={a.id}>{a.title}</option>
+                  ))}
+                </select>
+              )}
+              {allWeeks.length > 0 && (
+                <select
+                  value={selectedWeek}
+                  onChange={e => setSelectedWeek(e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 outline-none"
+                >
+                  <option value="">All Calendar Weeks</option>
+                  {allWeeks.map(wk => (
+                    <option key={wk} value={wk}>{formatCalendarWeekLabel(wk).title}</option>
+                  ))}
+                </select>
+              )}
+              {(selectedAlbumId || selectedWeek || aiResults !== null) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedAlbumId('');
+                    setSelectedWeek('');
+                    setSearchQuery('');
+                    setAiResults(null);
+                  }}
+                  className="text-xs font-semibold text-indigo-600 hover:underline px-1"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto p-4">
           {loading ? (
             <div className="flex items-center justify-center py-12 text-slate-400 text-xs">
               <Loader2 size={18} className="animate-spin mr-2" /> Loading images…
             </div>
-          ) : images.length === 0 ? (
+          ) : displayedTenantImages.length === 0 && (!showLegacy || legacyUrls.length === 0) ? (
             <div className="text-center py-12 text-slate-400 text-xs">
-              No images in your library yet. Use Upload to add your first image!
+              No matching images found. Try clearing filters or uploading a new image.
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-2.5">
-              {images.map((url, idx) => (
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+              {displayedTenantImages.map(file => (
                 <button
-                  key={idx}
+                  key={file.id}
+                  type="button"
+                  onClick={() => { if (file.publicUrl) { onPick(file.publicUrl); onClose(); } }}
+                  title={file.caption || file.originalName}
+                  className="aspect-square rounded-xl overflow-hidden border-2 border-transparent hover:border-indigo-500 bg-slate-100 dark:bg-slate-800 transition relative group"
+                >
+                  <img src={file.thumbnailUrl || file.publicUrl} alt={file.originalName} className="w-full h-full object-cover" />
+                </button>
+              ))}
+              {showLegacy && legacyUrls.map((url, idx) => (
+                <button
+                  key={`legacy_${idx}`}
                   type="button"
                   onClick={() => { onPick(url); onClose(); }}
                   className="aspect-square rounded-xl overflow-hidden border-2 border-transparent hover:border-indigo-500 bg-slate-100 dark:bg-slate-800 transition"

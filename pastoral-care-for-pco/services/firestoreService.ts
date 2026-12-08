@@ -1746,6 +1746,40 @@ class FirestoreService {
     }
   }
 
+  // --- Photo Albums ---
+
+  async getPhotoAlbums(churchId: string): Promise<any[]> {
+    try {
+      const q = query(collection(db, 'photoAlbums'), where('churchId', '==', churchId));
+      const snapshot = await getDocs(q);
+      return snapshot.docs
+        .map(d => d.data())
+        .sort((a: any, b: any) => (b.eventDate || '').localeCompare(a.eventDate || '') || (b.createdAt || 0) - (a.createdAt || 0));
+    } catch (e) {
+      this.handleFirestoreError(e);
+      return [];
+    }
+  }
+
+  async savePhotoAlbum(album: any): Promise<void> {
+    try {
+      const clean = JSON.parse(JSON.stringify(album));
+      await setDoc(doc(db, 'photoAlbums', album.id), clean, { merge: true });
+    } catch (e) {
+      this.handleFirestoreError(e);
+      throw e;
+    }
+  }
+
+  async deletePhotoAlbum(albumId: string): Promise<void> {
+    try {
+      await deleteDoc(doc(db, 'photoAlbums', albumId));
+    } catch (e) {
+      this.handleFirestoreError(e);
+      throw e;
+    }
+  }
+
   // --- Check-Ins ---
 
   async getCheckIns(churchId: string): Promise<PcoCheckInRecord[]> {

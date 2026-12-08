@@ -1368,7 +1368,7 @@ const RoleAdminView: React.FC<RoleAdminViewProps> = ({
   const ALL_ROLES: UserRole[] = [
     'Church Admin', 'Pastor', 'Pastor AI', 'People', 'Services',
     'Groups', 'Giving', 'Finance', 'Pastoral Care', 'Metrics', 'Messaging',
-    'Email', 'Polls', 'Workflows', 'Notes'
+    'Email', 'Polls', 'Workflows', 'Notes', 'Files'
   ];
 
   const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
@@ -1388,6 +1388,7 @@ const RoleAdminView: React.FC<RoleAdminViewProps> = ({
     'Polls':                 'Create and manage interactive Polls',
     'Workflows':             'Configure automated Workflows',
     'Notes':                 'Access and manage pastoral Notes',
+    'Files':                 'Manage Files, Photo Albums, Guest Uploads & Galleries',
   };
 
   const handleStartEditRoles = (u: User) => {

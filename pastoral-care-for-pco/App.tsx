@@ -55,6 +55,8 @@ const PublicMbtiTestView = lazy(() => import('./components/PublicMbtiTestView').
 const PublicDiscTestView = lazy(() => import('./components/PublicDiscTestView').then(m => ({ default: m.PublicDiscTestView })));
 const PublicLifeStressView = lazy(() => import('./components/PublicLifeStressView').then(m => ({ default: m.PublicLifeStressView })));
 const PublicNewsletterView = lazy(() => import('./components/PublicNewsletterView').then(m => ({ default: m.PublicNewsletterView })));
+const PublicAlbumUploadView = lazy(() => import('./components/PublicAlbumUploadView').then(m => ({ default: m.PublicAlbumUploadView })));
+const PublicAlbumGalleryView = lazy(() => import('./components/PublicAlbumGalleryView').then(m => ({ default: m.PublicAlbumGalleryView })));
 
 const PageLoader: React.FC = () => (
     <div className="flex min-h-[240px] flex-1 items-center justify-center p-8 text-sm font-medium text-slate-500 dark:text-slate-400">
@@ -1174,6 +1176,18 @@ const App: React.FC = () => {
   if (newsletterMatch) {
     const isEmbedded = window.location.search.includes('embedded=true');
     return renderLazy(<PublicNewsletterView churchId={newsletterMatch[1]} isEmbedded={isEmbedded} />);
+  }
+
+  // ─── Public Guest Photo Album Upload Route (no auth required) ───────────────
+  const albumUploadMatch = window.location.pathname.match(/^\/album-upload\/([^/]+)/);
+  if (albumUploadMatch) {
+    return renderLazy(<PublicAlbumUploadView token={albumUploadMatch[1]} />);
+  }
+
+  // ─── Public Shareable Photo Gallery Route (no auth required) ────────────────
+  const galleryMatch = window.location.pathname.match(/^\/gallery\/([^/]+)/);
+  if (galleryMatch) {
+    return renderLazy(<PublicAlbumGalleryView token={galleryMatch[1]} />);
   }
 
   if (loading) {

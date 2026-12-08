@@ -32,6 +32,15 @@ rules_version = '2';
 // - email_templates/{docId}: id, churchId, name, category, description, subject,
 //   previewText, blocks (list, max 200), templateSettings (map, max 50 keys),
 //   createdBy, createdAt, updatedAt (church-scoped reusable email templates)
+// - photoAlbums/{albumId}: id, churchId, title, description, coverFileId, coverUrl,
+//   eventDate, weekendKey, eventId, eventName, tags (list, max 50),
+//   allowAllTeamUpload, allowedUploaderUserIds (list, max 200),
+//   allowedUploaderRoles (list, max 50), guestUploadEnabled, guestUploadToken,
+//   guestUploadExpiresAt, guestUploadPrompt, requireApproval,
+//   publicGalleryEnabled, publicGalleryToken, allowPublicDownloads,
+//   photoCount, pendingCount, createdByUid, createdAt, updatedAt
+//   (church-scoped photo albums; public gallery/guest uploads handled via Admin SDK)
+// - photoSearchIndex/{fileId}: server-only AI visual search embeddings (Admin SDK only)
 // - Tenant-scoped collections: all include `churchId` (string)
 // ===============================================================
 
@@ -251,6 +260,60 @@ service cloud.firestore {
         (data.blocks.size() == 0 || data.blocks[0] is map) &&
         (!('templateSettings' in data) || data.templateSettings == null || (data.templateSettings is map && data.templateSettings.size() <= 50)) &&
         (!('createdBy' in data) || data.createdBy == null || (data.createdBy is string && data.createdBy.size() <= 200)) &&
+        ((data.createdAt is number && data.createdAt > 0) || data.createdAt is timestamp) &&
+        ((data.updatedAt is number && data.updatedAt > 0) || data.updatedAt is timestamp);
+    }
+
+    function isValidPhotoAlbum(data) {
+      return data.keys().hasOnly([
+          'id', 'churchId', 'title', 'description', 'coverFileId', 'coverUrl',
+          'eventDate', 'weekendKey', 'eventId', 'eventName', 'tags',
+          'allowAllTeamUpload', 'allowedUploaderUserIds', 'allowedUploaderRoles',
+          'guestUploadEnabled', 'guestUploadToken', 'guestUploadExpiresAt',
+          'guestUploadPrompt', 'requireApproval', 'publicGalleryEnabled',
+          'publicGalleryToken', 'allowPublicDownloads', 'photoCount',
+          'pendingCount', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'id', 'churchId', 'title', 'eventDate', 'weekendKey', 'tags',
+          'allowAllTeamUpload', 'guestUploadEnabled', 'requireApproval',
+          'publicGalleryEnabled', 'allowPublicDownloads', 'photoCount',
+          'pendingCount', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 2000)) &&
+        (!('coverFileId' in data) || data.coverFileId == null || (data.coverFileId is string && data.coverFileId.size() <= 128)) &&
+        (!('coverUrl' in data) || data.coverUrl == null || (data.coverUrl is string && data.coverUrl.size() <= 2048)) &&
+        data.eventDate is string && data.eventDate.size() > 0 && data.eventDate.size() <= 32 &&
+        data.weekendKey is string && data.weekendKey.size() > 0 && data.weekendKey.size() <= 32 &&
+        (!('eventId' in data) || data.eventId == null || (data.eventId is string && data.eventId.size() <= 128)) &&
+        (!('eventName' in data) || data.eventName == null || (data.eventName is string && data.eventName.size() <= 200)) &&
+        data.tags is list && data.tags.size() <= 50 &&
+        (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 64)) &&
+        data.allowAllTeamUpload is bool &&
+        (!('allowedUploaderUserIds' in data) || data.allowedUploaderUserIds == null || (
+          data.allowedUploaderUserIds is list &&
+          data.allowedUploaderUserIds.size() <= 200 &&
+          (data.allowedUploaderUserIds.size() == 0 || (data.allowedUploaderUserIds[0] is string && data.allowedUploaderUserIds[0].size() <= 128))
+        )) &&
+        (!('allowedUploaderRoles' in data) || data.allowedUploaderRoles == null || (
+          data.allowedUploaderRoles is list &&
+          data.allowedUploaderRoles.size() <= 50 &&
+          (data.allowedUploaderRoles.size() == 0 || (data.allowedUploaderRoles[0] is string && data.allowedUploaderRoles[0].size() <= 100))
+        )) &&
+        data.guestUploadEnabled is bool &&
+        (!('guestUploadToken' in data) || data.guestUploadToken == null || (data.guestUploadToken is string && data.guestUploadToken.size() <= 256)) &&
+        (!('guestUploadExpiresAt' in data) || data.guestUploadExpiresAt == null || (data.guestUploadExpiresAt is number && data.guestUploadExpiresAt > 0)) &&
+        (!('guestUploadPrompt' in data) || data.guestUploadPrompt == null || (data.guestUploadPrompt is string && data.guestUploadPrompt.size() <= 500)) &&
+        data.requireApproval is bool &&
+        data.publicGalleryEnabled is bool &&
+        (!('publicGalleryToken' in data) || data.publicGalleryToken == null || (data.publicGalleryToken is string && data.publicGalleryToken.size() <= 256)) &&
+        data.allowPublicDownloads is bool &&
+        data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 100000 &&
+        data.pendingCount is number && data.pendingCount >= 0 && data.pendingCount <= 100000 &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
         ((data.createdAt is number && data.createdAt > 0) || data.createdAt is timestamp) &&
         ((data.updatedAt is number && data.updatedAt > 0) || data.updatedAt is timestamp);
     }
@@ -874,6 +937,28 @@ service cloud.firestore {
       allow read, delete: if isDocInUserChurch();
       allow create: if isNewDocInUserChurch();
       allow update: if isDocInUserChurch() && churchIdNotModified();
+    }
+
+    match /photoAlbums/{albumId} {
+      allow read: if isDocInUserChurch();
+      allow create: if isNewDocInUserChurch() &&
+        (isChurchAdmin() || hasRole('Files') || hasRole('Email') || hasRole('Messaging')) &&
+        isValidPhotoAlbum(request.resource.data) &&
+        request.resource.data.id == albumId &&
+        (request.resource.data.createdByUid == request.auth.uid || isSystemAdmin());
+      allow update: if isDocInUserChurch() &&
+        churchIdNotModified() &&
+        (isChurchAdmin() || hasRole('Files') || hasRole('Email') || hasRole('Messaging')) &&
+        isValidPhotoAlbum(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.createdByUid == resource.data.createdByUid;
+      allow delete: if isDocInUserChurch() && (isChurchAdmin() || hasRole('Files'));
+    }
+
+    match /photoSearchIndex/{fileId} {
+      // Written and queried exclusively by the Express backend via Firebase Admin SDK
+      allow read, write: if false;
     }
 
     match /churchVoice/{docId} {

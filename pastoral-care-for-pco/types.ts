@@ -1,5 +1,5 @@
 
-export type UserRole = 'Church Admin' | 'Pastor' | 'Pastor AI' | 'People' | 'Services' | 'Groups' | 'Giving' | 'Finance' | 'Pastoral Care' | 'Metrics' | 'System Administration' | 'Messaging' | 'Email' | 'Polls' | 'Workflows' | 'Notes';
+export type UserRole = 'Church Admin' | 'Pastor' | 'Pastor AI' | 'People' | 'Services' | 'Groups' | 'Giving' | 'Finance' | 'Pastoral Care' | 'Metrics' | 'System Administration' | 'Messaging' | 'Email' | 'Polls' | 'Workflows' | 'Notes' | 'Files';
 
 export interface User {
     id: string;
@@ -2916,6 +2916,67 @@ export interface TenantFile {
     folder?: string;        // Virtual folder path or name
     tags?: string[];        // Array of organizational tags
     processingStatus?: 'processing' | 'completed' | 'failed';
+    // Photo Albums, Calendar Week & Event Tagging
+    albumId?: string;
+    eventDate?: string;     // YYYY-MM-DD (capture, event, or upload date)
+    weekendKey?: string;    // YYYY-MM-DD Sunday starting that calendar week
+    eventId?: string;       // Linked PCO Registration / Event ID
+    eventName?: string;     // Linked or custom event display name
+    caption?: string;
+    thumbnailUrl?: string;
+    thumbnailGcsPath?: string;
+    // Guest Uploads & Approval Queue
+    uploadSource?: 'team' | 'guest';
+    guestUploaderName?: string;
+    guestUploaderEmail?: string;
+    approvalStatus?: 'approved' | 'pending' | 'rejected';
+    reviewedByUid?: string;
+    reviewedAt?: number;
+    // AI Visual Search Metadata
+    aiDescription?: string;
+    aiTags?: string[];
+    aiIndexedAt?: number;
+}
+
+export interface PhotoAlbum {
+    id: string;
+    churchId: string;
+    title: string;
+    description?: string;
+    coverFileId?: string;
+    coverUrl?: string;
+    eventDate: string;      // YYYY-MM-DD
+    weekendKey: string;     // YYYY-MM-DD Sunday starting that calendar week
+    eventId?: string;
+    eventName?: string;
+    tags: string[];
+    // Team Access
+    allowAllTeamUpload: boolean;
+    allowedUploaderUserIds?: string[];
+    allowedUploaderRoles?: string[];
+    // Guest Uploads (QR & Link)
+    guestUploadEnabled: boolean;
+    guestUploadToken?: string;
+    guestUploadExpiresAt?: number;
+    guestUploadPrompt?: string;
+    requireApproval: boolean;
+    // Shareable Public Gallery
+    publicGalleryEnabled: boolean;
+    publicGalleryToken?: string;
+    allowPublicDownloads: boolean;
+    // Counts & Audit
+    photoCount: number;
+    pendingCount: number;
+    createdByUid: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface PhotoSearchResult {
+    file: TenantFile;
+    score: number;
+    matchReason?: string;
+    albumTitle?: string;
 }
 
 export interface BillingUsage {

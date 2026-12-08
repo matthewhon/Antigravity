@@ -1,0 +1,481 @@
+import crypto from 'crypto';
+import JSZip from 'jszip';
+import { getDb, getStorage } from './firebase';
+
+// Simple in-memory rate limiter for guest uploads (per IP + token)
+const guestUploadRateMap = new Map<string, { count: number; resetAt: number }>();
+const GUEST_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const GUEST_RATE_MAX_FILES = 40;
+const MAX_GUEST_FILE_BYTES = 18 * 1024 * 1024; // 18 MB
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'image/gif',
+]);
+
+function checkGuestRateLimit(key: string): boolean {
+  const now = Date.now();
+  const entry = guestUploadRateMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    guestUploadRateMap.set(key, { count: 1, resetAt: now + GUEST_RATE_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= GUEST_RATE_MAX_FILES) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+function sanitizeFileName(name: string): string {
+  return (name || 'photo.jpg').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+}
+
+function slugify(text: string): string {
+  return (text || 'album')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'album';
+}
+
+function getCalendarWeekKeyServer(dateStr: string): string {
+  const [y, m, day] = dateStr.split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1, day || 1);
+  d.setDate(d.getDate() - d.getDay());
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function trackEgress(churchId: string, bytes: number) {
+  if (!churchId || !bytes) return;
+  try {
+    const db = getDb();
+    const today = new Date().toISOString().split('T')[0];
+    const usageId = `${churchId}_${today}`;
+    const usageRef = db.collection('billingUsage').doc(usageId);
+    const admin = await import('firebase-admin');
+    await usageRef.set(
+      {
+        id: usageId,
+        churchId,
+        date: today,
+        egressBytes: admin.default.firestore.FieldValue.increment(bytes),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn('[PhotoAlbums] Failed to track egress:', err);
+  }
+}
+
+async function getChurchBranding(churchId: string): Promise<{ name: string; logoUrl?: string }> {
+  try {
+    const snap = await getDb().collection('churches').doc(churchId).get();
+    const data = snap.data() || {};
+    return {
+      name: data.name || 'Church Photo Album',
+      logoUrl: data.logoUrl || data.logo || undefined,
+    };
+  } catch {
+    return { name: 'Church Photo Album' };
+  }
+}
+
+async function findAlbumByGuestToken(token: string) {
+  const db = getDb();
+  const snap = await db
+    .collection('photoAlbums')
+    .where('guestUploadToken', '==', token)
+    .where('guestUploadEnabled', '==', true)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  const data = doc.data();
+  if (data.guestUploadExpiresAt && Date.now() > data.guestUploadExpiresAt) {
+    return null;
+  }
+  return { id: doc.id, ...data } as any;
+}
+
+async function findAlbumByGalleryToken(token: string) {
+  const db = getDb();
+  const snap = await db
+    .collection('photoAlbums')
+    .where('publicGalleryToken', '==', token)
+    .where('publicGalleryEnabled', '==', true)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return { id: doc.id, ...doc.data() } as any;
+}
+
+/**
+ * GET /api/public/album-upload/:token
+ * Returns album metadata & church branding for the public guest upload page.
+ */
+export const getPublicAlbumUploadInfo = async (req: any, res: any) => {
+  try {
+    const token = String(req.params.token || '').trim();
+    if (!token || token.length < 10) {
+      return res.status(404).json({ error: 'Upload link not found or expired.' });
+    }
+
+    const album = await findAlbumByGuestToken(token);
+    if (!album) {
+      return res.status(404).json({ error: 'This upload link is disabled or has expired.' });
+    }
+
+    const church = await getChurchBranding(album.churchId);
+    return res.json({
+      albumId: album.id,
+      title: album.title,
+      description: album.description || '',
+      eventDate: album.eventDate || '',
+      eventName: album.eventName || '',
+      prompt: album.guestUploadPrompt || '',
+      requireApproval: album.requireApproval !== false,
+      churchName: church.name,
+      churchLogoUrl: church.logoUrl || null,
+    });
+  } catch (err: any) {
+    console.error('[PhotoAlbums] getPublicAlbumUploadInfo error:', err);
+    return res.status(500).json({ error: 'Failed to load upload page.' });
+  }
+};
+
+/**
+ * POST /api/public/album-upload/:token/upload
+ * Accepts a guest photo upload (base64 data URL or raw base64), validates type/size,
+ * uploads to GCS, and saves a pending TenantFile record for staff approval.
+ */
+export const uploadGuestPhoto = async (req: any, res: any) => {
+  try {
+    const token = String(req.params.token || '').trim();
+    if (!token || token.length < 10) {
+      return res.status(404).json({ error: 'Upload link not found.' });
+    }
+
+    const clientIp = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
+    if (!checkGuestRateLimit(`${clientIp}:${token}`)) {
+      return res.status(429).json({ error: 'Upload limit reached. Please wait a few minutes and try again.' });
+    }
+
+    const album = await findAlbumByGuestToken(token);
+    if (!album) {
+      return res.status(404).json({ error: 'This upload link is disabled or has expired.' });
+    }
+
+    const { fileName, mimeType, base64Data, thumbnailBase64, guestName, guestEmail, caption } = req.body || {};
+    const normalizedMime = String(mimeType || '').toLowerCase().trim();
+    if (!ALLOWED_IMAGE_MIMES.has(normalizedMime)) {
+      return res.status(400).json({ error: 'Only image files (JPG, PNG, WebP, HEIC, GIF) are accepted.' });
+    }
+
+    if (!base64Data || typeof base64Data !== 'string') {
+      return res.status(400).json({ error: 'Missing image data.' });
+    }
+
+    const rawBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (!buffer.length || buffer.length > MAX_GUEST_FILE_BYTES) {
+      return res.status(400).json({ error: 'Image is empty or exceeds the 18 MB limit.' });
+    }
+
+    const safeName = sanitizeFileName(fileName);
+    const fileId = `file_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const gcsPath = `tenants/${album.churchId}/uploads/${fileId}_${safeName}`;
+    const bucket = getStorage().bucket();
+
+    const downloadToken = crypto.randomUUID();
+    await bucket.file(gcsPath).save(buffer, {
+      resumable: false,
+      metadata: {
+        contentType: normalizedMime,
+        metadata: {
+          firebaseStorageDownloadTokens: downloadToken,
+          churchId: album.churchId,
+          albumId: album.id,
+          uploadSource: 'guest',
+        },
+      },
+    });
+
+    const publicUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(gcsPath)}?alt=media&token=${downloadToken}`;
+
+    let thumbnailUrl: string | undefined;
+    let thumbnailGcsPath: string | undefined;
+    if (thumbnailBase64 && typeof thumbnailBase64 === 'string') {
+      try {
+        const thumbRaw = thumbnailBase64.includes(',') ? thumbnailBase64.split(',')[1] : thumbnailBase64;
+        const thumbBuf = Buffer.from(thumbRaw, 'base64');
+        if (thumbBuf.length > 0 && thumbBuf.length < 2 * 1024 * 1024) {
+          thumbnailGcsPath = `tenants/${album.churchId}/uploads/thumb_${fileId}.jpg`;
+          const thumbToken = crypto.randomUUID();
+          await bucket.file(thumbnailGcsPath).save(thumbBuf, {
+            resumable: false,
+            metadata: {
+              contentType: 'image/jpeg',
+              metadata: { firebaseStorageDownloadTokens: thumbToken },
+            },
+          });
+          thumbnailUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(thumbnailGcsPath)}?alt=media&token=${thumbToken}`;
+        }
+      } catch (thumbErr) {
+        console.warn('[PhotoAlbums] Guest thumbnail save failed (non-fatal):', thumbErr);
+      }
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const eventDate = album.eventDate || todayStr;
+    const weekendKey = album.weekendKey || getCalendarWeekKeyServer(eventDate);
+    const approvalStatus = album.requireApproval === false ? 'approved' : 'pending';
+
+    const tenantFile: Record<string, any> = {
+      id: fileId,
+      churchId: album.churchId,
+      uploaderUid: 'guest',
+      originalName: safeName,
+      mimeType: normalizedMime,
+      sizeBytes: buffer.length,
+      publicUrl,
+      gcsPath,
+      createdAt: Date.now(),
+      tags: Array.isArray(album.tags) ? [...album.tags] : [],
+      albumId: album.id,
+      eventDate,
+      weekendKey,
+      ...(album.eventId ? { eventId: album.eventId } : {}),
+      ...(album.eventName ? { eventName: album.eventName } : {}),
+      ...(caption ? { caption: String(caption).trim().slice(0, 300) } : {}),
+      ...(thumbnailUrl ? { thumbnailUrl, thumbnailGcsPath } : {}),
+      uploadSource: 'guest',
+      ...(guestName ? { guestUploaderName: String(guestName).trim().slice(0, 100) } : {}),
+      ...(guestEmail ? { guestUploaderEmail: String(guestEmail).trim().slice(0, 150) } : {}),
+      approvalStatus,
+    };
+
+    const db = getDb();
+    const admin = await import('firebase-admin');
+    await db.collection('tenantFiles').doc(fileId).set(tenantFile);
+
+    const albumUpdate: Record<string, any> = {
+      updatedAt: Date.now(),
+    };
+    if (approvalStatus === 'pending') {
+      albumUpdate.pendingCount = admin.default.firestore.FieldValue.increment(1);
+    } else {
+      albumUpdate.photoCount = admin.default.firestore.FieldValue.increment(1);
+      if (!album.coverUrl) {
+        albumUpdate.coverFileId = fileId;
+        albumUpdate.coverUrl = thumbnailUrl || publicUrl;
+      }
+    }
+    await db.collection('photoAlbums').doc(album.id).update(albumUpdate);
+
+    return res.json({
+      success: true,
+      fileId,
+      approvalStatus,
+    });
+  } catch (err: any) {
+    console.error('[PhotoAlbums] uploadGuestPhoto error:', err);
+    return res.status(500).json({ error: 'Failed to upload photo. Please try again.' });
+  }
+};
+
+/**
+ * GET /api/public/gallery/:token
+ * Returns church branding, album metadata, and approved photos for a shareable gallery.
+ */
+export const getPublicGallery = async (req: any, res: any) => {
+  try {
+    const token = String(req.params.token || '').trim();
+    if (!token || token.length < 10) {
+      return res.status(404).json({ error: 'Gallery not found.' });
+    }
+
+    const album = await findAlbumByGalleryToken(token);
+    if (!album) {
+      return res.status(404).json({ error: 'This photo gallery is no longer public or does not exist.' });
+    }
+
+    const db = getDb();
+    const [church, filesSnap] = await Promise.all([
+      getChurchBranding(album.churchId),
+      db.collection('tenantFiles')
+        .where('churchId', '==', album.churchId)
+        .where('albumId', '==', album.id)
+        .get(),
+    ]);
+
+    const photos = filesSnap.docs
+      .map(d => d.data())
+      .filter((f: any) => {
+        if (!String(f.mimeType || '').startsWith('image/')) return false;
+        // Include team uploads (approvalStatus undefined or 'approved') and approved guest uploads
+        return !f.approvalStatus || f.approvalStatus === 'approved';
+      })
+      .sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0))
+      .map((f: any) => ({
+        id: f.id,
+        originalName: f.originalName,
+        url: f.publicUrl,
+        thumbnailUrl: f.thumbnailUrl || f.publicUrl,
+        caption: f.caption || '',
+        eventDate: f.eventDate || album.eventDate || '',
+        sizeBytes: f.sizeBytes || 0,
+        createdAt: f.createdAt || 0,
+        guestUploaderName: f.guestUploaderName || undefined,
+      }));
+
+    return res.json({
+      album: {
+        id: album.id,
+        title: album.title,
+        description: album.description || '',
+        eventDate: album.eventDate || '',
+        weekendKey: album.weekendKey || '',
+        eventName: album.eventName || '',
+        allowPublicDownloads: album.allowPublicDownloads !== false,
+        photoCount: photos.length,
+      },
+      churchName: church.name,
+      churchLogoUrl: church.logoUrl || null,
+      photos,
+    });
+  } catch (err: any) {
+    console.error('[PhotoAlbums] getPublicGallery error:', err);
+    return res.status(500).json({ error: 'Failed to load gallery.' });
+  }
+};
+
+/**
+ * GET /api/public/gallery/:token/download/:fileId
+ * Downloads a single approved photo with Content-Disposition: attachment.
+ */
+export const downloadPublicGalleryPhoto = async (req: any, res: any) => {
+  try {
+    const token = String(req.params.token || '').trim();
+    const fileId = String(req.params.fileId || '').trim();
+
+    const album = await findAlbumByGalleryToken(token);
+    if (!album || album.allowPublicDownloads === false) {
+      return res.status(403).json({ error: 'Downloads are not enabled for this gallery.' });
+    }
+
+    const fileSnap = await getDb().collection('tenantFiles').doc(fileId).get();
+    if (!fileSnap.exists) {
+      return res.status(404).json({ error: 'Photo not found.' });
+    }
+    const fileData = fileSnap.data()!;
+    if (fileData.churchId !== album.churchId || fileData.albumId !== album.id) {
+      return res.status(403).json({ error: 'Photo does not belong to this gallery.' });
+    }
+    if (fileData.approvalStatus && fileData.approvalStatus !== 'approved') {
+      return res.status(403).json({ error: 'Photo is not approved for public download.' });
+    }
+
+    await trackEgress(album.churchId, fileData.sizeBytes || 0);
+
+    const fileRef = getStorage().bucket().file(fileData.gcsPath);
+    const safeName = sanitizeFileName(fileData.originalName);
+
+    try {
+      const [signedUrl] = await fileRef.getSignedUrl({
+        version: 'v4',
+        action: 'read',
+        expires: Date.now() + 15 * 60 * 1000,
+        responseDisposition: `attachment; filename="${safeName}"`,
+        responseType: fileData.mimeType || 'application/octet-stream',
+      });
+      return res.redirect(302, signedUrl);
+    } catch {
+      res.setHeader('Content-Type', fileData.mimeType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+      if (fileData.sizeBytes) res.setHeader('Content-Length', String(fileData.sizeBytes));
+      return fileRef.createReadStream().pipe(res);
+    }
+  } catch (err: any) {
+    console.error('[PhotoAlbums] downloadPublicGalleryPhoto error:', err);
+    return res.status(500).json({ error: 'Failed to download photo.' });
+  }
+};
+
+/**
+ * GET /api/public/gallery/:token/download-all
+ * Streams a ZIP archive of all approved photos in the public gallery.
+ */
+export const downloadPublicGalleryZip = async (req: any, res: any) => {
+  try {
+    const token = String(req.params.token || '').trim();
+    const album = await findAlbumByGalleryToken(token);
+    if (!album || album.allowPublicDownloads === false) {
+      return res.status(403).json({ error: 'Downloads are not enabled for this gallery.' });
+    }
+
+    const filesSnap = await getDb()
+      .collection('tenantFiles')
+      .where('churchId', '==', album.churchId)
+      .where('albumId', '==', album.id)
+      .get();
+
+    const photos = filesSnap.docs
+      .map(d => d.data())
+      .filter((f: any) => String(f.mimeType || '').startsWith('image/') && (!f.approvalStatus || f.approvalStatus === 'approved'))
+      .slice(0, 150);
+
+    if (photos.length === 0) {
+      return res.status(404).json({ error: 'No photos available to download.' });
+    }
+
+    const zip = new JSZip();
+    const bucket = getStorage().bucket();
+    const usedNames = new Set<string>();
+    let totalBytes = 0;
+
+    for (const photo of photos) {
+      try {
+        const [buf] = await bucket.file(photo.gcsPath).download();
+        let baseName = sanitizeFileName(photo.originalName);
+        if (usedNames.has(baseName)) {
+          const dotIdx = baseName.lastIndexOf('.');
+          const stem = dotIdx > 0 ? baseName.slice(0, dotIdx) : baseName;
+          const ext = dotIdx > 0 ? baseName.slice(dotIdx) : '';
+          let counter = 2;
+          while (usedNames.has(`${stem}_${counter}${ext}`)) counter++;
+          baseName = `${stem}_${counter}${ext}`;
+        }
+        usedNames.add(baseName);
+        zip.file(baseName, buf, { compression: 'STORE' }); // Images are already compressed
+        totalBytes += buf.length;
+      } catch (e) {
+        console.warn(`[PhotoAlbums] Skipping unreadable file ${photo.id} in ZIP:`, e);
+      }
+    }
+
+    await trackEgress(album.churchId, totalBytes);
+
+    const zipName = `${slugify(album.title)}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${zipName}"`);
+
+    zip
+      .generateNodeStream({ type: 'nodebuffer', streamFiles: true })
+      .on('error', (err) => {
+        console.error('[PhotoAlbums] ZIP stream error:', err);
+        if (!res.headersSent) res.status(500).end('Failed to build ZIP archive.');
+      })
+      .pipe(res);
+  } catch (err: any) {
+    console.error('[PhotoAlbums] downloadPublicGalleryZip error:', err);
+    if (!res.headersSent) {
+      return res.status(500).json({ error: 'Failed to create ZIP archive.' });
+    }
+  }
+};

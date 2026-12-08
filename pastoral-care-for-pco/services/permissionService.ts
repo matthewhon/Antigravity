@@ -25,7 +25,7 @@
  * always read its summary.
  */
 
-import { User, UserRole } from '../types';
+import { User, UserRole, PhotoAlbum } from '../types';
 
 /**
  * View id → the single role that grants it. Mirrors the routing table.
@@ -144,11 +144,30 @@ export const hasModuleAccess = (
             || user.roles.includes('Groups');
     }
 
+    if (view === 'tools-files') {
+        return user.roles.includes('Files')
+            || user.roles.includes('Email')
+            || user.roles.includes('Messaging');
+    }
+
     if (view === 'tools') return true;
     if (view.startsWith('tools-') && !MODULE_ROLE_MAP[view]) return true;
 
     const requiredRole = MODULE_ROLE_MAP[view];
     return requiredRole ? (user.roles as string[]).includes(requiredRole) : false;
+};
+
+export const canUploadToAlbum = (user: User | null | undefined, album?: PhotoAlbum): boolean => {
+    if (!user) return false;
+    if (isAdmin(user)) return true;
+    if (user.roles.includes('Files') || user.roles.includes('Email') || user.roles.includes('Messaging')) {
+        return true;
+    }
+    if (!album) return false;
+    if (album.allowAllTeamUpload) return true;
+    if (album.allowedUploaderUserIds?.includes(user.id)) return true;
+    if (album.allowedUploaderRoles?.some(r => (user.roles as string[]).includes(r))) return true;
+    return false;
 };
 
 /** Areas the dashboard overview page can render a summary for. */

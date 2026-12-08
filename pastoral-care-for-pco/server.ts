@@ -109,6 +109,18 @@ import {
   deleteNewsletterSubscriber
 } from './backend/newsletterService';
 import { serveNewsletterWidgetScript } from './backend/newsletterWidgetScript';
+import {
+  getPublicAlbumUploadInfo,
+  uploadGuestPhoto,
+  getPublicGallery,
+  downloadPublicGalleryPhoto,
+  downloadPublicGalleryZip,
+} from './backend/photoAlbums';
+import {
+  handleIndexPhoto,
+  handleBackfillPhotoIndex,
+  handleSearchPhotos,
+} from './backend/photoSearch';
 
 // Fix for bundled CJS environment
 const __dirname = process.cwd();
@@ -642,8 +654,22 @@ async function startServer() {
     });
     app.post('/api/forms/:churchId/:formId/sync-all', syncAllSubmissions);
 
-    // ─── File Proxy & Egress Tracking ───────────────────────────────
+    // ─── File Proxy, Photo Albums, Guest Uploads, Public Galleries & AI Search ─
     app.get('/f/:fileId', handleFileProxy);
+
+    // Public Guest Photo Uploads (no auth — validated by album guestUploadToken)
+    app.get('/api/public/album-upload/:token', getPublicAlbumUploadInfo);
+    app.post('/api/public/album-upload/:token/upload', express.json({ limit: '25mb' }), uploadGuestPhoto);
+
+    // Public Shareable Photo Galleries (no auth — validated by album publicGalleryToken)
+    app.get('/api/public/gallery/:token', getPublicGallery);
+    app.get('/api/public/gallery/:token/download/:fileId', downloadPublicGalleryPhoto);
+    app.get('/api/public/gallery/:token/download-all', downloadPublicGalleryZip);
+
+    // Authenticated AI Visual Photo Indexing & Semantic Search
+    app.post('/api/files/index-photo', express.json(), requireChurchMember, handleIndexPhoto);
+    app.post('/api/files/index-backfill', express.json(), requireChurchMember, handleBackfillPhotoIndex);
+    app.post('/api/files/search', express.json(), requireChurchMember, handleSearchPhotos);
 
     app.post('/api/files/process-video', express.json(), async (req: any, res: any) => {
         const { fileId, churchId, gcsPath } = req.body || {};
