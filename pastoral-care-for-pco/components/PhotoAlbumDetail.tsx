@@ -91,9 +91,13 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
   };
 
   const handleBatchUpload = async (fileList: FileList | File[]) => {
-    const incoming = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+    const incoming = Array.from(fileList).filter(
+      f =>
+        f.type?.startsWith('image/') ||
+        /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(f.name)
+    );
     if (incoming.length === 0) {
-      showToast('Please select image files (JPG, PNG, WebP, etc.).', 'error');
+      showToast('Please select image files (JPG, PNG, WebP, HEIC, etc.).', 'error');
       return;
     }
 
@@ -108,12 +112,12 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
 
     setUploadState({ active: true, current: 0, total: incoming.length, fileName: incoming[0].name });
     const uploaded: TenantFile[] = [];
+    let completed = 0;
+    let failed = 0;
+    const CONCURRENCY = 4;
 
-    try {
-      for (let i = 0; i < incoming.length; i++) {
-        const file = incoming[i];
-        setUploadState({ active: true, current: i + 1, total: incoming.length, fileName: file.name });
-
+    const uploadOne = async (file: File) => {
+      try {
         const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const gcsPath = `tenants/${churchId}/uploads/${fileId}_${file.name}`;
         const sRef = storageRef(storage, gcsPath);
@@ -159,13 +163,31 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
 
         await firestore.saveTenantFile(tenantFile);
         uploaded.push(tenantFile);
+        onAddFiles([tenantFile]);
 
         // Fire-and-forget AI visual indexing
         triggerAiIndex(fileId);
+      } catch (err) {
+        console.error(`Failed to upload ${file.name}:`, err);
+        failed++;
+      } finally {
+        completed++;
+        setUploadState({
+          active: true,
+          current: completed,
+          total: incoming.length,
+          fileName: file.name,
+        });
+      }
+    };
+
+    try {
+      for (let i = 0; i < incoming.length; i += CONCURRENCY) {
+        const chunk = incoming.slice(i, i + CONCURRENCY);
+        await Promise.all(chunk.map(uploadOne));
       }
 
       if (uploaded.length > 0) {
-        onAddFiles(uploaded);
         const updatedAlbum: PhotoAlbum = {
           ...album,
           photoCount: approvedPhotos.length + uploaded.length,
@@ -174,11 +196,15 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
           updatedAt: Date.now(),
         };
         await onUpdateAlbum(updatedAlbum);
-        showToast(`Uploaded ${uploaded.length} photo${uploaded.length > 1 ? 's' : ''}!`);
+        showToast(
+          failed > 0
+            ? `Uploaded ${uploaded.length} photo${uploaded.length > 1 ? 's' : ''} (${failed} failed).`
+            : `Uploaded ${uploaded.length} photo${uploaded.length > 1 ? 's' : ''}!`,
+          failed > 0 ? 'error' : 'success'
+        );
+      } else {
+        showToast('Failed to upload selected photos.', 'error');
       }
-    } catch (err: any) {
-      console.error('Batch upload error:', err);
-      showToast(err?.message || 'Some photos failed to upload.', 'error');
     } finally {
       setUploadState({ active: false, current: 0, total: 0, fileName: '' });
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -426,7 +452,13 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
                 accept="image/*"
                 multiple
                 className="hidden"
-                onChange={e => e.target.files && handleBatchUpload(e.target.files)}
+                onChange={e => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    const picked = Array.from(e.target.files) as File[];
+                    e.target.value = '';
+                    handleBatchUpload(picked);
+                  }
+                }}
               />
               <button
                 type="button"

@@ -155,89 +155,110 @@ export const FileManager: React.FC<FileManagerProps> = ({
     }
   };
 
-  const handleFileUpload = async (file: File) => {
-    if (!file) return;
+  const handleFilesUpload = async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+
+    const targetAlbum = selectedAlbum;
+    const filesToUpload = targetAlbum
+      ? incoming.filter(
+          f =>
+            f.type?.startsWith('image/') ||
+            /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(f.name)
+        )
+      : incoming;
+
+    if (filesToUpload.length === 0) {
+      showToast('Please select image files to add to this album.', 'error');
+      return;
+    }
+
     setIsUploading(true);
     setUploadProgress(0);
 
-    try {
-      const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      const gcsPath = `tenants/${churchId}/uploads/${fileId}_${file.name}`;
-      const sRef = storageRef(storage, gcsPath);
+    const uploaded: TenantFile[] = [];
+    let completed = 0;
+    let failed = 0;
+    const CONCURRENCY = 4;
 
-      const task = uploadBytesResumable(sRef, file);
+    const uploadOne = async (file: File) => {
+      try {
+        const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const gcsPath = `tenants/${churchId}/uploads/${fileId}_${file.name}`;
+        const sRef = storageRef(storage, gcsPath);
 
-      await new Promise<void>((resolve, reject) => {
-        task.on(
-          'state_changed',
-          snapshot => {
-            const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-            setUploadProgress(progress);
-          },
-          reject,
-          () => resolve()
-        );
-      });
+        const task = uploadBytesResumable(sRef, file);
+        await new Promise<void>((resolve, reject) => {
+          task.on(
+            'state_changed',
+            snapshot => {
+              if (filesToUpload.length === 1 && snapshot.totalBytes > 0) {
+                setUploadProgress((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+              }
+            },
+            reject,
+            () => resolve()
+          );
+        });
 
-      const publicUrl = await getDownloadURL(sRef);
-      const isVideo = file.type?.startsWith('video/');
-      const isImage = file.type?.startsWith('image/');
+        const publicUrl = await getDownloadURL(sRef);
+        const isVideo = file.type?.startsWith('video/');
+        const isImage =
+          file.type?.startsWith('image/') ||
+          /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(file.name);
 
-      let thumbnailUrl: string | undefined;
-      let thumbnailGcsPath: string | undefined;
-      if (isImage) {
-        const thumbBlob = await createImageThumbnail(file, 640, 0.8);
-        if (thumbBlob) {
-          try {
-            thumbnailGcsPath = `tenants/${churchId}/uploads/thumb_${fileId}.jpg`;
-            const tRef = storageRef(storage, thumbnailGcsPath);
-            await uploadBytesResumable(tRef, thumbBlob, { contentType: 'image/jpeg' });
-            thumbnailUrl = await getDownloadURL(tRef);
-          } catch {
-            // non-fatal
+        let thumbnailUrl: string | undefined;
+        let thumbnailGcsPath: string | undefined;
+        if (isImage) {
+          const thumbBlob = await createImageThumbnail(file, 640, 0.8);
+          if (thumbBlob) {
+            try {
+              thumbnailGcsPath = `tenants/${churchId}/uploads/thumb_${fileId}.jpg`;
+              const tRef = storageRef(storage, thumbnailGcsPath);
+              await uploadBytesResumable(tRef, thumbBlob, { contentType: 'image/jpeg' });
+              thumbnailUrl = await getDownloadURL(tRef);
+            } catch {
+              // non-fatal
+            }
           }
         }
-      }
 
-      const todayKey = toDateKey();
-      const tenantFile: TenantFile = {
-        id: fileId,
-        churchId,
-        uploaderUid: currentUser.id,
-        originalName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        sizeBytes: file.size,
-        publicUrl,
-        gcsPath,
-        createdAt: Date.now(),
-        folder: currentFolder || undefined,
-        tags: [],
-        eventDate: todayKey,
-        weekendKey: getCalendarWeekKey(todayKey),
-        thumbnailUrl,
-        thumbnailGcsPath,
-        uploadSource: 'team',
-        approvalStatus: 'approved',
-        processingStatus: isVideo ? 'processing' : undefined,
-      };
+        const todayKey = targetAlbum?.eventDate || toDateKey();
+        const tenantFile: TenantFile = {
+          id: fileId,
+          churchId,
+          uploaderUid: currentUser.id,
+          originalName: file.name,
+          mimeType: file.type || (isImage ? 'image/jpeg' : 'application/octet-stream'),
+          sizeBytes: file.size,
+          publicUrl,
+          gcsPath,
+          createdAt: Date.now(),
+          folder: targetAlbum ? undefined : currentFolder || undefined,
+          tags: targetAlbum?.tags ? [...targetAlbum.tags] : [],
+          albumId: targetAlbum?.id,
+          eventDate: todayKey,
+          weekendKey: targetAlbum?.weekendKey || getCalendarWeekKey(todayKey),
+          eventId: targetAlbum?.eventId,
+          eventName: targetAlbum?.eventName,
+          thumbnailUrl,
+          thumbnailGcsPath,
+          uploadSource: 'team',
+          approvalStatus: 'approved',
+          processingStatus: isVideo ? 'processing' : undefined,
+        };
 
-      await firestore.saveTenantFile(tenantFile);
-      setFiles(prev => [tenantFile, ...prev]);
+        await firestore.saveTenantFile(tenantFile);
+        uploaded.push(tenantFile);
+        setFiles(prev => [tenantFile, ...prev]);
 
-      if (isVideo) {
-        try {
-          await fetch('/api/files/process-video', {
+        if (isVideo) {
+          fetch('/api/files/process-video', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fileId, churchId, gcsPath }),
-          });
-          showToast('Video uploaded and queued for compression.');
-        } catch (err) {
-          console.error('Failed to trigger video compression', err);
-          showToast('File uploaded, but compression failed to start.', 'error');
-        }
-      } else {
-        if (isImage) {
+          }).catch(() => {});
+        } else if (isImage) {
           getAuthJsonHeaders()
             .then(headers =>
               fetch('/api/files/index-photo', {
@@ -248,11 +269,45 @@ export const FileManager: React.FC<FileManagerProps> = ({
             )
             .catch(() => {});
         }
-        showToast('File uploaded successfully!');
+      } catch (e) {
+        console.error(`Upload failed for ${file.name}:`, e);
+        failed++;
+      } finally {
+        completed++;
+        setUploadProgress(Math.round((completed / filesToUpload.length) * 100));
       }
-    } catch (e: any) {
-      console.error('Upload failed', e);
-      showToast(e.message || 'File upload failed.', 'error');
+    };
+
+    try {
+      for (let i = 0; i < filesToUpload.length; i += CONCURRENCY) {
+        const chunk = filesToUpload.slice(i, i + CONCURRENCY);
+        await Promise.all(chunk.map(uploadOne));
+      }
+
+      if (targetAlbum && uploaded.length > 0) {
+        const existingApproved = files.filter(
+          f => f.albumId === targetAlbum.id && (!f.approvalStatus || f.approvalStatus === 'approved')
+        ).length;
+        await handleSaveAlbum({
+          ...targetAlbum,
+          photoCount: existingApproved + uploaded.length,
+          coverFileId: targetAlbum.coverFileId || uploaded[0].id,
+          coverUrl: targetAlbum.coverUrl || uploaded[0].thumbnailUrl || uploaded[0].publicUrl,
+          updatedAt: Date.now(),
+        });
+      }
+
+      if (uploaded.length > 0 && failed === 0) {
+        showToast(
+          uploaded.length === 1
+            ? 'File uploaded successfully!'
+            : `Uploaded ${uploaded.length} files successfully!`
+        );
+      } else if (uploaded.length > 0 && failed > 0) {
+        showToast(`Uploaded ${uploaded.length} files (${failed} failed).`, 'error');
+      } else {
+        showToast('File upload failed.', 'error');
+      }
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
@@ -676,10 +731,14 @@ export const FileManager: React.FC<FileManagerProps> = ({
         <input
           type="file"
           ref={fileInputRef}
+          multiple
+          accept={selectedAlbum ? 'image/*' : undefined}
           className="hidden"
           onChange={e => {
-            if (e.target.files && e.target.files[0]) {
-              handleFileUpload(e.target.files[0]);
+            if (e.target.files && e.target.files.length > 0) {
+              const picked = Array.from(e.target.files) as File[];
+              e.target.value = '';
+              handleFilesUpload(picked);
             }
           }}
         />
@@ -708,7 +767,11 @@ export const FileManager: React.FC<FileManagerProps> = ({
                 ) : (
                   <UploadCloud size={16} aria-hidden="true" />
                 )}
-                {isUploading ? `Uploading... ${Math.round(uploadProgress)}%` : 'Upload File'}
+                {isUploading
+                  ? `Uploading... ${Math.round(uploadProgress)}%`
+                  : selectedAlbum
+                    ? 'Upload Photos'
+                    : 'Upload Files'}
               </ToolButton>
             </div>
           }
