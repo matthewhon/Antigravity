@@ -7,7 +7,7 @@ import {
   FolderOpen, UploadCloud, Trash2, File as FileIcon,
   Image as ImageIcon, Video, Music, FileText, Loader2, Copy,
   Folder, Plus, Edit2, Tag, X, HardDrive, Calendar, Sparkles,
-  Search, QrCode, Share2, Clock, CheckCircle, XCircle, Images
+  Search, QrCode, Share2, Clock, CheckCircle, XCircle, Images, Play, Download
 } from 'lucide-react';
 import { ToolPage, ToolHeader, ToolButton, ToolEmptyState } from './tool-shell';
 import { AlbumFormModal, AlbumGuestUploadModal, AlbumShareModal } from './AlbumModals';
@@ -63,6 +63,11 @@ export const FileManager: React.FC<FileManagerProps> = ({
   const [editingAlbum, setEditingAlbum] = useState<PhotoAlbum | null>(null);
   const [guestModalAlbum, setGuestModalAlbum] = useState<PhotoAlbum | null>(null);
   const [shareModalAlbum, setShareModalAlbum] = useState<PhotoAlbum | null>(null);
+  const [playingVideo, setPlayingVideo] = useState<TenantFile | null>(null);
+
+  const isVideoFile = (file: Pick<TenantFile, 'mimeType' | 'originalName'>) =>
+    (file.mimeType || '').startsWith('video/') ||
+    /\.(mp4|mov|webm|m4v|ogg|ogv)$/i.test(file.originalName || '');
 
   const files = propFiles ?? localFiles;
   const setFiles = propSetFiles ?? setLocalFiles;
@@ -146,7 +151,7 @@ export const FileManager: React.FC<FileManagerProps> = ({
   const handleDeleteAlbum = async (album: PhotoAlbum) => {
     if (!window.confirm(`Delete album "${album.title}"? Photos inside will remain in All Files.`)) return;
     try {
-      await firestore.deletePhotoAlbum(album.id);
+      await firestore.deletePhotoAlbum(album.id, churchId);
       setAlbums(prev => prev.filter(a => a.id !== album.id));
       if (selectedAlbumId === album.id) setSelectedAlbumId(null);
       showToast('Album deleted.');
@@ -164,12 +169,13 @@ export const FileManager: React.FC<FileManagerProps> = ({
       ? incoming.filter(
           f =>
             f.type?.startsWith('image/') ||
-            /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(f.name)
+            f.type?.startsWith('video/') ||
+            /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?|mp4|mov|webm|m4v)$/i.test(f.name)
         )
       : incoming;
 
     if (filesToUpload.length === 0) {
-      showToast('Please select image files to add to this album.', 'error');
+      showToast('Please select image or video files to add to this album.', 'error');
       return;
     }
 
@@ -582,8 +588,8 @@ export const FileManager: React.FC<FileManagerProps> = ({
   );
 
   return (
-    <div className="h-full bg-slate-50 dark:bg-slate-950 relative">
-      <ToolPage className="flex flex-col h-full">
+    <div className="h-full overflow-y-auto bg-slate-50 dark:bg-slate-950 relative">
+      <ToolPage className="flex flex-col min-h-full">
         {toast && (
           <div
             className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold text-white transition-all ${
@@ -626,6 +632,53 @@ export const FileManager: React.FC<FileManagerProps> = ({
             onUpdateAlbum={handleSaveAlbum}
             showToast={showToast}
           />
+        )}
+
+        {/* Inline Video Player Modal */}
+        {playingVideo && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setPlayingVideo(null)}
+          >
+            <div
+              className="bg-slate-900 rounded-2xl border border-slate-800 shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Video size={18} className="text-purple-400 shrink-0" />
+                  <h3 className="font-bold text-sm text-white truncate">{playingVideo.originalName}</h3>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={playingVideo.publicUrl || `/f/${playingVideo.id}`}
+                    download={playingVideo.originalName}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+                  >
+                    <Download size={13} /> Download
+                  </a>
+                  <button
+                    onClick={() => setPlayingVideo(null)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+              <div className="bg-black flex items-center justify-center flex-1 min-h-[260px]">
+                <video
+                  key={playingVideo.id}
+                  src={playingVideo.publicUrl || `/f/${playingVideo.id}`}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-w-full max-h-[75vh] w-full"
+                />
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Edit File Modal */}
@@ -732,7 +785,7 @@ export const FileManager: React.FC<FileManagerProps> = ({
           type="file"
           ref={fileInputRef}
           multiple
-          accept={selectedAlbum ? 'image/*' : undefined}
+          accept={selectedAlbum ? 'image/*,video/*' : undefined}
           className="hidden"
           onChange={e => {
             if (e.target.files && e.target.files.length > 0) {
@@ -1215,30 +1268,60 @@ export const FileManager: React.FC<FileManagerProps> = ({
 
                         {group.looseFiles.length > 0 && (
                           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
-                            {group.looseFiles.map(file => (
-                              <a
-                                key={file.id}
-                                href={file.publicUrl || `/f/${file.id}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-slate-800/50 hover:border-indigo-400 transition"
-                              >
-                                <div className="aspect-square flex items-center justify-center overflow-hidden">
-                                  {(file.mimeType || '').startsWith('image/') && file.publicUrl ? (
-                                    <img
-                                      src={file.thumbnailUrl || file.publicUrl}
-                                      alt={file.originalName}
-                                      className="w-full h-full object-cover"
-                                    />
-                                  ) : (
-                                    getFileIcon(file.mimeType)
-                                  )}
-                                </div>
-                                <div className="p-2 text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate">
-                                  {file.originalName}
-                                </div>
-                              </a>
-                            ))}
+                            {group.looseFiles.map(file => {
+                              const isVid = isVideoFile(file);
+                              if (isVid) {
+                                return (
+                                  <button
+                                    key={file.id}
+                                    type="button"
+                                    onClick={() => setPlayingVideo(file)}
+                                    className="text-left group rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-900 hover:border-purple-400 transition"
+                                  >
+                                    <div className="relative aspect-square flex items-center justify-center overflow-hidden bg-slate-950">
+                                      <video
+                                        src={file.publicUrl || `/f/${file.id}`}
+                                        muted
+                                        preload="metadata"
+                                        className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition"
+                                      />
+                                      <div className="absolute inset-0 flex items-center justify-center">
+                                        <div className="w-10 h-10 rounded-full bg-black/65 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                                          <Play size={18} fill="currentColor" className="ml-0.5" />
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="p-2 text-[11px] font-medium text-slate-200 truncate">
+                                      {file.originalName}
+                                    </div>
+                                  </button>
+                                );
+                              }
+                              return (
+                                <a
+                                  key={file.id}
+                                  href={file.publicUrl || `/f/${file.id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-slate-800/50 hover:border-indigo-400 transition"
+                                >
+                                  <div className="aspect-square flex items-center justify-center overflow-hidden">
+                                    {(file.mimeType || '').startsWith('image/') && file.publicUrl ? (
+                                      <img
+                                        src={file.thumbnailUrl || file.publicUrl}
+                                        alt={file.originalName}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ) : (
+                                      getFileIcon(file.mimeType)
+                                    )}
+                                  </div>
+                                  <div className="p-2 text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate">
+                                    {file.originalName}
+                                  </div>
+                                </a>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -1476,14 +1559,24 @@ export const FileManager: React.FC<FileManagerProps> = ({
                                       </div>
                                       <div className="flex-1 min-w-0">
                                         <div className="flex items-center gap-2">
-                                          <a
-                                            href={`/f/${file.id}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="font-bold text-sm text-slate-800 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 truncate block"
-                                          >
-                                            {file.originalName}
-                                          </a>
+                                          {isVideoFile(file) ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => setPlayingVideo(file)}
+                                              className="font-bold text-sm text-slate-800 dark:text-slate-200 hover:text-purple-600 dark:hover:text-purple-400 truncate block text-left"
+                                            >
+                                              {file.originalName}
+                                            </button>
+                                          ) : (
+                                            <a
+                                              href={`/f/${file.id}`}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="font-bold text-sm text-slate-800 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 truncate block"
+                                            >
+                                              {file.originalName}
+                                            </a>
+                                          )}
                                           {file.processingStatus === 'processing' && (
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700 uppercase">
                                               <Loader2 size={10} className="animate-spin" /> Processing
@@ -1540,6 +1633,15 @@ export const FileManager: React.FC<FileManagerProps> = ({
                                   </td>
                                   <td className="px-4 py-4 text-right">
                                     <div className="flex items-center justify-end gap-1">
+                                      {isVideoFile(file) && (
+                                        <button
+                                          onClick={() => setPlayingVideo(file)}
+                                          title="Play Video"
+                                          className="p-2 rounded-lg text-purple-500 hover:text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-900/30 transition"
+                                        >
+                                          <Play size={16} fill="currentColor" />
+                                        </button>
+                                      )}
                                       <button
                                         onClick={() => {
                                           setEditingFile(file);

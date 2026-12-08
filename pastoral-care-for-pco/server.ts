@@ -115,6 +115,9 @@ import {
   getPublicGallery,
   downloadPublicGalleryPhoto,
   downloadPublicGalleryZip,
+  listPhotoAlbums,
+  savePhotoAlbumEndpoint,
+  deletePhotoAlbumEndpoint,
 } from './backend/photoAlbums';
 import {
   handleIndexPhoto,
@@ -665,6 +668,11 @@ async function startServer() {
     app.get('/api/public/gallery/:token', getPublicGallery);
     app.get('/api/public/gallery/:token/download/:fileId', downloadPublicGalleryPhoto);
     app.get('/api/public/gallery/:token/download-all', downloadPublicGalleryZip);
+
+    // Authenticated Photo Album CRUD
+    app.get('/api/files/albums', requireChurchMember, listPhotoAlbums);
+    app.post('/api/files/albums', express.json(), requireChurchMember, savePhotoAlbumEndpoint);
+    app.delete('/api/files/albums/:albumId', requireChurchMember, deletePhotoAlbumEndpoint);
 
     // Authenticated AI Visual Photo Indexing & Semantic Search
     app.post('/api/files/index-photo', express.json(), requireChurchMember, handleIndexPhoto);

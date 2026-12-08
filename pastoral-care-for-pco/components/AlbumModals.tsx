@@ -47,6 +47,7 @@ export const AlbumFormModal: React.FC<AlbumFormModalProps> = ({
     existingAlbum?.allowedUploaderRoles || ['Files', 'Email', 'Messaging']
   );
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const weekendKey = getCalendarWeekKey(eventDate);
   const weekInfo = formatCalendarWeekLabel(weekendKey);
@@ -73,6 +74,7 @@ export const AlbumFormModal: React.FC<AlbumFormModalProps> = ({
     e.preventDefault();
     if (!title.trim()) return;
     setSaving(true);
+    setErrorMsg('');
     try {
       const now = Date.now();
       const tags = tagsInput
@@ -111,6 +113,9 @@ export const AlbumFormModal: React.FC<AlbumFormModalProps> = ({
       };
       await onSave(album);
       onClose();
+    } catch (err: any) {
+      console.error('Failed to save album:', err);
+      setErrorMsg(err?.message || 'Failed to save album. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -129,6 +134,11 @@ export const AlbumFormModal: React.FC<AlbumFormModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-700 dark:text-red-300">
+              {errorMsg}
+            </div>
+          )}
           <div>
             <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Album Name *
@@ -303,6 +313,7 @@ export const AlbumGuestUploadModal: React.FC<AlbumGuestUploadModalProps> = ({
   const [prompt, setPrompt] = useState(album.guestUploadPrompt || '');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const uploadUrl = `${window.location.origin}/album-upload/${token}`;
 
@@ -540,6 +551,7 @@ export const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
   const [allowDownloads, setAllowDownloads] = useState(album.allowPublicDownloads !== false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const galleryUrl = `${window.location.origin}/gallery/${token}`;
 

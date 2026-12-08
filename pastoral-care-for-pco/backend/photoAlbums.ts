@@ -317,7 +317,8 @@ export const getPublicGallery = async (req: any, res: any) => {
     const photos = filesSnap.docs
       .map(d => d.data())
       .filter((f: any) => {
-        if (!String(f.mimeType || '').startsWith('image/')) return false;
+        const mt = String(f.mimeType || '');
+        if (!mt.startsWith('image/') && !mt.startsWith('video/')) return false;
         // Include team uploads (approvalStatus undefined or 'approved') and approved guest uploads
         return !f.approvalStatus || f.approvalStatus === 'approved';
       })
@@ -325,6 +326,7 @@ export const getPublicGallery = async (req: any, res: any) => {
       .map((f: any) => ({
         id: f.id,
         originalName: f.originalName,
+        mimeType: f.mimeType || 'image/jpeg',
         url: f.publicUrl,
         thumbnailUrl: f.thumbnailUrl || f.publicUrl,
         caption: f.caption || '',
@@ -477,5 +479,104 @@ export const downloadPublicGalleryZip = async (req: any, res: any) => {
     if (!res.headersSent) {
       return res.status(500).json({ error: 'Failed to create ZIP archive.' });
     }
+  }
+};
+
+// ─── Authenticated Team Album CRUD (Admin SDK — works regardless of client rules) ─
+
+async function verifyAlbumWriteRole(uid: string): Promise<{ allowed: boolean; canDelete: boolean }> {
+  const userSnap = await getDb().collection('users').doc(uid).get();
+  const roles: string[] = Array.isArray(userSnap.data()?.roles) ? userSnap.data()!.roles : [];
+  const isAdmin = roles.includes('System Administration') || roles.includes('Church Admin');
+  const allowed = isAdmin || roles.includes('Files') || roles.includes('Email') || roles.includes('Messaging');
+  const canDelete = isAdmin || roles.includes('Files');
+  return { allowed, canDelete };
+}
+
+/**
+ * GET /api/files/albums?churchId=...
+ */
+export const listPhotoAlbums = async (req: any, res: any) => {
+  try {
+    const churchId = String(req.query.churchId || '').trim();
+    if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+
+    const snap = await getDb()
+      .collection('photoAlbums')
+      .where('churchId', '==', churchId)
+      .get();
+
+    const albums = snap.docs
+      .map(d => d.data())
+      .sort((a: any, b: any) => (b.eventDate || '').localeCompare(a.eventDate || '') || (b.createdAt || 0) - (a.createdAt || 0));
+
+    return res.json({ albums });
+  } catch (err: any) {
+    console.error('[PhotoAlbums] listPhotoAlbums error:', err);
+    return res.status(500).json({ error: err?.message || 'Failed to load albums.' });
+  }
+};
+
+/**
+ * POST /api/files/albums
+ * Body: { churchId, album }
+ */
+export const savePhotoAlbumEndpoint = async (req: any, res: any) => {
+  try {
+    const { churchId, album } = req.body || {};
+    const authUser = req.authUser;
+    if (!churchId || !album?.id || !album?.title) {
+      return res.status(400).json({ error: 'Missing churchId or album fields.' });
+    }
+    if (album.churchId && album.churchId !== churchId) {
+      return res.status(403).json({ error: 'Album churchId mismatch.' });
+    }
+
+    if (authUser?.uid) {
+      const { allowed } = await verifyAlbumWriteRole(authUser.uid);
+      if (!allowed) {
+        return res.status(403).json({ error: 'You do not have permission to create or edit albums.' });
+      }
+    }
+
+    const clean = JSON.parse(JSON.stringify({ ...album, churchId }));
+    await getDb().collection('photoAlbums').doc(clean.id).set(clean, { merge: true });
+    return res.json({ success: true, album: clean });
+  } catch (err: any) {
+    console.error('[PhotoAlbums] savePhotoAlbumEndpoint error:', err);
+    return res.status(500).json({ error: err?.message || 'Failed to save album.' });
+  }
+};
+
+/**
+ * DELETE /api/files/albums/:albumId?churchId=...
+ */
+export const deletePhotoAlbumEndpoint = async (req: any, res: any) => {
+  try {
+    const albumId = String(req.params.albumId || '').trim();
+    const churchId = String(req.query.churchId || req.body?.churchId || '').trim();
+    const authUser = req.authUser;
+    if (!albumId || !churchId) {
+      return res.status(400).json({ error: 'Missing albumId or churchId.' });
+    }
+
+    if (authUser?.uid) {
+      const { canDelete } = await verifyAlbumWriteRole(authUser.uid);
+      if (!canDelete) {
+        return res.status(403).json({ error: 'Only admins or Files role users can delete albums.' });
+      }
+    }
+
+    const ref = getDb().collection('photoAlbums').doc(albumId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.json({ success: true });
+    if (snap.data()?.churchId !== churchId) {
+      return res.status(403).json({ error: 'Forbidden: album belongs to another church.' });
+    }
+    await ref.delete();
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error('[PhotoAlbums] deletePhotoAlbumEndpoint error:', err);
+    return res.status(500).json({ error: err?.message || 'Failed to delete album.' });
   }
 };

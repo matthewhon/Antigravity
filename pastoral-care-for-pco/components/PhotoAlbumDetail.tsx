@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import {
   ArrowLeft, UploadCloud, QrCode, Share2, Edit2, Tag, Trash2,
   CheckCircle, XCircle, Sparkles, Star, Calendar, Copy, X,
-  ChevronLeft, ChevronRight, Download, Loader2, Plus, Image as ImageIcon, Clock
+  ChevronLeft, ChevronRight, Download, Loader2, Plus, Image as ImageIcon, Clock, Play
 } from 'lucide-react';
 import { PhotoAlbum, TenantFile, User } from '../types';
 import { firestore } from '../services/firestoreService';
@@ -90,14 +90,19 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
     }
   };
 
+  const isVideoFile = (file: Pick<TenantFile, 'mimeType' | 'originalName'>) =>
+    (file.mimeType || '').startsWith('video/') ||
+    /\.(mp4|mov|webm|m4v|ogg|ogv)$/i.test(file.originalName || '');
+
   const handleBatchUpload = async (fileList: FileList | File[]) => {
     const incoming = Array.from(fileList).filter(
       f =>
         f.type?.startsWith('image/') ||
-        /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(f.name)
+        f.type?.startsWith('video/') ||
+        /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?|mp4|mov|webm|m4v)$/i.test(f.name)
     );
     if (incoming.length === 0) {
-      showToast('Please select image files (JPG, PNG, WebP, HEIC, etc.).', 'error');
+      showToast('Please select image or video files (JPG, PNG, WebP, MP4, MOV, etc.).', 'error');
       return;
     }
 
@@ -165,8 +170,10 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
         uploaded.push(tenantFile);
         onAddFiles([tenantFile]);
 
-        // Fire-and-forget AI visual indexing
-        triggerAiIndex(fileId);
+        // Fire-and-forget AI visual indexing (images only)
+        if (!isVideoFile(tenantFile)) {
+          triggerAiIndex(fileId);
+        }
       } catch (err) {
         console.error(`Failed to upload ${file.name}:`, err);
         failed++;
@@ -449,7 +456,7 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,video/*"
                 multiple
                 className="hidden"
                 onChange={e => {
@@ -542,12 +549,28 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
                 }}
                 className="relative aspect-square bg-slate-100 dark:bg-slate-800 cursor-pointer overflow-hidden"
               >
-                <img
-                  src={photo.thumbnailUrl || photo.publicUrl}
-                  alt={photo.caption || photo.originalName}
-                  loading="lazy"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
+                {isVideoFile(photo) ? (
+                  <div className="relative w-full h-full bg-slate-950">
+                    <video
+                      src={photo.publicUrl || `/f/${photo.id}`}
+                      muted
+                      preload="metadata"
+                      className="w-full h-full object-cover opacity-85 group-hover:opacity-100 transition"
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-full bg-black/65 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                        <Play size={20} fill="currentColor" className="ml-0.5" />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <img
+                    src={photo.thumbnailUrl || photo.publicUrl}
+                    alt={photo.caption || photo.originalName}
+                    loading="lazy"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                )}
                 {album.coverFileId === photo.id && (
                   <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-indigo-600/90 text-white text-[10px] font-bold flex items-center gap-1">
                     <Star size={10} fill="currentColor" /> Cover
@@ -686,11 +709,22 @@ export const PhotoAlbumDetail: React.FC<PhotoAlbumDetailProps> = ({
 
           <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-5xl w-full max-h-[88vh] overflow-hidden grid grid-cols-1 lg:grid-cols-3 shadow-2xl">
             <div className="lg:col-span-2 bg-black flex items-center justify-center min-h-[300px] max-h-[60vh] lg:max-h-[88vh]">
-              <img
-                src={activePhoto.publicUrl}
-                alt={activePhoto.originalName}
-                className="max-w-full max-h-full object-contain"
-              />
+              {isVideoFile(activePhoto) ? (
+                <video
+                  key={activePhoto.id}
+                  src={activePhoto.publicUrl || `/f/${activePhoto.id}`}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-w-full max-h-full w-full"
+                />
+              ) : (
+                <img
+                  src={activePhoto.publicUrl}
+                  alt={activePhoto.originalName}
+                  className="max-w-full max-h-full object-contain"
+                />
+              )}
             </div>
 
             <div className="p-5 flex flex-col justify-between gap-4 overflow-y-auto">

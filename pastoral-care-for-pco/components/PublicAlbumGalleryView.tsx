@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Download, X, ChevronLeft, ChevronRight, Calendar, Sparkles,
-  Loader2, AlertCircle, Image as ImageIcon, Archive
+  Loader2, AlertCircle, Image as ImageIcon, Archive, Play
 } from 'lucide-react';
 
 interface PublicAlbumGalleryViewProps {
@@ -11,6 +11,7 @@ interface PublicAlbumGalleryViewProps {
 interface GalleryPhoto {
   id: string;
   originalName: string;
+  mimeType?: string;
   url: string;
   thumbnailUrl: string;
   caption?: string;
@@ -160,18 +161,36 @@ export const PublicAlbumGalleryView: React.FC<PublicAlbumGalleryViewProps> = ({ 
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
-            {photos.map((photo, idx) => (
+            {photos.map((photo, idx) => {
+              const isVideo = (photo.mimeType || '').startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(photo.originalName);
+              return (
               <div
                 key={photo.id}
                 className="group relative aspect-square rounded-2xl overflow-hidden bg-slate-200 shadow-sm hover:shadow-lg transition-all cursor-pointer"
                 onClick={() => setLightboxIdx(idx)}
               >
-                <img
-                  src={photo.thumbnailUrl || photo.url}
-                  alt={photo.caption || photo.originalName}
-                  loading="lazy"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
+                {isVideo ? (
+                  <div className="relative w-full h-full bg-slate-950">
+                    <video
+                      src={photo.url}
+                      muted
+                      preload="metadata"
+                      className="w-full h-full object-cover opacity-85 group-hover:opacity-100 transition"
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-full bg-black/65 text-white flex items-center justify-center shadow-lg">
+                        <Play size={20} fill="currentColor" className="ml-0.5" />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <img
+                    src={photo.thumbnailUrl || photo.url}
+                    alt={photo.caption || photo.originalName}
+                    loading="lazy"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-3">
                   {photo.caption && (
                     <p className="text-white text-xs font-medium line-clamp-2 mb-1">{photo.caption}</p>
@@ -188,7 +207,8 @@ export const PublicAlbumGalleryView: React.FC<PublicAlbumGalleryViewProps> = ({ 
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </main>
@@ -234,11 +254,22 @@ export const PublicAlbumGalleryView: React.FC<PublicAlbumGalleryViewProps> = ({ 
               </button>
             )}
 
-            <img
-              src={activePhoto.url}
-              alt={activePhoto.caption || activePhoto.originalName}
-              className="max-w-full max-h-[78vh] object-contain rounded-lg shadow-2xl"
-            />
+            {(activePhoto.mimeType || '').startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(activePhoto.originalName) ? (
+              <video
+                key={activePhoto.id}
+                src={activePhoto.url}
+                controls
+                autoPlay
+                playsInline
+                className="max-w-full max-h-[78vh] rounded-lg shadow-2xl"
+              />
+            ) : (
+              <img
+                src={activePhoto.url}
+                alt={activePhoto.caption || activePhoto.originalName}
+                className="max-w-full max-h-[78vh] object-contain rounded-lg shadow-2xl"
+              />
+            )}
 
             {lightboxIdx < photos.length - 1 && (
               <button

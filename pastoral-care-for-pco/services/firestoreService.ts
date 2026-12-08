@@ -18,6 +18,7 @@ import {
   Unsubscribe
 } from './firestoreCompat';
 import { db } from './firebase';
+import { getAuthJsonHeaders } from './authHeaders';
 import { 
     AttendanceRecord, GivingRecord, Church, User, UserRole, DetailedDonation, 
     PcoPerson, PcoGroup, PcoFund, BudgetRecord, ServicesTeam, ServicePlanSnapshot,
@@ -1746,10 +1747,17 @@ class FirestoreService {
     }
   }
 
-  // --- Photo Albums ---
+  // --- Photo Albums (via authenticated backend API for reliable role-checked persistence) ---
 
   async getPhotoAlbums(churchId: string): Promise<any[]> {
     try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch(`/api/files/albums?churchId=${encodeURIComponent(churchId)}`, { headers });
+      if (resp.ok) {
+        const data = await resp.json();
+        return Array.isArray(data.albums) ? data.albums : [];
+      }
+      // Fallback to direct Firestore read if backend route unavailable
       const q = query(collection(db, 'photoAlbums'), where('churchId', '==', churchId));
       const snapshot = await getDocs(q);
       return snapshot.docs
@@ -1764,15 +1772,36 @@ class FirestoreService {
   async savePhotoAlbum(album: any): Promise<void> {
     try {
       const clean = JSON.parse(JSON.stringify(album));
-      await setDoc(doc(db, 'photoAlbums', album.id), clean, { merge: true });
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch('/api/files/albums', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ churchId: clean.churchId, album: clean }),
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to save album (${resp.status})`);
+      }
     } catch (e) {
       this.handleFirestoreError(e);
       throw e;
     }
   }
 
-  async deletePhotoAlbum(albumId: string): Promise<void> {
+  async deletePhotoAlbum(albumId: string, churchId?: string): Promise<void> {
     try {
+      if (churchId) {
+        const headers = await getAuthJsonHeaders();
+        const resp = await fetch(
+          `/api/files/albums/${encodeURIComponent(albumId)}?churchId=${encodeURIComponent(churchId)}`,
+          { method: 'DELETE', headers }
+        );
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          throw new Error(errData.error || `Failed to delete album (${resp.status})`);
+        }
+        return;
+      }
       await deleteDoc(doc(db, 'photoAlbums', albumId));
     } catch (e) {
       this.handleFirestoreError(e);
