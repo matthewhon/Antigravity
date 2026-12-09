@@ -65,9 +65,9 @@ export async function getSignalWireClient(): Promise<any> {
  */
 export async function validateSignalWireCredentials(): Promise<{ valid: boolean; error?: string }> {
     try {
-        const client = await getSignalWireClient();
+        if (process.env.MOCK_SMS === 'true') return { valid: true };
         // Minimal read-only call to verify the token works and has number-read scope
-        await client.incomingPhoneNumbers.list({ limit: 1 });
+        await listIncomingPhoneNumbers({ limit: 1 });
         return { valid: true };
     } catch (e: any) {
         if (e.status === 401 || e.message?.includes('401')) {
@@ -374,6 +374,10 @@ function _httpsRequest(
             let raw = '';
             res.on('data', (chunk) => { raw += chunk; });
             res.on('end', () => {
+                if (!raw.trim() && (res.statusCode || 0) < 400) {
+                    resolve({});
+                    return;
+                }
                 try {
                     const parsed = JSON.parse(raw);
                     if ((res.statusCode || 0) >= 400) {
@@ -395,6 +399,159 @@ function _httpsRequest(
         if (payload) req.write(payload);
         req.end();
     });
+}
+
+// ─── Phone Number Search & Listing (Direct REST, avoids SDK Page deserializer bugs) ──
+
+export interface AvailablePhoneNumberResult {
+    phoneNumber:  string;
+    friendlyName: string;
+    locality:     string;
+    region:       string;
+    isoCountry:   string;
+}
+
+export interface SearchAvailableNumbersOptions {
+    areaCode?:   string | number;
+    inLocality?: string;
+    inRegion?:   string;
+    smsEnabled?: boolean;
+    limit?:      number;
+}
+
+function formatE164Friendly(phoneNumber: string): string {
+    const digits = phoneNumber.replace(/\D/g, '');
+    if (digits.length === 11 && digits.startsWith('1')) {
+        return `(${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
+    }
+    if (digits.length === 10) {
+        return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+    }
+    return phoneNumber;
+}
+
+async function getSignalWireCredentials(): Promise<{ projectId: string; apiToken: string; spaceUrl: string }> {
+    const data      = await getSystemSettings();
+    const projectId = (data.signalwireProjectId || '').trim();
+    const apiToken  = (data.signalwireApiToken  || '').trim();
+    const spaceUrl  = sanitizeSpaceUrl(data.signalwireSpaceUrl || '');
+
+    if (!projectId || !apiToken || !spaceUrl) {
+        throw new Error(
+            'SignalWire credentials are not fully configured in System Settings. ' +
+            'Please set signalwireProjectId, signalwireApiToken, and signalwireSpaceUrl.'
+        );
+    }
+    return { projectId, apiToken, spaceUrl };
+}
+
+/**
+ * Searches available US local phone numbers via SignalWire's REST API directly,
+ * bypassing `@signalwire/compatibility-api`'s `Page.loadPage` deserializer which
+ * throws "Page Records cannot be deserialized" when SignalWire returns 0 or >1
+ * non-meta top-level keys. Falls back to the native Relay REST search endpoint
+ * if the LaML Compatibility endpoint fails.
+ */
+export async function searchAvailablePhoneNumbers(
+    opts: SearchAvailableNumbersOptions
+): Promise<AvailablePhoneNumberResult[]> {
+    const { projectId, apiToken, spaceUrl } = await getSignalWireCredentials();
+    const limit = opts.limit ?? 100;
+
+    // 1. Primary: SignalWire Compatibility API (LaML) directly over HTTPS
+    const lamlParams = new URLSearchParams();
+    if (opts.areaCode)              lamlParams.set('AreaCode', String(opts.areaCode).trim());
+    if (opts.inLocality)            lamlParams.set('InLocality', opts.inLocality.trim());
+    if (opts.inRegion)              lamlParams.set('InRegion', opts.inRegion.trim().toUpperCase());
+    if (opts.smsEnabled !== false)  lamlParams.set('SmsEnabled', 'true');
+    if (limit)                      lamlParams.set('PageSize', String(limit));
+
+    const lamlUrl = `https://${spaceUrl}/api/laml/2010-04-01/Accounts/${encodeURIComponent(projectId)}/AvailablePhoneNumbers/US/Local.json?${lamlParams.toString()}`;
+
+    try {
+        const res = await _httpsRequest(lamlUrl, 'GET', projectId, apiToken);
+        const rawList: any[] =
+            Array.isArray(res?.available_phone_numbers) ? res.available_phone_numbers :
+            Array.isArray(res?.data)                    ? res.data :
+            Array.isArray(res)                          ? res :
+            [];
+
+        return rawList
+            .map((n: any): AvailablePhoneNumberResult => {
+                const phoneNumber = n.phone_number || n.phoneNumber || n.e164 || '';
+                return {
+                    phoneNumber,
+                    friendlyName: n.friendly_name || n.friendlyName || formatE164Friendly(phoneNumber),
+                    locality:     n.locality || n.city || '',
+                    region:       n.region || '',
+                    isoCountry:   n.iso_country || n.isoCountry || n.country_code || 'US',
+                };
+            })
+            .filter(n => Boolean(n.phoneNumber))
+            .slice(0, limit);
+    } catch (lamlErr: any) {
+        // 2. Fallback: SignalWire Native Relay REST phone number search
+        const nativeParams = new URLSearchParams();
+        nativeParams.set('number_type', 'local');
+        if (opts.areaCode)   nativeParams.set('areacode', String(opts.areaCode).trim());
+        if (opts.inLocality) nativeParams.set('city', opts.inLocality.trim());
+        if (opts.inRegion)   nativeParams.set('region', opts.inRegion.trim().toUpperCase());
+        if (limit)           nativeParams.set('max_results', String(Math.min(limit, 100)));
+
+        const nativeUrl = `https://${spaceUrl}/api/relay/rest/phone_numbers/search?${nativeParams.toString()}`;
+        try {
+            const res = await _httpsRequest(nativeUrl, 'GET', projectId, apiToken);
+            const rawList: any[] = Array.isArray(res?.data) ? res.data : [];
+
+            return rawList
+                .filter((n: any) => opts.smsEnabled === false || n.capabilities?.sms !== false)
+                .map((n: any): AvailablePhoneNumberResult => {
+                    const phoneNumber = n.e164 || n.phone_number || n.number || '';
+                    return {
+                        phoneNumber,
+                        friendlyName: n.friendly_name || formatE164Friendly(phoneNumber),
+                        locality:     n.city || n.locality || '',
+                        region:       n.region || '',
+                        isoCountry:   n.country_code || n.iso_country || 'US',
+                    };
+                })
+                .filter(n => Boolean(n.phoneNumber))
+                .slice(0, limit);
+        } catch {
+            // Re-throw the original LaML error if native fallback also failed
+            throw lamlErr;
+        }
+    }
+}
+
+/**
+ * Lists incoming phone numbers on the SignalWire project directly via REST,
+ * bypassing `@signalwire/compatibility-api`'s `Page.loadPage` deserializer.
+ */
+export async function listIncomingPhoneNumbers(
+    opts: { phoneNumber?: string; limit?: number } = {}
+): Promise<Array<{ sid: string; phoneNumber: string; friendlyName: string; raw: any }>> {
+    const { projectId, apiToken, spaceUrl } = await getSignalWireCredentials();
+    const params = new URLSearchParams();
+    if (opts.phoneNumber) params.set('PhoneNumber', opts.phoneNumber);
+    if (opts.limit)       params.set('PageSize', String(opts.limit));
+
+    const qs  = params.toString();
+    const url = `https://${spaceUrl}/api/laml/2010-04-01/Accounts/${encodeURIComponent(projectId)}/IncomingPhoneNumbers.json${qs ? `?${qs}` : ''}`;
+    const res = await _httpsRequest(url, 'GET', projectId, apiToken);
+
+    const rawList: any[] =
+        Array.isArray(res?.incoming_phone_numbers) ? res.incoming_phone_numbers :
+        Array.isArray(res?.data)                   ? res.data :
+        Array.isArray(res)                         ? res :
+        [];
+
+    return rawList.map((n: any) => ({
+        sid:          n.sid || n.id || '',
+        phoneNumber:  n.phone_number || n.phoneNumber || n.number || '',
+        friendlyName: n.friendly_name || n.friendlyName || '',
+        raw:          n,
+    }));
 }
 
 // ─── 10DLC Brand Registration ─────────────────────────────────────────────────

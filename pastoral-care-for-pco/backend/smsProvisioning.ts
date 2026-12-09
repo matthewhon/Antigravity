@@ -5,7 +5,9 @@ import {
     assignNumbersToCampaign,
     registerTenantBrand, checkBrandStatus,
     registerTenantCampaign, checkCampaignStatus,
+    searchAvailablePhoneNumbers, listIncomingPhoneNumbers,
     type BrandRegistrationPayload, type CampaignRegistrationPayload,
+    type AvailablePhoneNumberResult,
 } from './signalwireClient';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -123,17 +125,15 @@ export const getAvailableNumbers = async (req: any, res: any) => {
     const log = createServerLogger(db);
 
     try {
-        const client    = await getSignalWireClient();
-        const phoneApi  = client.availablePhoneNumbers('US').local;
         const FETCH_LIMIT = 100;
 
-        let numbers:   any[] = [];
+        let numbers:   AvailablePhoneNumberResult[] = [];
         let searchMode = '';
         let canExpand  = false;
 
         if (areaCode) {
             searchMode = `area code ${areaCode}`;
-            numbers = await phoneApi.list({ areaCode: Number(areaCode), smsEnabled: true, limit: FETCH_LIMIT });
+            numbers = await searchAvailablePhoneNumbers({ areaCode: Number(areaCode), smsEnabled: true, limit: FETCH_LIMIT });
 
         } else {
             const filterCity  = (city  || '').trim();
@@ -141,11 +141,11 @@ export const getAvailableNumbers = async (req: any, res: any) => {
 
             if (filterCity && filterState) {
                 searchMode = `${filterCity}, ${filterState}`;
-                numbers = await phoneApi.list({ inLocality: filterCity, inRegion: filterState, smsEnabled: true, limit: FETCH_LIMIT });
+                numbers = await searchAvailablePhoneNumbers({ inLocality: filterCity, inRegion: filterState, smsEnabled: true, limit: FETCH_LIMIT });
 
                 if (numbers.length === 0) {
                     searchMode = `${filterCity} (any state)`;
-                    numbers = await phoneApi.list({ inLocality: filterCity, smsEnabled: true, limit: FETCH_LIMIT });
+                    numbers = await searchAvailablePhoneNumbers({ inLocality: filterCity, smsEnabled: true, limit: FETCH_LIMIT });
                 }
 
                 if (numbers.length === 0) {
@@ -155,7 +155,7 @@ export const getAvailableNumbers = async (req: any, res: any) => {
 
             } else if (filterState) {
                 searchMode = `state ${filterState}`;
-                numbers = await phoneApi.list({ inRegion: filterState, smsEnabled: true, limit: FETCH_LIMIT });
+                numbers = await searchAvailablePhoneNumbers({ inRegion: filterState, smsEnabled: true, limit: FETCH_LIMIT });
             }
         }
 
@@ -262,7 +262,7 @@ export const provisionSmsNumber = async (req: any, res: any) => {
         const client = await getSignalWireClient();
 
         // Check if number already purchased/ported on the SignalWire project
-        const existingList = await client.incomingPhoneNumbers.list({ phoneNumber });
+        const existingList = await listIncomingPhoneNumbers({ phoneNumber });
         let purchased;
 
 
@@ -402,7 +402,7 @@ export const addSmsNumber = async (req: any, res: any) => {
         const client = await getSignalWireClient();
 
         // Check if number already purchased/ported on the SignalWire project
-        const existingList = await client.incomingPhoneNumbers.list({ phoneNumber });
+        const existingList = await listIncomingPhoneNumbers({ phoneNumber });
         let purchased;
 
 
