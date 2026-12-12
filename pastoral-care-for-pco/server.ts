@@ -183,6 +183,7 @@ async function startServer() {
       }
       const isEmbeddable =
         req.query.embedded === 'true' ||
+        req.query.widget === 'true' ||
         EMBEDDABLE_PATH_PREFIXES.some(prefix => req.path.startsWith(prefix));
       if (!isEmbeddable) {
         res.setHeader('X-Frame-Options', 'SAMEORIGIN');
