@@ -154,16 +154,20 @@ async function startServer() {
       ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()).filter(Boolean) : []),
     ]);
 
-    app.use(cors({
-      origin: (origin, callback) => {
-        // Allow requests with no Origin header (server-to-server, webhooks, native mobile)
-        if (!origin || allowedOrigins.has(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error(`CORS blocked for origin: ${origin}`));
-      },
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+    const PUBLIC_CORS_PREFIXES = ['/api/public/', '/widget.js', '/widget/newsletter.js'];
+    app.use(cors((req, callback) => {
+      const reqPath = (req.url || '').split('?')[0];
+      const isPublicEndpoint = PUBLIC_CORS_PREFIXES.some(prefix => reqPath.startsWith(prefix));
+      const origin = req.headers.origin;
+      // Allow public widget endpoints from any origin, plus requests with no Origin or in allowedOrigins
+      if (isPublicEndpoint || !origin || allowedOrigins.has(origin)) {
+        return callback(null, {
+          origin: true,
+          methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+          allowedHeaders: ['Content-Type', 'Authorization'],
+        });
+      }
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
     }));
 
     // Handle preflight for PCO API routes

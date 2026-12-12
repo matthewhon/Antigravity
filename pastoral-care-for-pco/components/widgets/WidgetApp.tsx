@@ -848,9 +848,9 @@ function EventsWidget({
           </div>
           <div className="grid grid-cols-7 auto-rows-[minmax(80px,auto)]">
             {days.map(day => {
-              const isCurrentMonth = isSameMonth(day, today);
+              const isCurrentMonth = isSameMonth(day, currentDate);
               const isToday = isSameDay(day, today);
-              const dayEvents = events.filter(e => e.startsAt && isSameDay(new Date(e.startsAt), day));
+              const dayEvents = preFilteredEvents.filter(e => e.startsAt && isSameDay(new Date(e.startsAt), day));
 
               return (
                 <div 

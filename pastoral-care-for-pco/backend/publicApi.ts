@@ -129,7 +129,9 @@ export async function getPublicGroups(req: any, res: any) {
   try {
     const data = await fetchFromPco(churchId, 'https://api.planningcenteronline.com/groups/v2/groups?include=group_type&per_page=100');
     const included = data.included || [];
-    const groups = (data.data || []).map((g: any) => {
+    const groups = (data.data || [])
+      .filter((g: any) => !g.attributes?.archived_at)
+      .map((g: any) => {
       const typeId = g.relationships?.group_type?.data?.id;
       const typeObj = included.find((i: any) => i.type === 'GroupType' && i.id === typeId);
       return {
@@ -145,7 +147,7 @@ export async function getPublicGroups(req: any, res: any) {
         isPublic: g.attributes.publicly_visible !== false
       };
     });
-    const publicGroups = groups.filter((g: any) => g.isPublic && !g.attributes?.archived_at);
+    const publicGroups = groups.filter((g: any) => g.isPublic);
     cache[cacheKey] = { data: publicGroups, timestamp: Date.now() };
     res.json(publicGroups);
   } catch (e: any) {
@@ -1236,6 +1238,9 @@ export async function serveWidgetScript(req: any, res: any) {
       function toggleBubble() {
         isOpen = !isOpen;
         if (isOpen) {
+          container.style.display = '';
+          container.style.opacity = '';
+          container.style.transform = '';
           container.classList.add('pco-bubble-open');
           btn.classList.add('pco-bubble-open-btn');
           btn.innerHTML = bubbleMode === 'icon' ? '✕' : 'Close';
@@ -1266,13 +1271,18 @@ export async function serveWidgetScript(req: any, res: any) {
       var iframe = document.createElement('iframe');
       var iframeId = 'pco-widget-' + Math.random().toString(36).substr(2, 9);
       
-      iframeParams.set('widget', 'true');
-      iframeParams.set('iframeId', iframeId);
-      
       iframe.id = iframeId;
-      iframe.src = scriptUrl.origin + '/?' + iframeParams.toString();
+      if (widgetType === 'newsletter') {
+        var nlChurchId = iframeParams.get('churchId') || '';
+        iframe.src = scriptUrl.origin + '/newsletter/' + encodeURIComponent(nlChurchId) + '?embedded=true&iframeId=' + encodeURIComponent(iframeId);
+        iframe.style.height = '650px';
+      } else {
+        iframeParams.set('widget', 'true');
+        iframeParams.set('iframeId', iframeId);
+        iframe.src = scriptUrl.origin + '/?' + iframeParams.toString();
+        iframe.style.height = '600px';
+      }
       iframe.style.width = '100%';
-      iframe.style.height = '600px'; 
       iframe.style.border = 'none';
       iframe.style.borderRadius = '12px';
       iframe.style.overflow = 'hidden';
