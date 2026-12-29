@@ -22,10 +22,12 @@ import {
   ArrowRight,
   X,
 } from 'lucide-react';
+import { getSiteTheme } from '../../constants/siteThemes';
 import type {
   SiteBlock,
   SiteChurchInfo,
   SiteSermon,
+  SiteThemeId,
   SiteYoutubePlaylist,
   SiteYoutubeSettings,
 } from '../../types/siteBuilder';
@@ -39,6 +41,7 @@ export {
 interface ToolBlockProps {
   churchId: string;
   block: SiteBlock;
+  themeId?: SiteThemeId;
   churchInfo: SiteChurchInfo;
   sermons: SiteSermon[];
   youtubePlaylists?: SiteYoutubePlaylist[];
@@ -128,9 +131,11 @@ function formatEventDate(raw?: string): { month: string; day: string; full: stri
 export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
   churchId,
   block,
+  themeId,
   apiBaseUrl = '',
   onNavigate,
 }) => {
+  const theme = getSiteTheme(themeId);
   const isRegs = block.type === 'tool_registrations' || block.data?.source === 'registrations';
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -167,7 +172,8 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
     })
     .slice(0, maxItems);
 
-  const layout = block.data?.layout || 'cards';
+  const themePrefersRows = theme.layout.eventsVariant === 'tabular_rows' || theme.layout.eventsVariant === 'sharp_list';
+  const layout = block.data?.layout === 'table' || themePrefersRows ? 'table' : (block.data?.layout || 'cards');
 
   return (
     <div>

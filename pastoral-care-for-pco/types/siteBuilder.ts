@@ -3,7 +3,22 @@
  * WYSIWYG Website Studio, and Multi-Tenant Public Site Renderer.
  */
 
-export type SiteThemeId = 'beacon' | 'sanctuary' | 'harbor' | 'evergreen' | 'midnight';
+export type SiteThemeId =
+  | 'beacon'
+  | 'cornerstone'
+  | 'cathedral'
+  | 'revival'
+  | 'table'
+  | 'editorial'
+  | 'bento'
+  | 'meadow'
+  | 'stillwater'
+  | 'monolith'
+  // Legacy aliases preserved for backward compatibility
+  | 'sanctuary'
+  | 'harbor'
+  | 'evergreen'
+  | 'midnight';
 
 export type ContentBlockType =
   | 'hero'

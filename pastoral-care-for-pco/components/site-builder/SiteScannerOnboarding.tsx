@@ -206,6 +206,7 @@ export const SiteScannerOnboarding: React.FC<SiteScannerOnboardingProps> = ({
                         ))}
                       </div>
                       <div className="text-xs font-bold text-slate-900 dark:text-white">{t.name}</div>
+                      <div className="text-[10px] text-slate-500 truncate mt-0.5">{t.archetype}</div>
                     </button>
                   ))}
                 </div>

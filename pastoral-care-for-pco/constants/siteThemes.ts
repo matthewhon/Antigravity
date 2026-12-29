@@ -1,15 +1,79 @@
 /**
- * Multi-Theme Design System & Block Catalog for the Church Website Studio.
- * Switching themes updates visual tokens and typography while preserving 100% of page content & blocks.
+ * 10 Distinct Architectural Church Website Template Layouts & Block Catalog.
+ *
+ * Every template consumes the exact same church data & live Barnabas Website Tools,
+ * while genuinely reshaping 5 independent layout axes:
+ *   1. Header Architecture
+ *   2. Hero Composition
+ *   3. Card & Border Language
+ *   4. Sermon & Event Section Rhythm
+ *   5. Typography & Palette Personality
  */
 import type { SiteBlock, SiteBlockType, SiteBrandConfig, SiteThemeId } from '../types/siteBuilder';
 
+export type CanonicalSiteThemeId =
+  | 'beacon'
+  | 'cornerstone'
+  | 'cathedral'
+  | 'revival'
+  | 'table'
+  | 'editorial'
+  | 'bento'
+  | 'meadow'
+  | 'stillwater'
+  | 'monolith';
+
+export type HeaderLayoutVariant =
+  | 'solid_brand'       // Beacon: solid brand color bar, centered nav, Give + drawer
+  | 'classic_center'    // Cornerstone: white bar, centered nav, gold square Give button
+  | 'three_tier_split'  // Cathedral: thin times bar + pine announcement + split nav flanking centered monogram
+  | 'dark_full'         // Revival: near-black bar, full uppercase nav, bold square Give (announcement below hero)
+  | 'under_announcement'// Table: clean white nav with terracotta announcement bar underneath
+  | 'minimal_stark'     // Editorial: black top strip + ultra-minimal white bar (logo | 5 centered links | menu)
+  | 'floating_pill'     // Bento: floating translucent pill nav over airy canvas
+  | 'stacked_parchment' // Meadow: forest top bar + warm parchment header with 2-line Church Name / City, ST logo
+  | 'linen_underlined'  // Stillwater: warm linen bar, understated underlined active link, dark pill Give
+  | 'swiss_flush';      // Monolith: stark black top bar + white nav with 0px flush-right accent Give block
+
+export type HeroLayoutVariant =
+  | 'framed'               // Beacon: rounded photo card floating inside warm canvas padding
+  | 'centered_pills'       // Cornerstone: centered symmetrical full-bleed hero with dual frosted time pills
+  | 'editorial_above'      // Cathedral: 1/3 times left + 2/3 serif headline right ABOVE wide photo band
+  | 'dark_concert'         // Revival: full-bleed dark worship hero, left neon time badge + massive condensed type + below-hero ribbon
+  | 'split_polaroid'       // Table: 50/50 split with italic serif left + 3 tilted overlapping Polaroids on color block right
+  | 'floating_corner_rails'// Editorial: full-bleed moody photo with rotated side rails + floating bottom-right "Join Us" card
+  | 'bento_hub'            // Bento: asymmetric Bento Box hero (photo left + 3 live tiles right: Sunday Times, Latest Sermon, Next Steps)
+  | 'lower_left_bar'       // Meadow: full-bleed landscape hero, lower-left italic headline + anchored bottom location/times bar
+  | 'panoramic_below_cta'  // Stillwater: edge-to-edge panoramic photo holding headline only; copy & CTA below in open linen whitespace
+  | 'swiss_poster';        // Monolith: oversized Swiss all-caps poster headline on pure white above split service-times / sharp photo
+
+export type CardLayoutVariant =
+  | 'soft_card'          // Rounded white cards with soft shadows
+  | 'classic_band'       // Warm cream cards paired with deep dark accent bands
+  | 'hairline_editorial' // Unboxed 2-column editorial rows separated by 1px hairlines
+  | 'contrast_dark'      // Alternating carbon-black & warm-cream high-contrast surfaces
+  | 'color_blocks'       // Edge-to-edge color-blocked strips & warm tactile surfaces
+  | 'sharp_architectural'// 0px sharp rectangular blocks on warm stone
+  | 'bento_tile'         // Modular rounded bento tiles with crisp subtle borders
+  | 'circular_rustic'    // Warm parchment surfaces with circular thumbnails & tabular rows
+  | 'airy_unboxed'       // High-whitespace borderless editorial composition
+  | 'swiss_rules';       // Pure white, 0px radius, bold 1px black structural gridlines
+
 export interface SiteThemeDefinition {
-  id: SiteThemeId;
+  id: CanonicalSiteThemeId;
   name: string;
+  archetype: string;
   tagline: string;
   previewSwatches: [string, string, string];
   googleFontsQuery: string;
+  layout: {
+    headerVariant: HeaderLayoutVariant;
+    heroVariant: HeroLayoutVariant;
+    cardVariant: CardLayoutVariant;
+    sermonVariant: 'featured_grid' | 'dark_spotlight' | 'offset_overlap' | 'right_offset';
+    eventsVariant: 'cards' | 'tabular_rows' | 'sharp_list';
+    announcementPosition: 'top' | 'below_nav' | 'below_hero' | 'none';
+  };
   tokens: {
     bg: string;
     surface: string;
@@ -19,7 +83,10 @@ export interface SiteThemeDefinition {
     muted: string;
     defaultPrimary: string;
     primaryFg: string;
-    headerBg: 'primary' | 'surface' | 'dark' | 'transparent';
+    accent: string;
+    announcementBg: string;
+    announcementFg: string;
+    headerBg: 'primary' | 'surface' | 'dark' | 'bg';
     headerFg: string;
     footerBg: string;
     footerFg: string;
@@ -29,17 +96,25 @@ export interface SiteThemeDefinition {
     headingLetterSpacing: string;
     cardRadius: string;
     buttonRadius: string;
-    heroStyle: 'framed' | 'fullbleed' | 'split';
   };
 }
 
-export const SITE_THEMES: Record<SiteThemeId, SiteThemeDefinition> = {
+export const SITE_THEMES: Record<CanonicalSiteThemeId, SiteThemeDefinition> = {
   beacon: {
     id: 'beacon',
     name: 'Beacon',
-    tagline: 'Bold condensed display typography, warm stone canvas, crisp framed hero cards.',
+    archetype: 'Modern Family Community',
+    tagline: 'Solid brand header, framed rounded hero card, 2×2 photo mosaic, bold condensed headlines.',
     previewSwatches: ['#2F6FED', '#F5F3EE', '#26292E'],
     googleFontsQuery: 'family=Oswald:wght@500;600;700&family=Montserrat:wght@400;500;600;700',
+    layout: {
+      headerVariant: 'solid_brand',
+      heroVariant: 'framed',
+      cardVariant: 'soft_card',
+      sermonVariant: 'featured_grid',
+      eventsVariant: 'cards',
+      announcementPosition: 'top',
+    },
     tokens: {
       bg: '#F5F3EE',
       surface: '#FFFFFF',
@@ -49,6 +124,9 @@ export const SITE_THEMES: Record<SiteThemeId, SiteThemeDefinition> = {
       muted: '#5D646E',
       defaultPrimary: '#2F6FED',
       primaryFg: '#FFFFFF',
+      accent: '#9EB5E5',
+      announcementBg: '#1D2939',
+      announcementFg: '#F8FAFC',
       headerBg: 'primary',
       headerFg: '#FFFFFF',
       footerBg: '#2A2D32',
@@ -59,138 +137,411 @@ export const SITE_THEMES: Record<SiteThemeId, SiteThemeDefinition> = {
       headingLetterSpacing: '0.03em',
       cardRadius: '20px',
       buttonRadius: '9999px',
-      heroStyle: 'framed',
     },
   },
-  sanctuary: {
-    id: 'sanctuary',
-    name: 'Sanctuary',
-    tagline: 'Warm editorial serif headings with timeless welcoming proportions.',
-    previewSwatches: ['#8B5E3C', '#FAF7F2', '#1F1B18'],
-    googleFontsQuery: 'family=Playfair+Display:wght@500;600;700&family=Inter:wght@400;500;600;700',
+
+  cornerstone: {
+    id: 'cornerstone',
+    name: 'Cornerstone',
+    archetype: 'Traditional & Heritage',
+    tagline: 'Symmetrical full-bleed hero with frosted time pills, classic serif, deep navy sermon band & gold CTA.',
+    previewSwatches: ['#1B2432', '#C6933A', '#FAF8F3'],
+    googleFontsQuery: 'family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700',
+    layout: {
+      headerVariant: 'classic_center',
+      heroVariant: 'centered_pills',
+      cardVariant: 'classic_band',
+      sermonVariant: 'dark_spotlight',
+      eventsVariant: 'cards',
+      announcementPosition: 'top',
+    },
     tokens: {
-      bg: '#FAF7F2',
+      bg: '#FAF8F3',
       surface: '#FFFFFF',
-      surfaceAlt: '#F2ECE1',
-      border: '#E6DDD0',
-      text: '#1F1B18',
-      muted: '#665D54',
-      defaultPrimary: '#8B5E3C',
+      surfaceAlt: '#F1ECE1',
+      border: '#E4DCCB',
+      text: '#1B2432',
+      muted: '#5A6270',
+      defaultPrimary: '#C6933A',
       primaryFg: '#FFFFFF',
+      accent: '#1B2432',
+      announcementBg: '#1B2432',
+      announcementFg: '#FAF8F3',
       headerBg: 'surface',
-      headerFg: '#1F1B18',
-      footerBg: '#1F1B18',
-      footerFg: '#F5F0E8',
-      headingFont: '"Playfair Display", Georgia, serif',
+      headerFg: '#1B2432',
+      footerBg: '#1B2432',
+      footerFg: '#F1ECE1',
+      headingFont: '"Libre Baskerville", Georgia, serif',
       bodyFont: '"Inter", ui-sans-serif, system-ui, sans-serif',
       headingTransform: 'none',
       headingLetterSpacing: '-0.01em',
       cardRadius: '14px',
-      buttonRadius: '10px',
-      heroStyle: 'fullbleed',
+      buttonRadius: '8px',
     },
   },
-  harbor: {
-    id: 'harbor',
-    name: 'Harbor',
-    tagline: 'Clean coastal minimalism, generous whitespace, and clear modern hierarchy.',
-    previewSwatches: ['#0F766E', '#F8FAFC', '#0F172A'],
-    googleFontsQuery: 'family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600',
+
+  cathedral: {
+    id: 'cathedral',
+    name: 'Cathedral',
+    archetype: 'Historic & Liturgical',
+    tagline: '3-tier split-nav monogram header, typographic editorial hero above the photo, unboxed hairline rows.',
+    previewSwatches: ['#274939', '#EEF2EE', '#1A241F'],
+    googleFontsQuery: 'family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600',
+    layout: {
+      headerVariant: 'three_tier_split',
+      heroVariant: 'editorial_above',
+      cardVariant: 'hairline_editorial',
+      sermonVariant: 'featured_grid',
+      eventsVariant: 'tabular_rows',
+      announcementPosition: 'top',
+    },
     tokens: {
-      bg: '#F8FAFC',
+      bg: '#FCFBF8',
       surface: '#FFFFFF',
-      surfaceAlt: '#F1F5F9',
-      border: '#E2E8F0',
-      text: '#0F172A',
-      muted: '#475569',
-      defaultPrimary: '#0F766E',
+      surfaceAlt: '#EEF2EE',
+      border: '#D7DFD8',
+      text: '#1A241F',
+      muted: '#57645C',
+      defaultPrimary: '#274939',
       primaryFg: '#FFFFFF',
+      accent: '#3F6F58',
+      announcementBg: '#274939',
+      announcementFg: '#F8FAF8',
       headerBg: 'surface',
-      headerFg: '#0F172A',
-      footerBg: '#0F172A',
-      footerFg: '#F1F5F9',
-      headingFont: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+      headerFg: '#1A241F',
+      footerBg: '#192921',
+      footerFg: '#E9EFEA',
+      headingFont: '"Playfair Display", Georgia, serif',
       bodyFont: '"Inter", ui-sans-serif, system-ui, sans-serif',
       headingTransform: 'none',
-      headingLetterSpacing: '-0.02em',
-      cardRadius: '16px',
-      buttonRadius: '12px',
-      heroStyle: 'fullbleed',
+      headingLetterSpacing: '-0.01em',
+      cardRadius: '2px',
+      buttonRadius: '2px',
     },
   },
-  evergreen: {
-    id: 'evergreen',
-    name: 'Evergreen',
-    tagline: 'Organic forest palette with soft rounded cards and approachable warmth.',
-    previewSwatches: ['#2D5A3D', '#F4F6F1', '#1D2921'],
-    googleFontsQuery: 'family=Fraunces:wght@500;600;700&family=DM+Sans:wght@400;500;600;700',
+
+  revival: {
+    id: 'revival',
+    name: 'Revival',
+    archetype: 'Modern Worship & Multi-Site',
+    tagline: 'Full-bleed dark worship hero, electric time badge, below-hero announcement ribbon & alternating black/cream bands.',
+    previewSwatches: ['#111216', '#2563EB', '#D4FF2A'],
+    googleFontsQuery: 'family=Oswald:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800',
+    layout: {
+      headerVariant: 'dark_full',
+      heroVariant: 'dark_concert',
+      cardVariant: 'contrast_dark',
+      sermonVariant: 'dark_spotlight',
+      eventsVariant: 'cards',
+      announcementPosition: 'below_hero',
+    },
     tokens: {
-      bg: '#F4F6F1',
-      surface: '#FFFFFF',
-      surfaceAlt: '#E7ECE2',
-      border: '#D5DEC9',
-      text: '#1D2921',
-      muted: '#506055',
-      defaultPrimary: '#2D5A3D',
+      bg: '#111216',
+      surface: '#1C1D22',
+      surfaceAlt: '#17181E',
+      border: '#2E3038',
+      text: '#F8FAFC',
+      muted: '#A1A6B3',
+      defaultPrimary: '#2563EB',
       primaryFg: '#FFFFFF',
+      accent: '#D4FF2A',
+      announcementBg: '#2563EB',
+      announcementFg: '#FFFFFF',
       headerBg: 'dark',
-      headerFg: '#F4F6F1',
-      footerBg: '#1D2921',
-      footerFg: '#E7ECE2',
+      headerFg: '#FFFFFF',
+      footerBg: '#090A0D',
+      footerFg: '#E5E7EB',
+      headingFont: '"Oswald", ui-sans-serif, system-ui, sans-serif',
+      bodyFont: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+      headingTransform: 'uppercase',
+      headingLetterSpacing: '0.02em',
+      cardRadius: '14px',
+      buttonRadius: '6px',
+    },
+  },
+
+  table: {
+    id: 'table',
+    name: 'Table',
+    archetype: 'Neighborhood & Hospitality',
+    tagline: '50/50 split hero with tilted Polaroid photo collage, announcement below nav, edge-to-edge color blocks.',
+    previewSwatches: ['#A94228', '#E8C5BA', '#F5F2EB'],
+    googleFontsQuery: 'family=Fraunces:ital,wght@0,500;0,600;0,700;1,500&family=DM+Sans:wght@400;500;600;700',
+    layout: {
+      headerVariant: 'under_announcement',
+      heroVariant: 'split_polaroid',
+      cardVariant: 'color_blocks',
+      sermonVariant: 'offset_overlap',
+      eventsVariant: 'cards',
+      announcementPosition: 'below_nav',
+    },
+    tokens: {
+      bg: '#F5F2EB',
+      surface: '#FFFFFF',
+      surfaceAlt: '#EFE6DC',
+      border: '#E2D4C6',
+      text: '#231915',
+      muted: '#66534A',
+      defaultPrimary: '#A94228',
+      primaryFg: '#FFFFFF',
+      accent: '#E8C5BA',
+      announcementBg: '#A94228',
+      announcementFg: '#FFF8F5',
+      headerBg: 'surface',
+      headerFg: '#231915',
+      footerBg: '#231915',
+      footerFg: '#F5EDE6',
       headingFont: '"Fraunces", Georgia, serif',
       bodyFont: '"DM Sans", ui-sans-serif, system-ui, sans-serif',
       headingTransform: 'none',
       headingLetterSpacing: '-0.015em',
-      cardRadius: '24px',
+      cardRadius: '12px',
       buttonRadius: '9999px',
-      heroStyle: 'framed',
     },
   },
-  midnight: {
-    id: 'midnight',
-    name: 'Midnight',
-    tagline: 'High-contrast contemporary dark canvas built for video & media-first churches.',
-    previewSwatches: ['#6366F1', '#0B0F19', '#161E2E'],
+
+  editorial: {
+    id: 'editorial',
+    name: 'Editorial',
+    archetype: 'Creative & Urban Minimalist',
+    tagline: 'Full-bleed moody hero with vertical side labels & floating corner card, 0px sharp architectural blocks.',
+    previewSwatches: ['#111111', '#EAE8E3', '#FFFFFF'],
     googleFontsQuery: 'family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600',
+    layout: {
+      headerVariant: 'minimal_stark',
+      heroVariant: 'floating_corner_rails',
+      cardVariant: 'sharp_architectural',
+      sermonVariant: 'featured_grid',
+      eventsVariant: 'sharp_list',
+      announcementPosition: 'top',
+    },
     tokens: {
-      bg: '#0B0F19',
-      surface: '#131A2A',
-      surfaceAlt: '#1B253A',
-      border: '#27344E',
-      text: '#F8FAFC',
-      muted: '#94A3B8',
-      defaultPrimary: '#6366F1',
+      bg: '#EAE8E3',
+      surface: '#FFFFFF',
+      surfaceAlt: '#DFDDD6',
+      border: '#C9C6BE',
+      text: '#111111',
+      muted: '#555450',
+      defaultPrimary: '#111111',
       primaryFg: '#FFFFFF',
-      headerBg: 'dark',
-      headerFg: '#F8FAFC',
-      footerBg: '#060910',
-      footerFg: '#CBD5E1',
+      accent: '#4A4945',
+      announcementBg: '#111111',
+      announcementFg: '#F5F4F0',
+      headerBg: 'surface',
+      headerFg: '#111111',
+      footerBg: '#111111',
+      footerFg: '#EAE8E3',
       headingFont: '"Space Grotesk", ui-sans-serif, system-ui, sans-serif',
       bodyFont: '"Inter", ui-sans-serif, system-ui, sans-serif',
       headingTransform: 'none',
-      headingLetterSpacing: '-0.02em',
+      headingLetterSpacing: '-0.025em',
+      cardRadius: '0px',
+      buttonRadius: '0px',
+    },
+  },
+
+  bento: {
+    id: 'bento',
+    name: 'Bento',
+    archetype: 'Interactive Hub & Live Tools',
+    tagline: 'Floating pill navbar, asymmetric Bento hero with live Sunday times & latest sermon tile right above the fold.',
+    previewSwatches: ['#4F46E5', '#F8FAFC', '#0F172A'],
+    googleFontsQuery: 'family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600',
+    layout: {
+      headerVariant: 'floating_pill',
+      heroVariant: 'bento_hub',
+      cardVariant: 'bento_tile',
+      sermonVariant: 'featured_grid',
+      eventsVariant: 'cards',
+      announcementPosition: 'none',
+    },
+    tokens: {
+      bg: '#F1F5F9',
+      surface: '#FFFFFF',
+      surfaceAlt: '#E2E8F0',
+      border: '#CBD5E1',
+      text: '#0F172A',
+      muted: '#475569',
+      defaultPrimary: '#4F46E5',
+      primaryFg: '#FFFFFF',
+      accent: '#0EA5E9',
+      announcementBg: '#0F172A',
+      announcementFg: '#FFFFFF',
+      headerBg: 'surface',
+      headerFg: '#0F172A',
+      footerBg: '#0F172A',
+      footerFg: '#E2E8F0',
+      headingFont: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+      bodyFont: '"Inter", ui-sans-serif, system-ui, sans-serif',
+      headingTransform: 'none',
+      headingLetterSpacing: '-0.025em',
+      cardRadius: '24px',
+      buttonRadius: '14px',
+    },
+  },
+
+  meadow: {
+    id: 'meadow',
+    name: 'Meadow',
+    archetype: 'Small-Town & Multi-Generational',
+    tagline: 'Warm parchment header with 2-line city/state logo, lower-left italic hero, circular thumbnails & tabular events.',
+    previewSwatches: ['#A15636', '#1F2A1E', '#F7F3EC'],
+    googleFontsQuery: 'family=Fraunces:ital,wght@0,500;0,600;0,700;1,500&family=DM+Sans:wght@400;500;600;700',
+    layout: {
+      headerVariant: 'stacked_parchment',
+      heroVariant: 'lower_left_bar',
+      cardVariant: 'circular_rustic',
+      sermonVariant: 'dark_spotlight',
+      eventsVariant: 'tabular_rows',
+      announcementPosition: 'top',
+    },
+    tokens: {
+      bg: '#F7F3EC',
+      surface: '#FFFFFF',
+      surfaceAlt: '#ECE5D8',
+      border: '#DDD3C2',
+      text: '#1F2A1E',
+      muted: '#5A6156',
+      defaultPrimary: '#A15636',
+      primaryFg: '#FFFFFF',
+      accent: '#2D5A3D',
+      announcementBg: '#1F2A1E',
+      announcementFg: '#F7F3EC',
+      headerBg: 'bg',
+      headerFg: '#1F2A1E',
+      footerBg: '#1F2A1E',
+      footerFg: '#EAE4D8',
+      headingFont: '"Fraunces", Georgia, serif',
+      bodyFont: '"DM Sans", ui-sans-serif, system-ui, sans-serif',
+      headingTransform: 'none',
+      headingLetterSpacing: '-0.015em',
       cardRadius: '18px',
-      buttonRadius: '12px',
-      heroStyle: 'fullbleed',
+      buttonRadius: '9999px',
+    },
+  },
+
+  stillwater: {
+    id: 'stillwater',
+    name: 'Stillwater',
+    archetype: 'Calm, Coastal & Contemplative',
+    tagline: 'Panoramic tranquil photo with below-photo welcome copy & CTA, generous linen whitespace, right-offset sermon.',
+    previewSwatches: ['#254457', '#F7F5F0', '#9FB4C2'],
+    googleFontsQuery: 'family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600',
+    layout: {
+      headerVariant: 'linen_underlined',
+      heroVariant: 'panoramic_below_cta',
+      cardVariant: 'airy_unboxed',
+      sermonVariant: 'right_offset',
+      eventsVariant: 'tabular_rows',
+      announcementPosition: 'top',
+    },
+    tokens: {
+      bg: '#F7F5F0',
+      surface: '#FFFFFF',
+      surfaceAlt: '#EEEAE0',
+      border: '#DFD9CC',
+      text: '#1E2C36',
+      muted: '#5C6B75',
+      defaultPrimary: '#254457',
+      primaryFg: '#FFFFFF',
+      accent: '#7A9BAE',
+      announcementBg: '#254457',
+      announcementFg: '#F7F5F0',
+      headerBg: 'bg',
+      headerFg: '#1E2C36',
+      footerBg: '#1B313F',
+      footerFg: '#EDEBE6',
+      headingFont: '"Cormorant Garamond", Georgia, serif',
+      bodyFont: '"Inter", ui-sans-serif, system-ui, sans-serif',
+      headingTransform: 'none',
+      headingLetterSpacing: '0em',
+      cardRadius: '8px',
+      buttonRadius: '9999px',
+    },
+  },
+
+  monolith: {
+    id: 'monolith',
+    name: 'Monolith',
+    archetype: 'Swiss Modernist & Evening Liturgy',
+    tagline: 'Oversized Swiss poster headline on pure white, flush-right royal-blue Give block, 0px radius & crisp 1px gridlines.',
+    previewSwatches: ['#1E34C9', '#111111', '#FFFFFF'],
+    googleFontsQuery: 'family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600;700',
+    layout: {
+      headerVariant: 'swiss_flush',
+      heroVariant: 'swiss_poster',
+      cardVariant: 'swiss_rules',
+      sermonVariant: 'featured_grid',
+      eventsVariant: 'sharp_list',
+      announcementPosition: 'top',
+    },
+    tokens: {
+      bg: '#FFFFFF',
+      surface: '#FFFFFF',
+      surfaceAlt: '#F4F4F5',
+      border: '#111111',
+      text: '#111111',
+      muted: '#52525B',
+      defaultPrimary: '#1E34C9',
+      primaryFg: '#FFFFFF',
+      accent: '#111111',
+      announcementBg: '#111111',
+      announcementFg: '#FFFFFF',
+      headerBg: 'surface',
+      headerFg: '#111111',
+      footerBg: '#111111',
+      footerFg: '#FFFFFF',
+      headingFont: '"Space Grotesk", ui-sans-serif, system-ui, sans-serif',
+      bodyFont: '"Inter", ui-sans-serif, system-ui, sans-serif',
+      headingTransform: 'uppercase',
+      headingLetterSpacing: '-0.02em',
+      cardRadius: '0px',
+      buttonRadius: '0px',
     },
   },
 };
 
+const LEGACY_THEME_ALIASES: Record<string, CanonicalSiteThemeId> = {
+  sanctuary: 'cathedral',
+  harbor: 'stillwater',
+  evergreen: 'meadow',
+  midnight: 'revival',
+};
+
+export function resolveSiteThemeId(themeId?: string): CanonicalSiteThemeId {
+  if (!themeId) return 'beacon';
+  if (themeId in SITE_THEMES) return themeId as CanonicalSiteThemeId;
+  if (themeId in LEGACY_THEME_ALIASES) return LEGACY_THEME_ALIASES[themeId];
+  return 'beacon';
+}
+
+export function getSiteTheme(themeId?: string): SiteThemeDefinition {
+  return SITE_THEMES[resolveSiteThemeId(themeId)];
+}
+
 export const SITE_THEME_LIST: SiteThemeDefinition[] = Object.values(SITE_THEMES);
 
-export function getThemeGoogleFontsUrl(themeId: SiteThemeId): string {
-  const theme = SITE_THEMES[themeId] || SITE_THEMES.beacon;
+export function getThemeGoogleFontsUrl(themeId?: SiteThemeId | string): string {
+  const theme = getSiteTheme(themeId);
   return `https://fonts.googleapis.com/css2?${theme.googleFontsQuery}&display=swap`;
 }
 
 export function getSiteThemeCssVars(
-  themeId: SiteThemeId,
+  themeId?: SiteThemeId | string,
   brand?: Partial<SiteBrandConfig>
 ): Record<string, string> {
-  const theme = SITE_THEMES[themeId] || SITE_THEMES.beacon;
-  const primary = brand?.primaryColor || theme.tokens.defaultPrimary;
+  const theme = getSiteTheme(themeId);
+  // For ultra-opinionated palettes (Revival, Monolith, Editorial, Table, Cathedral, Stillwater, Meadow, Cornerstone),
+  // prefer the theme's signature default primary unless user explicitly customized a non-default brand color.
+  const useBrandColor =
+    brand?.primaryColor &&
+    theme.id === 'beacon';
+  const primary = useBrandColor ? brand!.primaryColor! : theme.tokens.defaultPrimary;
+
   const radiusOverride =
-    brand?.borderRadius === 'sharp'
+    theme.tokens.cardRadius === '0px'
+      ? { card: '0px', btn: '0px' }
+      : brand?.borderRadius === 'sharp'
       ? { card: '4px', btn: '4px' }
       : brand?.borderRadius === 'pill'
       ? { card: '24px', btn: '9999px' }
@@ -201,6 +552,8 @@ export function getSiteThemeCssVars(
       ? primary
       : theme.tokens.headerBg === 'dark'
       ? theme.tokens.footerBg
+      : theme.tokens.headerBg === 'bg'
+      ? theme.tokens.bg
       : theme.tokens.surface;
 
   return {
@@ -212,6 +565,9 @@ export function getSiteThemeCssVars(
     '--site-muted': theme.tokens.muted,
     '--site-primary': primary,
     '--site-primary-fg': theme.tokens.primaryFg,
+    '--site-accent': theme.tokens.accent,
+    '--site-ann-bg': theme.tokens.announcementBg,
+    '--site-ann-fg': theme.tokens.announcementFg,
     '--site-header-bg': headerBgValue,
     '--site-header-fg': theme.tokens.headerFg,
     '--site-footer-bg': theme.tokens.footerBg,
@@ -241,7 +597,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
     type: 'hero',
     category: 'content',
     label: 'Hero Banner',
-    description: 'Full-width or framed hero slideshow with service times and CTAs.',
+    description: 'Layout-adaptive hero section (framed, split Polaroids, Bento hub, editorial, Swiss poster, etc.).',
     createDefault: () => ({
       id: makeId('hero'),
       type: 'hero',
@@ -420,8 +776,8 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'Stay connected with what is happening in the life of our church.',
       variant: 'default',
       data: {
-        source: 'calendar', // 'calendar' | 'registrations'
-        layout: 'cards',    // 'cards' | 'table' | 'featured'
+        source: 'calendar',
+        layout: 'cards',
         maxItems: 6,
         showLocation: true,
         showTime: true,
@@ -575,8 +931,8 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'Fill out the quick form below and our team will be ready to welcome you.',
       variant: 'default',
       data: {
-        formId: '', // Auto-bound to church's pco_forms document, or falls back to built-in contact/visit form
-        formPurpose: 'visit', // 'visit' | 'contact' | 'prayer' | 'custom'
+        formId: '',
+        formPurpose: 'visit',
         submitLabel: 'Submit',
       },
     }),

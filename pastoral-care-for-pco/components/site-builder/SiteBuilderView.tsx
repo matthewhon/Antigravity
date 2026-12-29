@@ -64,6 +64,7 @@ import { getAuthJsonHeaders } from '../../services/authHeaders';
 import {
   getSiteThemeCssVars,
   getThemeGoogleFontsUrl,
+  resolveSiteThemeId,
   SITE_BLOCK_CATALOG,
   SITE_THEME_LIST,
 } from '../../constants/siteThemes';
@@ -77,6 +78,7 @@ import type {
   SiteYoutubeSettings,
 } from '../../types/siteBuilder';
 import { SiteBlockRenderer } from './SiteBlockRenderer';
+import { SiteHeader } from './SiteHeader';
 import { SiteScannerOnboarding } from './SiteScannerOnboarding';
 import { SiteDomainsPanel } from './SiteDomainsPanel';
 import { BlockInspectorPanel, type StudioToolsInventory } from './BlockInspectorPanel';
@@ -1237,38 +1239,44 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               <div className="space-y-5">
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                    Switch Theme (Lossless)
+                    Template Layout ({SITE_THEME_LIST.length} Designs · Lossless)
                   </label>
                   <div className="space-y-2">
-                    {SITE_THEME_LIST.map(t => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          setConfig({ ...config, themeId: t.id });
-                          persistConfigPatch({ themeId: t.id as SiteThemeId });
-                        }}
-                        className={`w-full p-3 rounded-xl border text-left transition ${
-                          config.themeId === t.id
-                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50'
-                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold">{t.name}</span>
-                          <div className="flex items-center gap-1">
-                            {t.previewSwatches.map((hex, i) => (
-                              <span
-                                key={i}
-                                className="w-3.5 h-3.5 rounded-full border border-black/15"
-                                style={{ background: hex }}
-                              />
-                            ))}
+                    {SITE_THEME_LIST.map(t => {
+                      const isSelected = resolveSiteThemeId(config.themeId) === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setConfig({ ...config, themeId: t.id });
+                            persistConfigPatch({ themeId: t.id as SiteThemeId });
+                          }}
+                          className={`w-full p-3 rounded-xl border text-left transition ${
+                            isSelected
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-1 ring-indigo-500/30'
+                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-0.5">
+                            <span className="text-xs font-bold">{t.name}</span>
+                            <div className="flex items-center gap-1">
+                              {t.previewSwatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  className="w-3.5 h-3.5 rounded-full border border-black/15"
+                                  style={{ background: hex }}
+                                />
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                        <p className="text-[10px] text-slate-500 leading-snug">{t.tagline}</p>
-                      </button>
-                    ))}
+                          <div className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 mb-1">
+                            {t.archetype}
+                          </div>
+                          <p className="text-[10px] text-slate-500 leading-snug">{t.tagline}</p>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1535,33 +1543,15 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               fontFamily: 'var(--site-font-body)',
             }}
           >
-            {/* Simulated Site Header */}
-            <div
-              className="px-5 py-3.5 flex items-center justify-between border-b"
-              style={{
-                background: 'var(--site-header-bg)',
-                color: 'var(--site-header-fg)',
-                borderColor: 'rgba(255,255,255,0.12)',
-              }}
-            >
-              <div className="flex items-center gap-2.5">
-                {config.brand.logoUrl ? (
-                  <img src={config.brand.logoUrl} alt={config.brand.churchName} className="h-8 max-w-[130px] object-contain" />
-                ) : (
-                  <span className="font-bold text-base" style={{ fontFamily: 'var(--site-font-heading)' }}>
-                    {config.brand.churchName}
-                  </span>
-                )}
-              </div>
-              <div className="hidden sm:flex items-center gap-4 text-xs font-semibold opacity-90">
-                {config.navigation.map(n => (
-                  <span key={n.id}>
-                    {n.label}
-                    {Array.isArray(n.children) && n.children.length > 0 ? ' ▾' : ''}
-                  </span>
-                ))}
-              </div>
-            </div>
+            {/* Live Layout-Adaptive Header (matches all 10 template architectures) */}
+            <SiteHeader
+              themeId={config.themeId}
+              brand={config.brand}
+              churchInfo={config.churchInfo}
+              navigation={config.navigation}
+              activeSlug={activePage?.slug || '/'}
+              previewInEditor
+            />
 
             {/* Sortable WYSIWYG Blocks */}
             {activePage && (

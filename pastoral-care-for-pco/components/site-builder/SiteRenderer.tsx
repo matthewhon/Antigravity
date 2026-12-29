@@ -6,10 +6,11 @@
  * 3. Live multi-tenant custom-domain public sites (`church-sites`)
  */
 import React, { useEffect, useState } from 'react';
-import { Menu, X, Heart, Phone, MapPin, ArrowRight, ChevronDown } from 'lucide-react';
-import { getSiteThemeCssVars, getThemeGoogleFontsUrl } from '../../constants/siteThemes';
+import { X, Phone, MapPin, ArrowRight } from 'lucide-react';
+import { getSiteThemeCssVars, getThemeGoogleFontsUrl, resolveSiteThemeId } from '../../constants/siteThemes';
 import type { SitePublishedSnapshot, SiteThemeId } from '../../types/siteBuilder';
 import { SiteBlockRenderer } from './SiteBlockRenderer';
+import { SiteHeader } from './SiteHeader';
 import { NativeFormBlock } from './NativeToolBlocks';
 
 interface SiteRendererProps {
@@ -29,25 +30,9 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
   onNavigate,
   embeddedPreview = false,
 }) => {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [welcomeMatOpen, setWelcomeMatOpen] = useState(false);
 
-  useEffect(() => {
-    if (!openDropdownId) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenDropdownId(null);
-    };
-    const onClickOutside = () => setOpenDropdownId(null);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('click', onClickOutside);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('click', onClickOutside);
-    };
-  }, [openDropdownId]);
-
-  const effectiveTheme = themeOverride || snapshot.themeId || 'beacon';
+  const effectiveTheme = resolveSiteThemeId(themeOverride || snapshot.themeId || 'beacon');
   const cssVars = getSiteThemeCssVars(effectiveTheme, snapshot.brand);
 
   // Dynamically load the active theme's Google Fonts stylesheet
@@ -70,8 +55,6 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
     snapshot.pages[0];
 
   const handleNav = (href: string, isExternal?: boolean) => {
-    setMobileMenuOpen(false);
-    setOpenDropdownId(null);
     if (isExternal || href.startsWith('http')) {
       window.open(href, '_blank', 'noopener,noreferrer');
       return;
@@ -102,228 +85,15 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
         fontFamily: 'var(--site-font-body)',
       }}
     >
-      {/* ── Header ──────────────────────────────────────────────────── */}
-      <header
-        className="sticky top-0 z-30 border-b backdrop-blur-md"
-        style={{
-          background: 'var(--site-header-bg)',
-          color: 'var(--site-header-fg)',
-          borderColor: 'rgba(255,255,255,0.12)',
-        }}
-      >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-18 py-3 flex items-center justify-between gap-4">
-          <a
-            href="/"
-            onClick={e => {
-              e.preventDefault();
-              handleNav('/');
-            }}
-            className="flex items-center gap-3 min-w-0"
-          >
-            {snapshot.brand.logoUrl ? (
-              <img
-                src={snapshot.brand.logoUrl}
-                alt={snapshot.brand.churchName}
-                className="h-10 max-w-[160px] object-contain"
-              />
-            ) : (
-              <span
-                className="font-bold text-lg sm:text-xl tracking-tight truncate"
-                style={{
-                  fontFamily: 'var(--site-font-heading)',
-                  textTransform: 'var(--site-heading-transform)' as any,
-                }}
-              >
-                {snapshot.brand.churchName}
-              </span>
-            )}
-          </a>
-
-          {/* Desktop Navigation (supports accessible nested dropdowns e.g. "Watch ▾") */}
-          <nav className="hidden md:flex items-center gap-6" aria-label="Primary">
-            {snapshot.navigation.map(item => {
-              const hasChildren = Array.isArray(item.children) && item.children.length > 0;
-              if (hasChildren) {
-                const isOpen = openDropdownId === item.id;
-                const isChildActive = item.children!.some(c => currentPage?.slug === c.href);
-                return (
-                  <div
-                    key={item.id}
-                    className="relative"
-                    onClick={e => e.stopPropagation()}
-                    onMouseEnter={() => setOpenDropdownId(item.id)}
-                    onMouseLeave={() => setOpenDropdownId(prev => (prev === item.id ? null : prev))}
-                  >
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      aria-controls={`nav-dropdown-${item.id}`}
-                      onClick={() => setOpenDropdownId(prev => (prev === item.id ? null : item.id))}
-                      className={`inline-flex items-center gap-1 text-sm font-semibold transition hover:opacity-80 ${
-                        isChildActive ? 'underline underline-offset-4' : ''
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      <ChevronDown
-                        size={14}
-                        aria-hidden="true"
-                        className={`transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                      />
-                    </button>
-                    {isOpen && (
-                      <div
-                        id={`nav-dropdown-${item.id}`}
-                        className="absolute right-0 top-full pt-2 z-50 min-w-[210px]"
-                      >
-                        <ul
-                          className="py-1.5 border shadow-xl overflow-hidden"
-                          style={{
-                            background: 'var(--site-surface)',
-                            color: 'var(--site-text)',
-                            borderColor: 'var(--site-border)',
-                            borderRadius: '14px',
-                          }}
-                        >
-                          {item.children!.map(child => (
-                            <li key={child.id}>
-                              <a
-                                href={child.href}
-                                aria-current={currentPage?.slug === child.href ? 'page' : undefined}
-                                onClick={e => {
-                                  if (!child.isExternal) e.preventDefault();
-                                  handleNav(child.href, child.isExternal);
-                                }}
-                                target={child.isExternal ? '_blank' : undefined}
-                                rel={child.isExternal ? 'noopener noreferrer' : undefined}
-                                className="block px-4 py-2 text-sm font-medium hover:opacity-80 transition"
-                                style={
-                                  currentPage?.slug === child.href
-                                    ? {
-                                        background: 'var(--site-surface-alt)',
-                                        color: 'var(--site-primary)',
-                                        fontWeight: 700,
-                                      }
-                                    : undefined
-                                }
-                              >
-                                {child.label}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              return (
-                <a
-                  key={item.id}
-                  href={item.href}
-                  aria-current={!item.isExternal && currentPage?.slug === item.href ? 'page' : undefined}
-                  onClick={e => {
-                    if (!item.isExternal) e.preventDefault();
-                    handleNav(item.href, item.isExternal);
-                  }}
-                  target={item.isExternal ? '_blank' : undefined}
-                  rel={item.isExternal ? 'noopener noreferrer' : undefined}
-                  className={
-                    item.isCta
-                      ? 'inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-white/15 hover:bg-white/25 border border-white/25 transition'
-                      : `text-sm font-semibold transition hover:opacity-80 ${
-                          currentPage?.slug === item.href ? 'underline underline-offset-4' : ''
-                        }`
-                  }
-                  style={item.isCta ? { borderRadius: 'var(--site-radius-btn)' } : undefined}
-                >
-                  {item.isCta && <Heart size={13} />}
-                  {item.label}
-                </a>
-              );
-            })}
-          </nav>
-
-          {/* Mobile Menu Toggle */}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(o => !o)}
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="md:hidden p-2 rounded-lg hover:bg-white/10 transition"
-          >
-            {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
-        </div>
-
-        {/* Mobile Drawer (uses configured navigation tree including Watch submenu items) */}
-        {mobileMenuOpen && (
-          <div
-            className="md:hidden border-t px-4 py-4 space-y-1.5"
-            style={{ background: 'var(--site-header-bg)', borderColor: 'rgba(255,255,255,0.12)' }}
-          >
-            <a
-              href="/"
-              aria-current={currentPage?.slug === '/' ? 'page' : undefined}
-              onClick={e => {
-                e.preventDefault();
-                handleNav('/');
-              }}
-              className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-white/10 transition"
-            >
-              Home
-            </a>
-            {snapshot.navigation.map(item => {
-              const hasChildren = Array.isArray(item.children) && item.children.length > 0;
-              if (hasChildren) {
-                return (
-                  <div key={item.id} className="space-y-1">
-                    <div className="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wider opacity-70">
-                      {item.label}
-                    </div>
-                    <div className="pl-3 space-y-1 border-l border-white/15 ml-3">
-                      {item.children!.map(child => (
-                        <a
-                          key={child.id}
-                          href={child.href}
-                          aria-current={currentPage?.slug === child.href ? 'page' : undefined}
-                          onClick={e => {
-                            if (!child.isExternal) e.preventDefault();
-                            handleNav(child.href, child.isExternal);
-                          }}
-                          className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-white/10 transition"
-                        >
-                          {child.label}
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                );
-              }
-              return (
-                <a
-                  key={item.id}
-                  href={item.href}
-                  aria-current={!item.isExternal && currentPage?.slug === item.href ? 'page' : undefined}
-                  onClick={e => {
-                    if (!item.isExternal) e.preventDefault();
-                    handleNav(item.href, item.isExternal);
-                  }}
-                  target={item.isExternal ? '_blank' : undefined}
-                  rel={item.isExternal ? 'noopener noreferrer' : undefined}
-                  className={
-                    item.isCta
-                      ? 'inline-flex items-center gap-2 px-4 py-2.5 mt-2 text-sm font-bold bg-white/15 rounded-lg'
-                      : 'block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-white/10 transition'
-                  }
-                >
-                  {item.isCta && <Heart size={14} />}
-                  {item.label}
-                </a>
-              );
-            })}
-          </div>
-        )}
-      </header>
+      {/* ── Layout-Adaptive Header (10 Distinct Architectures) ──────── */}
+      <SiteHeader
+        themeId={effectiveTheme}
+        brand={snapshot.brand}
+        churchInfo={snapshot.churchInfo}
+        navigation={snapshot.navigation}
+        activeSlug={currentPage?.slug || '/'}
+        onNavigate={(href, isExt) => handleNav(href, isExt)}
+      />
 
       {/* ── Page Blocks ─────────────────────────────────────────────── */}
       <main className="flex-1">

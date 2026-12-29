@@ -205,120 +205,317 @@ async function loadPublishedSnapshot(churchId: string): Promise<any | null> {
 
 const THEME_TOKENS: Record<string, Record<string, string>> = {
   beacon: {
-    bg: '#F5F3EE',
-    surface: '#FFFFFF',
-    surfaceAlt: '#ECE9E1',
-    border: '#E2DDD3',
-    text: '#1E2226',
-    muted: '#5D646E',
-    defaultPrimary: '#2F6FED',
-    headerMode: 'primary',
-    headerFg: '#FFFFFF',
-    footerBg: '#2A2D32',
-    footerFg: '#F3F4F6',
-    headingFont: '"Oswald", system-ui, sans-serif',
-    bodyFont: '"Montserrat", system-ui, sans-serif',
-    headingTransform: 'uppercase',
-    radiusCard: '20px',
-    radiusBtn: '9999px',
+    bg: '#F5F3EE', surface: '#FFFFFF', surfaceAlt: '#ECE9E1', border: '#E2DDD3',
+    text: '#1E2226', muted: '#5D646E', defaultPrimary: '#2F6FED', accent: '#9EB5E5',
+    annBg: '#1D2939', annFg: '#F8FAFC', headerMode: 'primary', headerFg: '#FFFFFF',
+    footerBg: '#2A2D32', footerFg: '#F3F4F6',
+    headingFont: '"Oswald", system-ui, sans-serif', bodyFont: '"Montserrat", system-ui, sans-serif',
+    headingTransform: 'uppercase', radiusCard: '20px', radiusBtn: '9999px',
     fontsQuery: 'family=Oswald:wght@500;600;700&family=Montserrat:wght@400;500;600;700',
+    headerVariant: 'solid_brand', heroVariant: 'framed', cardVariant: 'soft_card', annPos: 'top',
   },
-  sanctuary: {
-    bg: '#FAF7F2',
-    surface: '#FFFFFF',
-    surfaceAlt: '#F2ECE1',
-    border: '#E6DDD0',
-    text: '#1F1B18',
-    muted: '#665D54',
-    defaultPrimary: '#8B5E3C',
-    headerMode: 'surface',
-    headerFg: '#1F1B18',
-    footerBg: '#1F1B18',
-    footerFg: '#F5F0E8',
-    headingFont: '"Playfair Display", Georgia, serif',
-    bodyFont: '"Inter", system-ui, sans-serif',
-    headingTransform: 'none',
-    radiusCard: '14px',
-    radiusBtn: '10px',
-    fontsQuery: 'family=Playfair+Display:wght@500;600;700&family=Inter:wght@400;500;600;700',
+  cornerstone: {
+    bg: '#FAF8F3', surface: '#FFFFFF', surfaceAlt: '#F1ECE1', border: '#E4DCCB',
+    text: '#1B2432', muted: '#5A6270', defaultPrimary: '#C6933A', accent: '#1B2432',
+    annBg: '#1B2432', annFg: '#FAF8F3', headerMode: 'surface', headerFg: '#1B2432',
+    footerBg: '#1B2432', footerFg: '#F1ECE1',
+    headingFont: '"Libre Baskerville", Georgia, serif', bodyFont: '"Inter", system-ui, sans-serif',
+    headingTransform: 'none', radiusCard: '14px', radiusBtn: '8px',
+    fontsQuery: 'family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700',
+    headerVariant: 'classic_center', heroVariant: 'centered_pills', cardVariant: 'classic_band', annPos: 'top',
   },
-  harbor: {
-    bg: '#F8FAFC',
-    surface: '#FFFFFF',
-    surfaceAlt: '#F1F5F9',
-    border: '#E2E8F0',
-    text: '#0F172A',
-    muted: '#475569',
-    defaultPrimary: '#0F766E',
-    headerMode: 'surface',
-    headerFg: '#0F172A',
-    footerBg: '#0F172A',
-    footerFg: '#F1F5F9',
-    headingFont: '"Plus Jakarta Sans", system-ui, sans-serif',
-    bodyFont: '"Inter", system-ui, sans-serif',
-    headingTransform: 'none',
-    radiusCard: '16px',
-    radiusBtn: '12px',
-    fontsQuery: 'family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600',
+  cathedral: {
+    bg: '#FCFBF8', surface: '#FFFFFF', surfaceAlt: '#EEF2EE', border: '#D7DFD8',
+    text: '#1A241F', muted: '#57645C', defaultPrimary: '#274939', accent: '#3F6F58',
+    annBg: '#274939', annFg: '#F8FAF8', headerMode: 'surface', headerFg: '#1A241F',
+    footerBg: '#192921', footerFg: '#E9EFEA',
+    headingFont: '"Playfair Display", Georgia, serif', bodyFont: '"Inter", system-ui, sans-serif',
+    headingTransform: 'none', radiusCard: '2px', radiusBtn: '2px',
+    fontsQuery: 'family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600',
+    headerVariant: 'three_tier_split', heroVariant: 'editorial_above', cardVariant: 'hairline_editorial', annPos: 'top',
   },
-  evergreen: {
-    bg: '#F4F6F1',
-    surface: '#FFFFFF',
-    surfaceAlt: '#E7ECE2',
-    border: '#D5DEC9',
-    text: '#1D2921',
-    muted: '#506055',
-    defaultPrimary: '#2D5A3D',
-    headerMode: 'dark',
-    headerFg: '#F4F6F1',
-    footerBg: '#1D2921',
-    footerFg: '#E7ECE2',
-    headingFont: '"Fraunces", Georgia, serif',
-    bodyFont: '"DM Sans", system-ui, sans-serif',
-    headingTransform: 'none',
-    radiusCard: '24px',
-    radiusBtn: '9999px',
-    fontsQuery: 'family=Fraunces:wght@500;600;700&family=DM+Sans:wght@400;500;600;700',
+  revival: {
+    bg: '#111216', surface: '#1C1D22', surfaceAlt: '#17181E', border: '#2E3038',
+    text: '#F8FAFC', muted: '#A1A6B3', defaultPrimary: '#2563EB', accent: '#D4FF2A',
+    annBg: '#2563EB', annFg: '#FFFFFF', headerMode: 'dark', headerFg: '#FFFFFF',
+    footerBg: '#090A0D', footerFg: '#E5E7EB',
+    headingFont: '"Oswald", system-ui, sans-serif', bodyFont: '"Plus Jakarta Sans", system-ui, sans-serif',
+    headingTransform: 'uppercase', radiusCard: '14px', radiusBtn: '6px',
+    fontsQuery: 'family=Oswald:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800',
+    headerVariant: 'dark_full', heroVariant: 'dark_concert', cardVariant: 'contrast_dark', annPos: 'below_hero',
   },
-  midnight: {
-    bg: '#0B0F19',
-    surface: '#131A2A',
-    surfaceAlt: '#1B253A',
-    border: '#27344E',
-    text: '#F8FAFC',
-    muted: '#94A3B8',
-    defaultPrimary: '#6366F1',
-    headerMode: 'dark',
-    headerFg: '#F8FAFC',
-    footerBg: '#060910',
-    footerFg: '#CBD5E1',
-    headingFont: '"Space Grotesk", system-ui, sans-serif',
-    bodyFont: '"Inter", system-ui, sans-serif',
-    headingTransform: 'none',
-    radiusCard: '18px',
-    radiusBtn: '12px',
+  table: {
+    bg: '#F5F2EB', surface: '#FFFFFF', surfaceAlt: '#EFE6DC', border: '#E2D4C6',
+    text: '#231915', muted: '#66534A', defaultPrimary: '#A94228', accent: '#E8C5BA',
+    annBg: '#A94228', annFg: '#FFF8F5', headerMode: 'surface', headerFg: '#231915',
+    footerBg: '#231915', footerFg: '#F5EDE6',
+    headingFont: '"Fraunces", Georgia, serif', bodyFont: '"DM Sans", system-ui, sans-serif',
+    headingTransform: 'none', radiusCard: '12px', radiusBtn: '9999px',
+    fontsQuery: 'family=Fraunces:ital,wght@0,500;0,600;0,700;1,500&family=DM+Sans:wght@400;500;600;700',
+    headerVariant: 'under_announcement', heroVariant: 'split_polaroid', cardVariant: 'color_blocks', annPos: 'below_nav',
+  },
+  editorial: {
+    bg: '#EAE8E3', surface: '#FFFFFF', surfaceAlt: '#DFDDD6', border: '#C9C6BE',
+    text: '#111111', muted: '#555450', defaultPrimary: '#111111', accent: '#4A4945',
+    annBg: '#111111', annFg: '#F5F4F0', headerMode: 'surface', headerFg: '#111111',
+    footerBg: '#111111', footerFg: '#EAE8E3',
+    headingFont: '"Space Grotesk", system-ui, sans-serif', bodyFont: '"Inter", system-ui, sans-serif',
+    headingTransform: 'none', radiusCard: '0px', radiusBtn: '0px',
     fontsQuery: 'family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600',
+    headerVariant: 'minimal_stark', heroVariant: 'floating_corner_rails', cardVariant: 'sharp_architectural', annPos: 'top',
+  },
+  bento: {
+    bg: '#F1F5F9', surface: '#FFFFFF', surfaceAlt: '#E2E8F0', border: '#CBD5E1',
+    text: '#0F172A', muted: '#475569', defaultPrimary: '#4F46E5', accent: '#0EA5E9',
+    annBg: '#0F172A', annFg: '#FFFFFF', headerMode: 'surface', headerFg: '#0F172A',
+    footerBg: '#0F172A', footerFg: '#E2E8F0',
+    headingFont: '"Plus Jakarta Sans", system-ui, sans-serif', bodyFont: '"Inter", system-ui, sans-serif',
+    headingTransform: 'none', radiusCard: '24px', radiusBtn: '14px',
+    fontsQuery: 'family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600',
+    headerVariant: 'floating_pill', heroVariant: 'bento_hub', cardVariant: 'bento_tile', annPos: 'none',
+  },
+  meadow: {
+    bg: '#F7F3EC', surface: '#FFFFFF', surfaceAlt: '#ECE5D8', border: '#DDD3C2',
+    text: '#1F2A1E', muted: '#5A6156', defaultPrimary: '#A15636', accent: '#2D5A3D',
+    annBg: '#1F2A1E', annFg: '#F7F3EC', headerMode: 'bg', headerFg: '#1F2A1E',
+    footerBg: '#1F2A1E', footerFg: '#EAE4D8',
+    headingFont: '"Fraunces", Georgia, serif', bodyFont: '"DM Sans", system-ui, sans-serif',
+    headingTransform: 'none', radiusCard: '18px', radiusBtn: '9999px',
+    fontsQuery: 'family=Fraunces:ital,wght@0,500;0,600;0,700;1,500&family=DM+Sans:wght@400;500;600;700',
+    headerVariant: 'stacked_parchment', heroVariant: 'lower_left_bar', cardVariant: 'circular_rustic', annPos: 'top',
+  },
+  stillwater: {
+    bg: '#F7F5F0', surface: '#FFFFFF', surfaceAlt: '#EEEAE0', border: '#DFD9CC',
+    text: '#1E2C36', muted: '#5C6B75', defaultPrimary: '#254457', accent: '#7A9BAE',
+    annBg: '#254457', annFg: '#F7F5F0', headerMode: 'bg', headerFg: '#1E2C36',
+    footerBg: '#1B313F', footerFg: '#EDEBE6',
+    headingFont: '"Cormorant Garamond", Georgia, serif', bodyFont: '"Inter", system-ui, sans-serif',
+    headingTransform: 'none', radiusCard: '8px', radiusBtn: '9999px',
+    fontsQuery: 'family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600',
+    headerVariant: 'linen_underlined', heroVariant: 'panoramic_below_cta', cardVariant: 'airy_unboxed', annPos: 'top',
+  },
+  monolith: {
+    bg: '#FFFFFF', surface: '#FFFFFF', surfaceAlt: '#F4F4F5', border: '#111111',
+    text: '#111111', muted: '#52525B', defaultPrimary: '#1E34C9', accent: '#111111',
+    annBg: '#111111', annFg: '#FFFFFF', headerMode: 'surface', headerFg: '#111111',
+    footerBg: '#111111', footerFg: '#FFFFFF',
+    headingFont: '"Space Grotesk", system-ui, sans-serif', bodyFont: '"Inter", system-ui, sans-serif',
+    headingTransform: 'uppercase', radiusCard: '0px', radiusBtn: '0px',
+    fontsQuery: 'family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600;700',
+    headerVariant: 'swiss_flush', heroVariant: 'swiss_poster', cardVariant: 'swiss_rules', annPos: 'top',
   },
 };
 
+function resolveSsrTheme(themeId?: string): Record<string, string> {
+  const aliases: Record<string, string> = {
+    sanctuary: 'cathedral',
+    harbor: 'stillwater',
+    evergreen: 'meadow',
+    midnight: 'revival',
+  };
+  const key = (themeId && (THEME_TOKENS[themeId] ? themeId : aliases[themeId])) || 'beacon';
+  return THEME_TOKENS[key] || THEME_TOKENS.beacon;
+}
+
 function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
+  const theme = resolveSsrTheme(snapshot.themeId);
+  const hv = theme.heroVariant;
+  const cv = theme.cardVariant;
   const heading = block.heading ? `<h2 class="s-h2">${escapeHtml(block.heading)}</h2>` : '';
   const eyebrow = block.eyebrow ? `<p class="s-eyebrow">${escapeHtml(block.eyebrow)}</p>` : '';
   const sub = block.subheading ? `<p class="s-sub">${escapeHtml(block.subheading)}</p>` : '';
 
   switch (block.type) {
     case 'hero': {
-      const heroImg = Array.isArray(block.data?.images) ? block.data.images[0] : '';
+      const imgs: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean) : [];
+      const heroImg = imgs[0] || '';
+      const addr = snapshot.churchInfo?.address || {};
+      const cityState = [addr.city, addr.state].filter(Boolean).join(', ');
+      const fullAddr = [addr.street, cityState, addr.zip].filter(Boolean).join(' · ');
+      const times: any[] = Array.isArray(snapshot.churchInfo?.serviceTimes) ? snapshot.churchInfo.serviceTimes : [];
+      const latestSermon = (Array.isArray(snapshot.sermons) ? snapshot.sermons : []).find((s: any) => !s.isShort);
+      const pCta = block.data?.primaryCta?.label
+        ? `<a class="s-btn s-btn-primary" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>`
+        : '';
+      const sCta = block.data?.secondaryCta?.label
+        ? `<a class="s-btn s-btn-outline-light" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">${escapeHtml(block.data.secondaryCta.label)}</a>`
+        : '';
+
+      if (hv === 'editorial_above') {
+        return `
+          <div class="s-hero-ed-grid">
+            <div class="s-hero-ed-side">
+              <p style="font-family:var(--font-h);font-style:italic;color:var(--primary);margin:0 0 12px">Service Times</p>
+              ${times.slice(0, 3).map(t => `<div style="margin-bottom:10px"><strong>${escapeHtml(t.day)} &middot; ${escapeHtml(t.time)}</strong><div class="s-muted" style="font-size:.82rem">${escapeHtml(t.label)}</div></div>`).join('')}
+              ${fullAddr ? `<p class="s-muted" style="font-size:.8rem;margin-top:14px">${escapeHtml(fullAddr)}</p>` : ''}
+            </div>
+            <div>
+              ${block.eyebrow ? `<p style="font-family:var(--font-h);font-style:italic;color:var(--primary);margin:0 0 8px">${escapeHtml(block.eyebrow)}</p>` : ''}
+              <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+              ${block.subheading ? `<p class="s-muted" style="font-size:1.1rem;max-width:640px;margin:0 0 24px">${escapeHtml(block.subheading)}</p>` : ''}
+              <div class="s-cta-row" style="justify-content:flex-start">${pCta}</div>
+            </div>
+          </div>
+          ${heroImg ? `<img class="s-hero-wide-img" src="${escapeHtml(safeUrl(heroImg))}" alt="${escapeHtml(block.heading || 'Sanctuary')}" />` : ''}`;
+      }
+
+      if (hv === 'split_polaroid') {
+        const p2 = imgs[1] || heroImg;
+        const p3 = imgs[2] || heroImg;
+        return `
+          <div class="s-grid-2" style="padding:18px 0">
+            <div>
+              ${eyebrow}
+              <h1 class="s-h1" style="font-style:italic">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+              ${block.subheading ? `<p class="s-muted" style="font-size:1.05rem;margin:0 0 24px">${escapeHtml(block.subheading)}</p>` : ''}
+              <div class="s-cta-row" style="justify-content:flex-start">${pCta}</div>
+              ${times.length ? `<p class="s-muted" style="font-size:.85rem;margin-top:20px;padding-top:14px;border-top:1px solid var(--border)"><strong>Join us:</strong> ${escapeHtml(times.slice(0, 2).map(t => `${t.day} ${t.time}`).join(' · '))}</p>` : ''}
+            </div>
+            <div class="s-polaroid-stage">
+              ${heroImg ? `<div class="s-polaroid s-pol-1"><img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" /></div>` : ''}
+              ${p2 ? `<div class="s-polaroid s-pol-2"><img src="${escapeHtml(safeUrl(p2))}" alt="Worship" /></div>` : ''}
+              ${p3 ? `<div class="s-polaroid s-pol-3"><img src="${escapeHtml(safeUrl(p3))}" alt="Community" /></div>` : ''}
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'bento_hub') {
+        return `
+          <div class="s-bento-hero">
+            <div class="s-hero" style="min-height:430px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:36px;${heroImg ? `background-image:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:linear-gradient(135deg,var(--primary),#0f172a)'}">
+              <div style="max-width:540px">
+                ${block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
+                <h1 class="s-h1" style="font-size:clamp(2rem,4vw,3.1rem)">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+                ${block.subheading ? `<p class="s-hero-sub" style="font-size:1rem">${escapeHtml(block.subheading)}</p>` : ''}
+                <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}</div>
+              </div>
+            </div>
+            <div class="s-stack" style="gap:16px">
+              <div class="s-card" style="padding:20px">
+                <div class="s-eyebrow">This Sunday</div>
+                ${times.slice(0, 2).map(t => `<div style="display:flex;justify-content:space-between;font-weight:700;font-size:.9rem;margin:4px 0"><span>${escapeHtml(t.day)}</span><span style="color:var(--primary)">${escapeHtml(t.time)}</span></div>`).join('')}
+                ${fullAddr ? `<p class="s-muted" style="font-size:.78rem;margin:8px 0 0">${escapeHtml(fullAddr)}</p>` : ''}
+              </div>
+              <a class="s-card" href="${escapeHtml(safeUrl('/sermons', basePrefix))}" style="padding:16px;display:flex;gap:14px;align-items:center;text-decoration:none;color:inherit">
+                ${latestSermon?.thumbnailUrl ? `<img src="${escapeHtml(safeUrl(latestSermon.thumbnailUrl))}" alt="" style="width:110px;aspect-ratio:16/9;object-fit:cover;border-radius:12px;flex-shrink:0" />` : ''}
+                <div>
+                  <div class="s-eyebrow" style="margin-bottom:4px">Latest Message</div>
+                  <div style="font-weight:700;font-size:.9rem;line-height:1.3">${escapeHtml(latestSermon?.title || 'Watch Online')}</div>
+                </div>
+              </a>
+              <div class="s-banner" style="padding:22px;text-align:left">
+                <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.14em;opacity:.8;font-weight:700">New Here?</div>
+                <div style="font-size:1.15rem;font-weight:700;margin:4px 0 10px">Events, Groups &amp; Plan a Visit</div>
+                <div style="display:flex;gap:14px;font-size:.82rem;font-weight:700">
+                  <a href="${escapeHtml(safeUrl('/events', basePrefix))}" style="color:#fff">Events</a>
+                  <a href="${escapeHtml(safeUrl('/groups', basePrefix))}" style="color:#fff">Groups</a>
+                  <a href="${escapeHtml(safeUrl('/visit', basePrefix))}" style="color:#fff">Visit &rarr;</a>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'swiss_poster') {
+        return `
+          <div style="padding:24px 0 16px">
+            <div class="s-eyebrow">&#9670; ${escapeHtml(block.eyebrow || cityState || 'JOIN US')}</div>
+            <h1 class="s-h1" style="font-size:clamp(2.8rem,6.5vw,4.8rem);line-height:.98;max-width:860px">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+            ${block.subheading ? `<p class="s-muted" style="font-size:1.1rem;max-width:580px;margin:0 0 24px">${escapeHtml(block.subheading)}</p>` : ''}
+            <div class="s-cta-row" style="justify-content:flex-start;margin-bottom:32px">
+              ${block.data?.primaryCta?.label ? `<a class="s-btn" style="background:#111;color:#fff;text-transform:uppercase;letter-spacing:.1em" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
+            </div>
+            <div class="s-swiss-split">
+              <div style="padding:28px 28px 28px 0">
+                <div class="s-eyebrow">Gathering Times</div>
+                ${times.slice(0, 3).map(t => `<div style="padding:12px 0;border-bottom:1px solid rgba(0,0,0,.15)"><strong style="font-size:1.15rem">${escapeHtml(t.day)} &middot; ${escapeHtml(t.time)}</strong><div class="s-muted" style="font-size:.82rem">${escapeHtml(t.label)}</div></div>`).join('')}
+                ${fullAddr ? `<p style="font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-top:16px">${escapeHtml(fullAddr)}</p>` : ''}
+              </div>
+              <div style="min-height:280px;background:#f4f4f5">
+                ${heroImg ? `<img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" style="width:100%;height:100%;object-fit:cover;display:block" />` : ''}
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'panoramic_below_cta') {
+        return `
+          <div class="s-hero" style="min-height:420px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:42px;${heroImg ? `background-image:linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,.15)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:var(--primary)'}">
+            <h1 class="s-h1" style="margin:0;font-weight:500;max-width:720px">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+          </div>
+          <div class="s-grid-2" style="margin-top:28px;align-items:end">
+            <div>
+              ${eyebrow}
+              ${block.subheading ? `<p class="s-muted" style="font-size:1.15rem;margin:0">${escapeHtml(block.subheading)}</p>` : ''}
+            </div>
+            <div style="display:flex;justify-content:flex-end">${pCta}</div>
+          </div>`;
+      }
+
+      if (hv === 'floating_corner_rails') {
+        return `
+          <div class="s-hero" style="min-height:520px;text-align:left;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap;padding:44px;${heroImg ? `background-image:linear-gradient(to right,rgba(0,0,0,.78),rgba(0,0,0,.28)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:#111'}">
+            <div style="max-width:580px">
+              ${block.eyebrow ? `<p style="font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;opacity:.8">${escapeHtml(block.eyebrow)}</p>` : ''}
+              <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+              ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
+              ${block.data?.primaryCta?.label ? `<a class="s-btn s-btn-outline-light" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
+            </div>
+            <div style="background:var(--bg);color:var(--text);padding:24px;min-width:250px;box-shadow:0 20px 50px rgba(0,0,0,.35)">
+              <div style="font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.2em;opacity:.6;margin-bottom:8px">Join Us</div>
+              ${times.slice(0, 2).map(t => `<div style="font-weight:700;font-size:.9rem">${escapeHtml(t.day)} &middot; ${escapeHtml(t.time)}</div>`).join('')}
+              ${cityState ? `<div style="font-size:.75rem;text-transform:uppercase;opacity:.7;margin-top:8px">${escapeHtml(cityState)}</div>` : ''}
+              <a href="${escapeHtml(safeUrl('/visit', basePrefix))}" style="display:inline-block;margin-top:14px;color:inherit;font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.1em">Plan a Visit &rarr;</a>
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'dark_concert') {
+        return `
+          <div style="overflow:hidden;border-radius:var(--r-card)">
+            <div class="s-hero" style="border-radius:0;min-height:500px;text-align:left;justify-content:flex-start;padding:56px 44px;${heroImg ? `background-image:linear-gradient(to right,rgba(17,18,22,.92),rgba(17,18,22,.45)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:#111216'}">
+              <div style="max-width:640px">
+                ${block.eyebrow ? `<span class="s-pill" style="background:var(--accent);color:#111;font-weight:800">${escapeHtml(block.eyebrow)}</span>` : ''}
+                <h1 class="s-h1" style="font-size:clamp(2.8rem,6vw,4.5rem);line-height:.98">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+                ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
+                <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}</div>
+              </div>
+            </div>
+            <div style="background:var(--ann-bg);color:var(--ann-fg);padding:14px 28px;font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+              <span>${escapeHtml(times.slice(0, 2).map(t => `${t.day} ${t.time}`).join(' · ') || 'JOIN US THIS SUNDAY')}</span>
+              <span>${escapeHtml(fullAddr)}</span>
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'lower_left_bar') {
+        return `
+          <div style="overflow:hidden;border-radius:var(--r-card);background:#1F2A1E">
+            <div class="s-hero" style="border-radius:0;min-height:460px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:44px;${heroImg ? `background-image:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:#1F2A1E'}">
+              <div style="max-width:620px">
+                ${block.eyebrow ? `<p style="font-size:.75rem;letter-spacing:.2em;text-transform:uppercase;opacity:.85;margin:0 0 8px">${escapeHtml(block.eyebrow)}</p>` : ''}
+                <h1 class="s-h1" style="font-style:italic">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+                ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
+                <div class="s-cta-row" style="justify-content:flex-start">${pCta}</div>
+              </div>
+            </div>
+            <div style="background:rgba(0,0,0,.45);color:#fff;padding:14px 36px;font-size:.82rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+              <strong>${escapeHtml(times.slice(0, 2).map(t => `${t.day} ${t.time}`).join(' · ') || 'Sundays')}</strong>
+              <span>${escapeHtml(fullAddr)}</span>
+            </div>
+          </div>`;
+      }
+
+      // Beacon (framed) & Cornerstone (centered_pills)
       return `
         <div class="s-hero" style="${heroImg ? `background-image:linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.35)), url('${escapeHtml(safeUrl(heroImg))}')` : 'background:linear-gradient(135deg, var(--primary), #111827)'}">
           <div class="s-hero-inner">
-            ${block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
+            ${hv === 'centered_pills' && times.length
+              ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:18px">${times.slice(0, 2).map(t => `<span class="s-pill" style="margin:0">${escapeHtml(t.day)} at ${escapeHtml(t.time)}</span>`).join('')}</div>`
+              : block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
             <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
             ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
-            <div class="s-cta-row">
-              ${block.data?.primaryCta?.label ? `<a class="s-btn s-btn-primary" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
-              ${block.data?.secondaryCta?.label ? `<a class="s-btn s-btn-outline-light" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
-            </div>
+            <div class="s-cta-row">${pCta}${sCta}</div>
           </div>
         </div>`;
     }
@@ -365,20 +562,34 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
 
     case 'ministries_grid': {
       const items = Array.isArray(block.data?.items) ? block.data.items : [];
+      if (cv === 'color_blocks') {
+        const bgs = [
+          'background:var(--primary);color:#fff',
+          'background:var(--accent);color:#231915',
+          'background:var(--surface);color:var(--text)',
+          'background:var(--footer-bg);color:var(--footer-fg)',
+        ];
+        return `
+          ${eyebrow}${heading}${sub}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));border-radius:var(--r-card);overflow:hidden">
+            ${items.map((m: any, i: number) => `<article style="padding:28px;${bgs[i % bgs.length]}"><div style="font-size:.7rem;font-weight:700;text-transform:uppercase;opacity:.75">${escapeHtml(m.ageGroup || `0${i + 1}`)}</div><h3 class="s-h3" style="font-family:var(--font-h);font-size:1.4rem">${escapeHtml(m.name)}</h3><p style="font-size:.9rem;opacity:.88">${escapeHtml(m.description || '')}</p></article>`).join('')}
+          </div>`;
+      }
+      if (cv === 'hairline_editorial' || cv === 'swiss_rules' || cv === 'airy_unboxed') {
+        return `
+          ${eyebrow}${heading}${sub}
+          <div style="border-top:1px solid var(--border)">
+            ${items.map((m: any, i: number) => `<div style="padding:22px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;align-items:baseline"><h3 class="s-h3" style="margin:0;font-family:var(--font-h)"><span style="color:var(--primary);margin-right:10px">0${i + 1}</span>${escapeHtml(m.name)}</h3><p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p><div style="font-size:.8rem;font-weight:700;color:var(--primary)">${escapeHtml([m.ageGroup, m.schedule].filter(Boolean).join(' · ') || 'Every Week')}</div></div>`).join('')}
+          </div>`;
+      }
       return `
         ${eyebrow}${heading}${sub}
-        <div class="s-grid-4">
+        <div class="${cv === 'circular_rustic' ? 's-grid-2' : 's-grid-4'}">
           ${items
-            .map(
-              (m: any) => `
-            <article class="s-card" style="padding:0;overflow:hidden">
-              ${m.imageUrl ? `<img class="s-card-img" loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" />` : `<div class="s-card-grad">${escapeHtml(m.name)}</div>`}
-              <div style="padding:20px">
-                ${m.ageGroup ? `<span class="s-badge">${escapeHtml(m.ageGroup)}</span>` : ''}
-                <h3 class="s-h3">${escapeHtml(m.name)}</h3>
-                <p class="s-muted">${escapeHtml(m.description || '')}</p>
-              </div>
-            </article>`
+            .map((m: any) =>
+              cv === 'circular_rustic'
+                ? `<article class="s-card" style="display:flex;gap:18px;align-items:flex-start">${m.imageUrl ? `<img class="s-avatar" loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" />` : `<div class="s-avatar s-avatar-init">${escapeHtml(String(m.name || 'M').slice(0, 2).toUpperCase())}</div>`}<div>${m.ageGroup ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.ageGroup)}</div>` : ''}<h3 class="s-h3" style="margin-top:0">${escapeHtml(m.name)}</h3><p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p></div></article>`
+                : `<article class="s-card" style="padding:0;overflow:hidden">${m.imageUrl ? `<img class="s-card-img" loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" />` : `<div class="s-card-grad">${escapeHtml(m.name)}</div>`}<div style="padding:20px">${m.ageGroup ? `<span class="s-badge">${escapeHtml(m.ageGroup)}</span>` : ''}<h3 class="s-h3">${escapeHtml(m.name)}</h3><p class="s-muted">${escapeHtml(m.description || '')}</p></div></article>`
             )
             .join('')}
         </div>`;
@@ -988,9 +1199,16 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
 }
 
 function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix = ''): string {
-  const t = THEME_TOKENS[snapshot.themeId] || THEME_TOKENS.beacon;
-  const primary = snapshot.brand?.primaryColor || t.defaultPrimary;
-  const headerBg = t.headerMode === 'primary' ? primary : t.headerMode === 'dark' ? t.footerBg : t.surface;
+  const t = resolveSsrTheme(snapshot.themeId);
+  const primary = snapshot.themeId === 'beacon' && snapshot.brand?.primaryColor ? snapshot.brand.primaryColor : t.defaultPrimary;
+  const headerBg =
+    t.headerMode === 'primary'
+      ? primary
+      : t.headerMode === 'dark'
+      ? t.footerBg
+      : t.headerMode === 'bg'
+      ? t.bg
+      : t.surface;
 
   const title = page.title || snapshot.seo?.defaultTitle || snapshot.brand?.churchName || 'Church Website';
   const description = page.metaDescription || snapshot.seo?.defaultDescription || '';
@@ -1042,12 +1260,28 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   <style>
     :root {
       --bg:${t.bg}; --surface:${t.surface}; --surface-alt:${t.surfaceAlt}; --border:${t.border};
-      --text:${t.text}; --muted:${t.muted}; --primary:${primary};
+      --text:${t.text}; --muted:${t.muted}; --primary:${primary}; --accent:${t.accent || primary};
+      --ann-bg:${t.annBg || t.footerBg}; --ann-fg:${t.annFg || '#ffffff'};
       --header-bg:${headerBg}; --header-fg:${t.headerFg};
       --footer-bg:${t.footerBg}; --footer-fg:${t.footerFg};
       --font-h:${t.headingFont}; --font-b:${t.bodyFont};
       --h-transform:${t.headingTransform}; --r-card:${t.radiusCard}; --r-btn:${t.radiusBtn};
     }
+    .s-ann-bar{background:var(--ann-bg);color:var(--ann-fg);padding:7px 20px;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;text-align:center}
+    .s-header.is-floating{background:transparent;border-bottom:0;padding:12px 20px 4px}
+    .s-header.is-floating .s-header-in{background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:999px;padding:0 24px;height:60px;box-shadow:0 8px 28px rgba(15,23,42,.08)}
+    .s-hero-ed-grid{display:grid;grid-template-columns:1fr 2fr;gap:32px;padding:24px 0 32px;border-bottom:1px solid var(--border)}
+    .s-hero-ed-side{border-right:1px solid var(--border);padding-right:24px}
+    .s-hero-wide-img{width:100%;aspect-ratio:21/9;min-height:240px;object-fit:cover;display:block;margin-top:24px}
+    .s-polaroid-stage{background:var(--primary);border-radius:var(--r-card);min-height:360px;position:relative;padding:28px;display:flex;align-items:center;justify-content:center}
+    .s-polaroid{position:absolute;background:#fff;padding:8px 8px 26px;box-shadow:0 18px 40px rgba(0,0,0,.28);width:54%}
+    .s-polaroid img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+    .s-pol-1{left:8%;top:12%;transform:rotate(-6deg)}
+    .s-pol-2{right:8%;top:6%;transform:rotate(6deg)}
+    .s-pol-3{left:22%;bottom:8%;transform:rotate(-2deg);z-index:2}
+    .s-bento-hero{display:grid;grid-template-columns:1.4fr 1fr;gap:18px;align-items:stretch}
+    .s-swiss-split{display:grid;grid-template-columns:1fr 1.4fr;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+    @media (max-width:860px){.s-hero-ed-grid,.s-bento-hero,.s-swiss-split{grid-template-columns:1fr}.s-hero-ed-side{border-right:0;padding-right:0;border-bottom:1px solid var(--border);padding-bottom:18px}}
     *{box-sizing:border-box}
     body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-b);line-height:1.6}
     .s-wrap{max-width:1160px;margin:0 auto;padding:0 20px}
@@ -1075,7 +1309,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-btn-primary{background:var(--primary);color:#fff}
     .s-btn-outline-light{border:2px solid rgba(255,255,255,.85);color:#fff}
     .s-btn-outline{border:2px solid var(--primary);color:var(--primary)}
-    .s-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:28px}
+    .s-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:28px${t.cardVariant === 'contrast_dark' ? ';color:#F8FAFC' : ''}}
+    ${t.cardVariant === 'contrast_dark' ? '.s-card .s-muted,.s-card .s-sub{color:#A1A6B3}' : ''}
     .s-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px;align-items:center}
     .s-grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:24px}
     .s-grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px}
@@ -1168,7 +1403,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   </style>
 </head>
 <body>
-  <header class="s-header">
+  ${t.annPos === 'top' ? `<div class="s-ann-bar">${escapeHtml([(snapshot.churchInfo?.serviceTimes?.[0] ? `${snapshot.churchInfo.serviceTimes[0].day} · ${snapshot.churchInfo.serviceTimes[0].time}` : ''), [addr.city, addr.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || snapshot.brand?.churchName)}</div>` : ''}
+  <header class="s-header${t.headerVariant === 'floating_pill' ? ' is-floating' : ''}">
     <div class="s-wrap s-header-in">
       <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">
         ${snapshot.brand?.logoUrl ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(snapshot.brand.churchName)}" />` : escapeHtml(snapshot.brand?.churchName)}
@@ -1222,6 +1458,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         .join('')}
     </div>
   </header>
+  ${t.annPos === 'below_nav' ? `<div class="s-ann-bar">${escapeHtml([(snapshot.churchInfo?.serviceTimes?.[0] ? `${snapshot.churchInfo.serviceTimes[0].day} · ${snapshot.churchInfo.serviceTimes[0].time}` : ''), [addr.city, addr.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || snapshot.brand?.churchName)}</div>` : ''}
 
   <main>
     ${blocks

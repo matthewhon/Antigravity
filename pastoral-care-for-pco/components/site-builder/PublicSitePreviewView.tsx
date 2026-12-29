@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Palette, Share2, Check, Sparkles, X, Loader2 } from 'lucide-react';
-import { SITE_THEME_LIST } from '../../constants/siteThemes';
+import { resolveSiteThemeId, SITE_THEME_LIST } from '../../constants/siteThemes';
 import type { SitePublishedSnapshot, SiteThemeId } from '../../types/siteBuilder';
 import { SiteRenderer } from './SiteRenderer';
 
@@ -74,7 +74,7 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
     );
   }
 
-  const currentTheme = themeOverride || snapshot.themeId;
+  const currentTheme = resolveSiteThemeId(themeOverride || snapshot.themeId);
 
   return (
     <div className="min-h-dvh flex flex-col pb-20">
@@ -132,12 +132,12 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
 
       {/* Live Theme Switcher Popover */}
       {showThemes && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 w-[min(94vw,760px)] bg-slate-900 text-white rounded-2xl shadow-2xl border border-white/15 p-5">
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 w-[min(95vw,860px)] max-h-[70dvh] overflow-y-auto bg-slate-900 text-white rounded-2xl shadow-2xl border border-white/15 p-5">
           <div className="flex items-center justify-between mb-3.5">
             <div>
-              <h3 className="text-sm font-bold">Switch Design Theme</h3>
+              <h3 className="text-sm font-bold">Switch Template Layout ({SITE_THEME_LIST.length} Architectural Designs)</h3>
               <p className="text-xs text-slate-400">
-                All of your church&apos;s words, photos, sermons, and tools carry over automatically.
+                Header, hero, card layout, and typography reshape instantly while preserving 100% of your content and tools.
               </p>
             </div>
             <button
@@ -170,6 +170,7 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
                   ))}
                 </div>
                 <div className="text-xs font-bold">{t.name}</div>
+                <div className="text-[10px] text-slate-400 truncate mt-0.5">{t.archetype}</div>
               </button>
             ))}
           </div>

@@ -1,0 +1,458 @@
+/**
+ * Renders all 10 distinct Header architectures for Church Website Studio themes,
+ * with full accessible dropdown support (e.g. "Watch ▾" nested submenu links)
+ * and responsive mobile drawer navigation.
+ */
+import React, { useEffect, useState } from 'react';
+import { Menu, X, Heart, ArrowRight, ChevronDown } from 'lucide-react';
+import { getSiteTheme } from '../../constants/siteThemes';
+import type { SiteBrandConfig, SiteChurchInfo, SiteNavItem, SiteThemeId } from '../../types/siteBuilder';
+
+interface SiteHeaderProps {
+  themeId: SiteThemeId;
+  brand: SiteBrandConfig;
+  churchInfo: SiteChurchInfo;
+  navigation: SiteNavItem[];
+  activeSlug?: string;
+  onNavigate?: (href: string, isExternal?: boolean) => void;
+  previewInEditor?: boolean;
+}
+
+function getMonogram(name: string): string {
+  const words = (name || 'C').trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  return (words[0]?.slice(0, 2) || 'CH').toUpperCase();
+}
+
+export const SiteHeader: React.FC<SiteHeaderProps> = ({
+  themeId,
+  brand,
+  churchInfo,
+  navigation,
+  activeSlug = '/',
+  onNavigate,
+  previewInEditor = false,
+}) => {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openDropdownId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenDropdownId(null);
+    };
+    const onClickOutside = () => setOpenDropdownId(null);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('click', onClickOutside);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('click', onClickOutside);
+    };
+  }, [openDropdownId]);
+
+  const theme = getSiteTheme(themeId);
+  const hv = theme.layout.headerVariant;
+
+  const firstService = churchInfo?.serviceTimes?.[0];
+  const serviceSummary = firstService
+    ? `${firstService.day} · ${firstService.time}`
+    : 'Join Us This Sunday';
+  const cityState = [churchInfo?.address?.city, churchInfo?.address?.state].filter(Boolean).join(', ');
+  const announcementText = [serviceSummary, cityState].filter(Boolean).join(' · ');
+
+  const regularLinks = navigation.filter(n => !n.isCta);
+  const giveLink =
+    navigation.find(n => n.isCta) ||
+    (churchInfo?.givingUrl ? { id: 'give', label: 'Give', href: churchInfo.givingUrl, isExternal: true, isCta: true } : null);
+
+  const handleClick = (e: React.MouseEvent, href: string, isExternal?: boolean) => {
+    setMobileOpen(false);
+    setOpenDropdownId(null);
+    if (previewInEditor) {
+      e.preventDefault();
+      return;
+    }
+    if (isExternal || href.startsWith('http')) return;
+    if (onNavigate) {
+      e.preventDefault();
+      onNavigate(href, false);
+    }
+  };
+
+  const renderNavItem = (item: SiteNavItem, extraClass = '') => {
+    const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+    const isActive = !item.isExternal && activeSlug === item.href;
+
+    if (hasChildren) {
+      const isOpen = openDropdownId === item.id;
+      const isChildActive = item.children!.some(c => activeSlug === c.href);
+      return (
+        <div
+          key={item.id}
+          className="relative"
+          onClick={e => e.stopPropagation()}
+          onMouseEnter={() => !previewInEditor && setOpenDropdownId(item.id)}
+          onMouseLeave={() => !previewInEditor && setOpenDropdownId(prev => (prev === item.id ? null : prev))}
+        >
+          <button
+            type="button"
+            aria-expanded={isOpen}
+            aria-controls={`nav-dropdown-${item.id}`}
+            onClick={() => !previewInEditor && setOpenDropdownId(prev => (prev === item.id ? null : item.id))}
+            className={`inline-flex items-center gap-1 font-semibold transition hover:opacity-75 ${extraClass} ${
+              isChildActive ? 'underline underline-offset-4' : ''
+            }`}
+          >
+            <span>{item.label}</span>
+            <ChevronDown size={13} aria-hidden="true" className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {isOpen && (
+            <div id={`nav-dropdown-${item.id}`} className="absolute right-0 top-full pt-2 z-50 min-w-[210px]">
+              <ul
+                className="py-1.5 border shadow-xl overflow-hidden"
+                style={{
+                  background: 'var(--site-surface)',
+                  color: 'var(--site-text)',
+                  borderColor: 'var(--site-border)',
+                  borderRadius: 'var(--site-radius-card)',
+                }}
+              >
+                {item.children!.map(child => (
+                  <li key={child.id}>
+                    <a
+                      href={child.href}
+                      aria-current={activeSlug === child.href ? 'page' : undefined}
+                      onClick={e => handleClick(e, child.href, child.isExternal)}
+                      target={child.isExternal ? '_blank' : undefined}
+                      rel={child.isExternal ? 'noopener noreferrer' : undefined}
+                      className="block px-4 py-2 text-sm font-medium hover:opacity-80 transition"
+                      style={
+                        activeSlug === child.href
+                          ? { background: 'var(--site-surface-alt)', color: 'var(--site-primary)', fontWeight: 700 }
+                          : undefined
+                      }
+                    >
+                      {child.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <a
+        key={item.id}
+        href={item.href}
+        aria-current={isActive ? 'page' : undefined}
+        onClick={e => handleClick(e, item.href, item.isExternal)}
+        target={item.isExternal ? '_blank' : undefined}
+        rel={item.isExternal ? 'noopener noreferrer' : undefined}
+        className={`font-semibold transition hover:opacity-75 ${extraClass} ${
+          isActive ? 'underline underline-offset-4' : ''
+        }`}
+        style={isActive && hv === 'dark_full' ? { color: 'var(--site-accent)' } : undefined}
+      >
+        {item.label}
+      </a>
+    );
+  };
+
+  const renderMobileDrawer = () =>
+    mobileOpen ? (
+      <div
+        className="md:hidden border-b px-4 py-4 space-y-1.5"
+        style={{
+          background: hv === 'floating_pill' ? '#FFFFFF' : 'var(--site-header-bg)',
+          color: hv === 'floating_pill' ? 'var(--site-text)' : 'var(--site-header-fg)',
+          borderColor: 'var(--site-border)',
+        }}
+      >
+        <a href="/" onClick={e => handleClick(e, '/')} className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10">
+          Home
+        </a>
+        {navigation.map(item => {
+          const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+          if (hasChildren) {
+            return (
+              <div key={item.id} className="space-y-1">
+                <div className="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wider opacity-70">{item.label}</div>
+                <div className="pl-3 space-y-1 border-l border-current/20 ml-3">
+                  {item.children!.map(child => (
+                    <a key={child.id} href={child.href} onClick={e => handleClick(e, child.href, child.isExternal)} className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10">
+                      {child.label}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            );
+          }
+          return (
+            <a
+              key={item.id}
+              href={item.href}
+              onClick={e => handleClick(e, item.href, item.isExternal)}
+              target={item.isExternal ? '_blank' : undefined}
+              rel={item.isExternal ? 'noopener noreferrer' : undefined}
+              className={
+                item.isCta
+                  ? 'inline-flex items-center gap-2 px-4 py-2.5 mt-2 text-sm font-bold rounded-lg'
+                  : 'block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10'
+              }
+              style={item.isCta ? { background: 'var(--site-primary)', color: 'var(--site-primary-fg)' } : undefined}
+            >
+              {item.isCta && <Heart size={14} />}
+              {item.label}
+            </a>
+          );
+        })}
+      </div>
+    ) : null;
+
+  const renderBrandMark = () => {
+    if (brand.logoUrl) {
+      return <img src={brand.logoUrl} alt={brand.churchName} className="h-9 max-w-[155px] object-contain" />;
+    }
+    return (
+      <span className="inline-flex items-center gap-2.5 min-w-0">
+        <span
+          className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0"
+          style={{
+            background: hv === 'solid_brand' ? 'rgba(255,255,255,0.2)' : 'var(--site-primary)',
+            color: 'var(--site-primary-fg)',
+          }}
+        >
+          {getMonogram(brand.churchName)}
+        </span>
+        <span
+          className="font-bold text-base sm:text-lg tracking-tight truncate"
+          style={{
+            fontFamily: 'var(--site-font-heading)',
+            textTransform: 'var(--site-heading-transform)' as any,
+          }}
+        >
+          {brand.churchName}
+        </span>
+      </span>
+    );
+  };
+
+  const announcementBar = (
+    <div
+      className="px-4 py-1.5 text-[11px] font-semibold tracking-wider text-center"
+      style={{ background: 'var(--site-ann-bg)', color: 'var(--site-ann-fg)' }}
+    >
+      <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+        <span className="mx-auto sm:mx-0 truncate uppercase tracking-[0.12em]">{announcementText}</span>
+        {cityState && (
+          <span className="hidden sm:inline opacity-80 uppercase tracking-[0.12em] shrink-0">{cityState}</span>
+        )}
+      </div>
+    </div>
+  );
+
+  // ── 1. Bento: Floating Translucent Pill Navbar ───────────────────
+  if (hv === 'floating_pill') {
+    return (
+      <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'} px-4 pt-3 pb-1`}>
+        <div
+          className="max-w-5xl mx-auto px-5 h-14 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-4"
+          style={{ background: 'rgba(255,255,255,0.92)', borderColor: 'var(--site-border)', color: 'var(--site-text)' }}
+        >
+          <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0">
+            {renderBrandMark()}
+          </a>
+          <nav className="hidden md:flex items-center gap-5" aria-label="Primary">
+            {regularLinks.map(item => renderNavItem(item, 'text-xs px-2 py-1 rounded-full hover:bg-slate-100'))}
+          </nav>
+          <div className="flex items-center gap-2">
+            {giveLink && (
+              <a
+                href={giveLink.href}
+                target={giveLink.isExternal ? '_blank' : undefined}
+                rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
+                onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
+                style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
+              >
+                <Heart size={12} /> {giveLink.label}
+              </a>
+            )}
+            <button type="button" onClick={() => setMobileOpen(o => !o)} aria-label="Toggle menu" className="md:hidden p-1.5 rounded-full hover:bg-black/5">
+              {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          </div>
+        </div>
+        {renderMobileDrawer()}
+      </header>
+    );
+  }
+
+  // ── 2. Cathedral: 3-Tier Classic Split Nav Flanking Center Monogram ──
+  if (hv === 'three_tier_split') {
+    const mid = Math.ceil(regularLinks.length / 2);
+    const leftLinks = regularLinks.slice(0, mid);
+    const rightLinks = regularLinks.slice(mid);
+    return (
+      <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'}`}>
+        <div className="px-4 py-1.5 text-[11px] border-b" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+            <span className="truncate">{announcementText}</span>
+            {giveLink && (
+              <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="font-semibold hover:underline shrink-0" style={{ color: 'var(--site-primary)' }}>
+                {giveLink.label} Online
+              </a>
+            )}
+          </div>
+        </div>
+        {announcementBar}
+        <div className="border-b px-4 sm:px-6" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-header-fg)' }}>
+          <div className="max-w-6xl mx-auto h-18 py-3 grid grid-cols-3 items-center gap-4">
+            <nav className="hidden md:flex items-center gap-5" aria-label="Primary left">
+              {leftLinks.map(item => renderNavItem(item, 'text-xs tracking-wide'))}
+            </nav>
+            <div className="col-span-2 md:col-span-1 flex md:justify-center">
+              <a href="/" onClick={e => handleClick(e, '/')} className="inline-flex items-center gap-2.5">
+                {brand.logoUrl ? (
+                  <img src={brand.logoUrl} alt={brand.churchName} className="h-9 max-w-[140px] object-contain" />
+                ) : (
+                  <span className="w-10 h-10 rounded-full border-2 flex items-center justify-center text-sm font-bold" style={{ borderColor: 'var(--site-primary)', color: 'var(--site-primary)', fontFamily: 'var(--site-font-heading)' }}>
+                    {getMonogram(brand.churchName)}
+                  </span>
+                )}
+              </a>
+            </div>
+            <div className="flex items-center justify-end gap-5">
+              <nav className="hidden md:flex items-center gap-5" aria-label="Primary right">
+                {rightLinks.map(item => renderNavItem(item, 'text-xs tracking-wide'))}
+              </nav>
+              {giveLink && (
+                <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="hidden sm:inline-flex items-center px-4 py-1.5 text-xs font-bold transition" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)', borderRadius: '2px' }}>
+                  {giveLink.label}
+                </a>
+              )}
+              <button type="button" onClick={() => setMobileOpen(o => !o)} className="md:hidden p-1.5">
+                {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+              </button>
+            </div>
+          </div>
+        </div>
+        {renderMobileDrawer()}
+      </header>
+    );
+  }
+
+  // ── 3. Monolith: Swiss Pure White Nav + Flush-Right 0px Give Block ──
+  if (hv === 'swiss_flush') {
+    return (
+      <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'}`}>
+        {announcementBar}
+        <div className="border-b flex items-stretch justify-between" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-text)' }}>
+          <div className="flex-1 max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0">
+              {renderBrandMark()}
+            </a>
+            <nav className="hidden md:flex items-center gap-6" aria-label="Primary">
+              {regularLinks.map(item => renderNavItem(item, 'text-xs font-bold uppercase tracking-[0.1em]'))}
+            </nav>
+            <button type="button" onClick={() => setMobileOpen(o => !o)} className="md:hidden p-2">
+              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
+          {giveLink && (
+            <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="hidden sm:inline-flex items-center gap-2 px-6 text-xs font-extrabold uppercase tracking-[0.12em] shrink-0 hover:opacity-90 transition" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)', borderRadius: '0px' }}>
+              {giveLink.label} <ArrowRight size={13} />
+            </a>
+          )}
+        </div>
+        {renderMobileDrawer()}
+      </header>
+    );
+  }
+
+  // ── 4. Remaining 7 Distinct Header Variants ────────────────────────
+  const showTopAnn = theme.layout.announcementPosition === 'top';
+  const showBelowNavAnn = theme.layout.announcementPosition === 'below_nav';
+  const isStackedParchment = hv === 'stacked_parchment';
+  const isDarkFull = hv === 'dark_full';
+
+  return (
+    <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'}`}>
+      {showTopAnn && announcementBar}
+
+      <div
+        className="border-b backdrop-blur-md"
+        style={{
+          background: 'var(--site-header-bg)',
+          color: 'var(--site-header-fg)',
+          borderColor: isDarkFull || hv === 'solid_brand' ? 'rgba(255,255,255,0.12)' : 'var(--site-border)',
+        }}
+      >
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-17 py-3 flex items-center justify-between gap-4">
+          <a href="/" onClick={e => handleClick(e, '/')} className="flex items-center gap-3 min-w-0">
+            {isStackedParchment && !brand.logoUrl ? (
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}>
+                  {getMonogram(brand.churchName)}
+                </span>
+                <div className="leading-tight min-w-0">
+                  <div className="font-bold text-base truncate" style={{ fontFamily: 'var(--site-font-heading)' }}>
+                    {brand.churchName}
+                  </div>
+                  {cityState && (
+                    <div className="text-[10px] font-bold uppercase tracking-[0.14em] opacity-65 truncate">{cityState}</div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              renderBrandMark()
+            )}
+          </a>
+
+          <nav className="hidden md:flex items-center gap-6" aria-label="Primary">
+            {regularLinks.map(item =>
+              renderNavItem(item, isDarkFull ? 'text-xs uppercase tracking-[0.1em]' : 'text-sm')
+            )}
+          </nav>
+
+          <div className="flex items-center gap-2.5">
+            {giveLink && (
+              <a
+                href={giveLink.href}
+                target={giveLink.isExternal ? '_blank' : undefined}
+                rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
+                onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold transition hover:opacity-90"
+                style={
+                  hv === 'solid_brand'
+                    ? {
+                        background: 'rgba(255,255,255,0.16)',
+                        color: '#FFFFFF',
+                        border: '1px solid rgba(255,255,255,0.28)',
+                        borderRadius: 'var(--site-radius-btn)',
+                      }
+                    : {
+                        background: 'var(--site-primary)',
+                        color: 'var(--site-primary-fg)',
+                        borderRadius: 'var(--site-radius-btn)',
+                      }
+                }
+              >
+                <Heart size={12} /> {giveLink.label}
+              </a>
+            )}
+            <button type="button" onClick={() => setMobileOpen(o => !o)} aria-label="Toggle menu" className="md:hidden p-2 rounded-lg hover:bg-black/10 transition">
+              {mobileOpen ? <X size={21} /> : <Menu size={21} />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {showBelowNavAnn && announcementBar}
+      {renderMobileDrawer()}
+    </header>
+  );
+};

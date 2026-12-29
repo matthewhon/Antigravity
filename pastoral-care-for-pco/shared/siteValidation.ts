@@ -13,6 +13,16 @@ import type {
 
 const VALID_THEMES = new Set<SiteThemeId>([
   'beacon',
+  'cornerstone',
+  'cathedral',
+  'revival',
+  'table',
+  'editorial',
+  'bento',
+  'meadow',
+  'stillwater',
+  'monolith',
+  // Legacy aliases
   'sanctuary',
   'harbor',
   'evergreen',

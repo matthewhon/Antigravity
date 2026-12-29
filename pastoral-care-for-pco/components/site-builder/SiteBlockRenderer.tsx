@@ -1,6 +1,10 @@
 /**
  * Renders every Content Block and Native Barnabas Tool Block in either
  * public read-only mode OR live click-to-edit WYSIWYG Studio mode.
+ *
+ * Implements all 10 distinct architectural Hero compositions and card/section
+ * variants so switching between Beacon, Cornerstone, Cathedral, Revival, Table,
+ * Editorial, Bento, Meadow, Stillwater, and Monolith reshapes the entire page structure.
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -11,8 +15,10 @@ import {
   ChevronDown,
   Image as ImageIcon,
   ExternalLink,
+  Play,
+  Calendar,
 } from 'lucide-react';
-import { SITE_THEMES } from '../../constants/siteThemes';
+import { getSiteTheme } from '../../constants/siteThemes';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
 import type {
   SiteBlock,
@@ -115,7 +121,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   onInlineTextChange,
   onRequestImagePicker,
 }) => {
-  const theme = SITE_THEMES[themeId] || SITE_THEMES.beacon;
+  const theme = getSiteTheme(themeId);
+  const hv = theme.layout.heroVariant;
+  const cv = theme.layout.cardVariant;
   const [heroIdx, setHeroIdx] = useState(0);
 
   const heroImages: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean) : [];
@@ -143,12 +151,22 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     letterSpacing: 'var(--site-heading-tracking)',
   };
 
-  const cardStyle: React.CSSProperties = {
-    background: 'var(--site-surface)',
-    borderColor: 'var(--site-border)',
-    borderRadius: 'var(--site-radius-card)',
-    color: 'var(--site-text)',
-  };
+  const isDarkCardSurface = cv === 'contrast_dark';
+  const cardStyle: React.CSSProperties = isDarkCardSurface
+    ? {
+        background: '#1C1D22',
+        borderColor: '#2E3038',
+        borderRadius: 'var(--site-radius-card)',
+        color: '#F8FAFC',
+      }
+    : {
+        background: 'var(--site-surface)',
+        borderColor: 'var(--site-border)',
+        borderRadius: 'var(--site-radius-card)',
+        color: 'var(--site-text)',
+      };
+
+  const cardMutedColor = isDarkCardSurface ? '#A1A6B3' : 'var(--site-muted)';
 
   const primaryBtn: React.CSSProperties = {
     background: 'var(--site-primary)',
@@ -156,11 +174,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     borderRadius: 'var(--site-radius-btn)',
   };
 
-  // Delegate Native Barnabas Website Tool Blocks
+  // Delegate Native Barnabas Website Tool Blocks (passing themeId + YouTube playlists/settings!)
   if (block.type.startsWith('tool_')) {
     const toolProps = {
       churchId,
       block,
+      themeId,
       churchInfo,
       sermons,
       youtubePlaylists,
@@ -197,19 +216,666 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   }
 
   switch (block.type) {
+    // ═══════════════════════════════════════════════════════════════════
+    // 10 DISTINCT ARCHITECTURAL HERO COMPOSITIONS
+    // ═══════════════════════════════════════════════════════════════════
     case 'hero': {
       const currentImg = heroImages[heroIdx % Math.max(1, heroImages.length)];
-      const isFramed = theme.tokens.heroStyle === 'framed';
+      const cityState = [churchInfo?.address?.city, churchInfo?.address?.state].filter(Boolean).join(', ');
+      const serviceTimes = churchInfo?.serviceTimes || [];
+      const latestSermon = sermons.find(s => !s.isShort) || sermons[0];
+
+      const swapHeroBtn = editable && onRequestImagePicker ? (
+        <button
+          type="button"
+          onClick={() => onRequestImagePicker(block.id, 'images.0')}
+          className="absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-sm transition"
+        >
+          <ImageIcon size={13} /> Swap Hero Photo
+        </button>
+      ) : null;
+
+      // 1. CATHEDRAL — Typographic-First Editorial Split Hero ABOVE the Photo
+      if (hv === 'editorial_above') {
+        return (
+          <div className="space-y-8 pt-4">
+            <div className="grid lg:grid-cols-12 gap-8 pb-8 border-b" style={{ borderColor: 'var(--site-border)' }}>
+              <div className="lg:col-span-4 lg:border-r lg:pr-6 space-y-3" style={{ borderColor: 'var(--site-border)' }}>
+                <p className="text-sm italic font-medium" style={{ fontFamily: 'var(--site-font-heading)', color: 'var(--site-primary)' }}>
+                  Service Times
+                </p>
+                <div className="space-y-2 text-sm">
+                  {serviceTimes.slice(0, 3).map(s => (
+                    <div key={s.id}>
+                      <div className="font-semibold">{s.day} · {s.time}</div>
+                      <div className="text-xs" style={{ color: 'var(--site-muted)' }}>{s.label}</div>
+                    </div>
+                  ))}
+                </div>
+                {formatFullAddress(churchInfo) && (
+                  <p className="text-xs pt-2" style={{ color: 'var(--site-muted)' }}>
+                    {formatFullAddress(churchInfo)}
+                  </p>
+                )}
+              </div>
+
+              <div className="lg:col-span-8 space-y-4">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow || cityState}
+                  placeholder="WELCOME"
+                  as="p"
+                  className="text-sm italic"
+                  style={{ fontFamily: 'var(--site-font-heading)', color: 'var(--site-primary)' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.heading}
+                  placeholder="An old church with an open door."
+                  as="h1"
+                  className="text-4xl sm:text-6xl font-semibold leading-[1.08]"
+                  style={headingStyle}
+                  onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.subheading}
+                  placeholder="Welcome prose..."
+                  as="p"
+                  className="text-base sm:text-lg max-w-2xl leading-relaxed"
+                  style={{ color: 'var(--site-muted)' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                />
+                <div className="flex flex-wrap gap-3 pt-2">
+                  {block.data?.primaryCta?.label && (
+                    <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold transition hover:opacity-90" style={primaryBtn}>
+                      {block.data.primaryCta.label} <ArrowRight size={15} />
+                    </a>
+                  )}
+                  {block.data?.secondaryCta?.label && (
+                    <a href={block.data.secondaryCta.href || '/sermons'} onClick={e => handleLinkClick(e, block.data.secondaryCta.href)} className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold border transition hover:opacity-80" style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}>
+                      {block.data.secondaryCta.label}
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="relative aspect-[21/9] min-h-[260px] overflow-hidden border" style={{ borderColor: 'var(--site-border)', background: '#192921' }}>
+              {currentImg && <img src={currentImg} alt={block.heading || 'Sanctuary'} fetchPriority="high" className="w-full h-full object-cover" />}
+              {swapHeroBtn}
+            </div>
+          </div>
+        );
+      }
+
+      // 2. TABLE — 50/50 Split Hero with 3 Tilted Overlapping Polaroid Photos
+      if (hv === 'split_polaroid') {
+        const pImgs = [heroImages[0], heroImages[1] || heroImages[0], heroImages[2] || heroImages[0]].filter(Boolean);
+        return (
+          <div className="grid lg:grid-cols-12 gap-10 items-center py-6">
+            <div className="lg:col-span-6 space-y-5">
+              <EditableText
+                editable={editable}
+                value={block.eyebrow || cityState}
+                placeholder="SUNDAYS"
+                as="p"
+                className="text-xs font-bold uppercase tracking-[0.16em]"
+                style={{ color: 'var(--site-primary)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="There's always room at the table."
+                as="h1"
+                className="text-4xl sm:text-6xl font-semibold italic leading-[1.08]"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="Warm church welcome..."
+                as="p"
+                className="text-base leading-relaxed max-w-lg"
+                style={{ color: 'var(--site-muted)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+              <div className="flex flex-wrap gap-3 pt-1">
+                {block.data?.primaryCta?.label && (
+                  <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold shadow hover:opacity-90 transition" style={primaryBtn}>
+                    {block.data.primaryCta.label} <ArrowRight size={15} />
+                  </a>
+                )}
+              </div>
+              {serviceTimes.length > 0 && (
+                <div className="pt-4 border-t text-xs flex flex-wrap gap-x-5 gap-y-1" style={{ borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
+                  <span className="font-bold" style={{ color: 'var(--site-text)' }}>Join us:</span>
+                  {serviceTimes.slice(0, 2).map(s => (
+                    <span key={s.id}>{s.day} {s.time}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-6 relative p-6 sm:p-10 min-h-[380px] flex items-center justify-center" style={{ background: 'var(--site-primary)', borderRadius: 'var(--site-radius-card)' }}>
+              {swapHeroBtn}
+              {pImgs.length > 0 ? (
+                <div className="relative w-full max-w-md h-72 sm:h-80">
+                  <div className="absolute left-0 top-4 w-[62%] aspect-[4/3] bg-white p-2 pb-7 shadow-xl -rotate-6 transition hover:rotate-0 hover:z-20">
+                    <img src={pImgs[0]} alt="Church family" fetchPriority="high" className="w-full h-full object-cover" />
+                  </div>
+                  {pImgs[1] && (
+                    <div className="absolute right-0 top-0 w-[56%] aspect-[4/3] bg-white p-2 pb-7 shadow-xl rotate-6 transition hover:rotate-0 hover:z-20">
+                      <img src={pImgs[1]} alt="Worship" className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                  {pImgs[2] && (
+                    <div className="absolute left-[18%] bottom-0 w-[58%] aspect-[4/3] bg-white p-2 pb-7 shadow-2xl -rotate-2 z-10 transition hover:rotate-0">
+                      <img src={pImgs[2]} alt="Community" className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-white/80 text-xs font-semibold">Add church photos to populate the Polaroid stack</div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      // 3. BENTO — Asymmetric Bento Box Hub Hero (Photo Left + 3 Live Utility Tiles Right)
+      if (hv === 'bento_hub') {
+        return (
+          <div className="grid lg:grid-cols-12 gap-4">
+            <div
+              className="lg:col-span-7 relative overflow-hidden min-h-[430px] flex items-end p-7 sm:p-10 shadow-sm"
+              style={{
+                borderRadius: 'var(--site-radius-card)',
+                background: currentImg ? '#0f172a' : 'linear-gradient(135deg, var(--site-primary), #0f172a)',
+              }}
+            >
+              {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/15" />
+              {swapHeroBtn}
+              <div className="relative z-10 text-white max-w-xl space-y-3">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow}
+                  placeholder="WELCOME HOME"
+                  as="p"
+                  className="inline-block px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm text-[11px] font-bold uppercase tracking-widest"
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.heading}
+                  placeholder="Find What You're Looking For"
+                  as="h1"
+                  className="text-3xl sm:text-5xl font-extrabold leading-[1.08]"
+                  style={headingStyle}
+                  onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.subheading}
+                  placeholder="Subheadline..."
+                  as="p"
+                  className="text-sm sm:text-base text-white/85 leading-relaxed"
+                  onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                />
+                <div className="flex flex-wrap gap-2.5 pt-2">
+                  {block.data?.primaryCta?.label && (
+                    <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold shadow" style={primaryBtn}>
+                      {block.data.primaryCta.label} <ArrowRight size={14} />
+                    </a>
+                  )}
+                  {block.data?.secondaryCta?.label && (
+                    <a href={block.data.secondaryCta.href || '/sermons'} onClick={e => handleLinkClick(e, block.data.secondaryCta.href)} className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-sm" style={{ borderRadius: 'var(--site-radius-btn)' }}>
+                      {block.data.secondaryCta.label}
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 grid grid-rows-3 gap-4">
+              {/* Tile 1: This Sunday Service Times */}
+              <div className="p-5 border flex flex-col justify-between shadow-xs" style={cardStyle}>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
+                    This Sunday
+                  </span>
+                  <Clock size={15} style={{ color: 'var(--site-primary)' }} />
+                </div>
+                <div className="my-2 space-y-1">
+                  {serviceTimes.slice(0, 2).map(s => (
+                    <div key={s.id} className="text-sm font-bold flex items-center justify-between gap-2">
+                      <span>{s.day}</span>
+                      <span style={{ color: 'var(--site-primary)' }}>{s.time}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs truncate" style={{ color: 'var(--site-muted)' }}>
+                  {formatFullAddress(churchInfo) || 'Directions & kids check-in info'}
+                </p>
+              </div>
+
+              {/* Tile 2: Latest Sermon Quick-Play */}
+              <a
+                href="/sermons"
+                onClick={e => handleLinkClick(e, '/sermons')}
+                className="p-4 border flex items-center gap-4 hover:shadow-md transition group"
+                style={cardStyle}
+              >
+                <div className="w-28 aspect-video rounded-xl overflow-hidden bg-slate-900 relative shrink-0">
+                  {latestSermon?.thumbnailUrl ? (
+                    <img src={latestSermon.thumbnailUrl} alt={latestSermon.title} className="w-full h-full object-cover" />
+                  ) : null}
+                  <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                    <span className="w-8 h-8 rounded-full flex items-center justify-center" style={primaryBtn}>
+                      <Play size={13} fill="currentColor" className="ml-0.5" />
+                    </span>
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
+                    Latest Message
+                  </span>
+                  <div className="font-bold text-sm line-clamp-2 leading-snug mt-0.5">
+                    {latestSermon?.title || 'Watch Recent Sunday Messages'}
+                  </div>
+                </div>
+              </a>
+
+              {/* Tile 3: Quick Action Hub Card */}
+              <div
+                className="p-5 flex items-center justify-between gap-4 shadow-xs"
+                style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)', borderRadius: 'var(--site-radius-card)' }}
+              >
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-widest opacity-80">New Here?</span>
+                  <h3 className="text-lg font-bold leading-snug mt-0.5">Events, Groups &amp; Plan a Visit</h3>
+                  <div className="flex items-center gap-3 mt-2.5 text-xs font-bold">
+                    <a href="/events" onClick={e => handleLinkClick(e, '/events')} className="inline-flex items-center gap-1 underline underline-offset-4">
+                      <Calendar size={12} /> Events
+                    </a>
+                    <a href="/groups" onClick={e => handleLinkClick(e, '/groups')} className="underline underline-offset-4">
+                      Groups
+                    </a>
+                    <a href="/visit" onClick={e => handleLinkClick(e, '/visit')} className="underline underline-offset-4">
+                      Visit &rarr;
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 4. MONOLITH — Pure White Swiss Poster Hero + 1px Ruled Split Times/Photo
+      if (hv === 'swiss_poster') {
+        return (
+          <div className="space-y-8 pt-6">
+            <div className="space-y-5 max-w-4xl">
+              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em]" style={{ color: 'var(--site-primary)' }}>
+                <span>◆</span>
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow || cityState}
+                  placeholder="SUNDAYS AT 10 AM"
+                  as="span"
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+              </div>
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="SLOW DOWN. BE STILL."
+                as="h1"
+                className="text-5xl sm:text-7xl font-bold leading-[0.98] tracking-tight"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="Short statement..."
+                as="p"
+                className="text-base sm:text-lg max-w-xl"
+                style={{ color: 'var(--site-muted)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+              <div className="flex flex-wrap gap-3 pt-1">
+                {block.data?.primaryCta?.label && (
+                  <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-xs font-extrabold uppercase tracking-[0.12em] bg-black text-white hover:opacity-85 transition">
+                    {block.data.primaryCta.label} <ArrowRight size={14} />
+                  </a>
+                )}
+                {block.data?.secondaryCta?.label && (
+                  <a href={block.data.secondaryCta.href || '/sermons'} onClick={e => handleLinkClick(e, block.data.secondaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-xs font-extrabold uppercase tracking-[0.12em] border border-black hover:bg-black hover:text-white transition">
+                    {block.data.secondaryCta.label}
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <div className="grid lg:grid-cols-12 border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
+              <div className="lg:col-span-5 py-8 lg:pr-8 lg:border-r flex flex-col justify-between gap-6" style={{ borderColor: 'var(--site-border)' }}>
+                <div className="space-y-4">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color: 'var(--site-primary)' }}>
+                    Gathering Times
+                  </div>
+                  {serviceTimes.slice(0, 3).map(s => (
+                    <div key={s.id} className="pb-3 border-b border-black/15">
+                      <div className="text-xl font-bold">{s.day} · {s.time}</div>
+                      <div className="text-xs mt-0.5" style={{ color: 'var(--site-muted)' }}>{s.label}</div>
+                    </div>
+                  ))}
+                </div>
+                {formatFullAddress(churchInfo) && (
+                  <p className="text-xs font-semibold uppercase tracking-wider">{formatFullAddress(churchInfo)}</p>
+                )}
+              </div>
+              <div className="lg:col-span-7 relative min-h-[300px] bg-slate-100">
+                {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="w-full h-full object-cover" />}
+                {swapHeroBtn}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 5. STILLWATER — Panoramic Tranquil Photo Holding Headline Only; Welcome & CTA Below in Whitespace
+      if (hv === 'panoramic_below_cta') {
+        return (
+          <div className="space-y-8">
+            <div className="relative overflow-hidden min-h-[380px] sm:min-h-[460px] flex items-end p-8 sm:p-14" style={{ borderRadius: 'var(--site-radius-card)', background: '#254457' }}>
+              {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
+              {swapHeroBtn}
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="Rest for the weary."
+                as="h1"
+                className="relative z-10 text-4xl sm:text-6xl font-medium text-white max-w-3xl leading-[1.08]"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+            </div>
+
+            <div className="grid md:grid-cols-12 gap-6 items-end px-1">
+              <div className="md:col-span-8 space-y-2.5">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow || cityState}
+                  placeholder="SUNDAYS AT 10 AM"
+                  as="p"
+                  className="text-xs font-semibold uppercase tracking-[0.18em]"
+                  style={{ color: 'var(--site-primary)' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.subheading}
+                  placeholder="A calm place to encounter grace..."
+                  as="p"
+                  className="text-lg sm:text-xl leading-relaxed"
+                  style={{ color: 'var(--site-muted)' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                />
+              </div>
+              <div className="md:col-span-4 flex md:justify-end gap-3">
+                {block.data?.primaryCta?.label && (
+                  <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-semibold hover:opacity-90 transition" style={primaryBtn}>
+                    {block.data.primaryCta.label} <ArrowRight size={15} />
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 6. EDITORIAL — Full-Bleed Moody Hero + Vertical Side Rails + Floating Bottom-Right Corner Box
+      if (hv === 'floating_corner_rails') {
+        return (
+          <div className="relative overflow-hidden min-h-[480px] sm:min-h-[560px] flex items-center bg-[#111111] text-white">
+            {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover opacity-80" />}
+            <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/40 to-black/25" />
+            {swapHeroBtn}
+
+            {/* Left & Right Rotated Vertical Rails */}
+            <div className="hidden lg:flex absolute left-4 top-1/2 -translate-y-1/2 z-10 text-[10px] font-bold tracking-[0.3em] uppercase text-white/60 [writing-mode:vertical-rl] rotate-180">
+              FOLLOW · {cityState || 'LOCAL CHURCH'}
+            </div>
+            <div className="hidden lg:flex absolute right-4 top-1/2 -translate-y-1/2 z-10 text-[10px] font-bold tracking-[0.3em] uppercase text-white/60 [writing-mode:vertical-rl]">
+              DISCOVER ↓
+            </div>
+
+            <div className="relative z-10 w-full max-w-5xl mx-auto px-8 sm:px-14 py-16 grid lg:grid-cols-12 gap-8 items-end">
+              <div className="lg:col-span-7 space-y-5">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow}
+                  placeholder="WATCH ONLINE"
+                  as="p"
+                  className="text-[11px] font-bold uppercase tracking-[0.22em] text-white/80"
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.heading}
+                  placeholder="Faith for curious people."
+                  as="h1"
+                  className="text-4xl sm:text-6xl font-bold leading-[1.04]"
+                  style={headingStyle}
+                  onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.subheading}
+                  placeholder="Short welcome..."
+                  as="p"
+                  className="text-base text-white/85 max-w-lg"
+                  onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                />
+                {block.data?.primaryCta?.label && (
+                  <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-6 py-3 text-xs font-bold uppercase tracking-[0.14em] border border-white text-white hover:bg-white hover:text-black transition">
+                    {block.data.primaryCta.label} <ArrowRight size={14} />
+                  </a>
+                )}
+              </div>
+
+              {/* Floating Bottom-Right Stone Info Box */}
+              <div className="lg:col-span-5 lg:justify-self-end w-full max-w-xs p-6 shadow-2xl" style={{ background: 'var(--site-bg)', color: 'var(--site-text)' }}>
+                <div className="text-[10px] font-bold uppercase tracking-[0.2em] opacity-60 mb-2">Join Us</div>
+                {serviceTimes.slice(0, 2).map(s => (
+                  <div key={s.id} className="text-sm font-bold">{s.day} · {s.time}</div>
+                ))}
+                {cityState && <div className="text-xs uppercase tracking-wider opacity-70 mt-2">{cityState}</div>}
+                <a href="/visit" onClick={e => handleLinkClick(e, '/visit')} className="mt-4 inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider underline underline-offset-4">
+                  Plan a Visit <ArrowRight size={13} />
+                </a>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 7. REVIVAL — Dark Concert Worship Hero + Neon Badge + Below-Hero Electric Announcement Ribbon
+      if (hv === 'dark_concert') {
+        return (
+          <div className="overflow-hidden" style={{ borderRadius: 'var(--site-radius-card)' }}>
+            <div className="relative min-h-[470px] sm:min-h-[560px] flex items-center bg-[#111216] text-white px-6 sm:px-14 py-16">
+              {currentImg && <img src={currentImg} alt={block.heading || 'Worship'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover opacity-55" />}
+              <div className="absolute inset-0 bg-gradient-to-r from-[#111216]/90 via-[#111216]/60 to-transparent" />
+              {swapHeroBtn}
+              <div className="relative z-10 max-w-2xl space-y-5">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow}
+                  placeholder="● SUNDAYS AT 9 & 11 AM"
+                  as="p"
+                  className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider text-black"
+                  style={{ background: 'var(--site-accent)' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.heading}
+                  placeholder="COME ALIVE IN JESUS."
+                  as="h1"
+                  className="text-5xl sm:text-7xl font-bold leading-[0.98]"
+                  style={headingStyle}
+                  onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.subheading}
+                  placeholder="High-energy church welcome..."
+                  as="p"
+                  className="text-base sm:text-lg text-white/85 leading-relaxed"
+                  onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                />
+                <div className="flex flex-wrap gap-3 pt-2">
+                  {block.data?.primaryCta?.label && (
+                    <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-extrabold uppercase tracking-wider shadow-lg hover:opacity-90 transition" style={primaryBtn}>
+                      {block.data.primaryCta.label} <ArrowRight size={16} />
+                    </a>
+                  )}
+                  {block.data?.secondaryCta?.label && (
+                    <a href={block.data.secondaryCta.href || '/sermons'} onClick={e => handleLinkClick(e, block.data.secondaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold uppercase tracking-wider border border-white/60 text-white hover:bg-white/10 transition" style={{ borderRadius: 'var(--site-radius-btn)' }}>
+                      {block.data.secondaryCta.label}
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+            {/* Signature Below-Hero Electric Announcement Ribbon */}
+            <div className="px-6 py-3.5 text-xs font-extrabold uppercase tracking-[0.14em] flex flex-wrap items-center justify-between gap-2" style={{ background: 'var(--site-ann-bg)', color: 'var(--site-ann-fg)' }}>
+              <span>{serviceTimes.map(s => `${s.day} ${s.time}`).slice(0, 2).join('  ·  ') || 'JOIN US THIS SUNDAY'}</span>
+              <span>{formatFullAddress(churchInfo)}</span>
+            </div>
+          </div>
+        );
+      }
+
+      // 8. MEADOW — Lower-Left Italic Landscape Hero + Anchored Bottom Location Bar
+      if (hv === 'lower_left_bar') {
+        return (
+          <div className="relative overflow-hidden min-h-[470px] sm:min-h-[550px] flex flex-col justify-end shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: '#1F2A1E' }}>
+            {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/15" />
+            {swapHeroBtn}
+            <div className="relative z-10 p-7 sm:p-12 max-w-2xl text-white space-y-3">
+              <EditableText
+                editable={editable}
+                value={block.eyebrow || cityState}
+                placeholder="WELCOME HOME"
+                as="p"
+                className="text-xs font-bold uppercase tracking-[0.2em] text-white/80"
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="Welcome home."
+                as="h1"
+                className="text-4xl sm:text-6xl font-semibold italic leading-[1.06]"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="Warm family welcome..."
+                as="p"
+                className="text-base text-white/90"
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+              <div className="flex flex-wrap gap-3 pt-2">
+                {block.data?.primaryCta?.label && (
+                  <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold shadow hover:opacity-90 transition" style={primaryBtn}>
+                    {block.data.primaryCta.label} <ArrowRight size={15} />
+                  </a>
+                )}
+              </div>
+            </div>
+            <div className="relative z-10 px-7 sm:px-12 py-3.5 bg-black/45 backdrop-blur-md border-t border-white/15 text-white/90 text-xs flex flex-wrap items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Clock size={13} /> {serviceTimes.slice(0, 2).map(s => `${s.day} ${s.time}`).join(' · ') || 'Join us Sunday'}
+              </span>
+              {formatFullAddress(churchInfo) && (
+                <span className="inline-flex items-center gap-1.5 opacity-85">
+                  <MapPin size={13} /> {formatFullAddress(churchInfo)}
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      // 9. CORNERSTONE — Centered Symmetrical Traditional Hero with Dual Frosted Time Pills
+      if (hv === 'centered_pills') {
+        return (
+          <div className="relative overflow-hidden min-h-[460px] sm:min-h-[540px] flex items-center shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: '#1B2432' }}>
+            {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />}
+            <div className="absolute inset-0 bg-[#1B2432]/65" />
+            {swapHeroBtn}
+            <div className="relative z-10 max-w-3xl mx-auto px-6 sm:px-12 py-16 text-center text-white">
+              <div className="flex flex-wrap items-center justify-center gap-2.5 mb-5">
+                {(serviceTimes.length > 0 ? serviceTimes.slice(0, 2) : [{ id: 'd', day: 'Sundays', time: '9:00 & 11:00 AM', label: '' }]).map(s => (
+                  <span key={s.id} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold">
+                    <Clock size={12} /> {s.day} at {s.time}
+                  </span>
+                ))}
+              </div>
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="Come worship with us"
+                as="h1"
+                className="text-4xl sm:text-6xl font-bold leading-[1.12] mb-5"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="A church for every generation..."
+                as="p"
+                className="text-base sm:text-lg text-white/90 max-w-2xl mx-auto mb-8 leading-relaxed"
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+              <div className="flex flex-wrap items-center justify-center gap-3.5">
+                {block.data?.primaryCta?.label && (
+                  <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold shadow-lg hover:opacity-90 transition" style={primaryBtn}>
+                    {block.data.primaryCta.label} <ArrowRight size={15} />
+                  </a>
+                )}
+                {block.data?.secondaryCta?.label && (
+                  <a href={block.data.secondaryCta.href || '/sermons'} onClick={e => handleLinkClick(e, block.data.secondaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold text-white border-2 border-white/80 hover:bg-white/15 transition" style={{ borderRadius: 'var(--site-radius-btn)' }}>
+                    {block.data.secondaryCta.label}
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 10. BEACON (Default) — Framed Rounded Card Slideshow Hero
       return (
         <div
-          className={`relative overflow-hidden min-h-[440px] sm:min-h-[540px] flex items-center ${
-            isFramed ? 'shadow-xl' : ''
-          }`}
+          className="relative overflow-hidden min-h-[440px] sm:min-h-[540px] flex items-center shadow-xl"
           style={{
-            borderRadius: isFramed ? 'var(--site-radius-card)' : '0px',
-            background: currentImg
-              ? '#0f172a'
-              : 'linear-gradient(135deg, var(--site-primary), #111827)',
+            borderRadius: 'var(--site-radius-card)',
+            background: currentImg ? '#0f172a' : 'linear-gradient(135deg, var(--site-primary), #111827)',
           }}
         >
           {currentImg && (
@@ -221,16 +887,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/45 to-black/30" />
-
-          {editable && onRequestImagePicker && (
-            <button
-              type="button"
-              onClick={() => onRequestImagePicker(block.id, 'images.0')}
-              className="absolute top-4 right-4 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/65 hover:bg-black/80 text-white text-xs font-semibold backdrop-blur-sm transition"
-            >
-              <ImageIcon size={14} /> Swap Hero Photo
-            </button>
-          )}
+          {swapHeroBtn}
 
           <div className="relative z-10 max-w-4xl mx-auto px-6 sm:px-12 py-16 text-center text-white">
             <EditableText
@@ -287,6 +944,67 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
     case 'split_feature': {
       const photos: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean).slice(0, 4) : [];
+      const isEditorialBook = cv === 'hairline_editorial' || cv === 'swiss_rules';
+      const isMeadowBadge = cv === 'circular_rustic';
+      const firstSvc = churchInfo?.serviceTimes?.[0];
+
+      if (isEditorialBook) {
+        return (
+          <div className="grid lg:grid-cols-12 gap-8 pt-6 border-t" style={{ borderColor: 'var(--site-border)' }}>
+            <div className="lg:col-span-4 space-y-2">
+              <EditableText
+                editable={editable}
+                value={block.eyebrow}
+                placeholder="OUR STORY"
+                as="p"
+                className="text-xs font-bold uppercase tracking-[0.16em]"
+                style={{ color: 'var(--site-primary)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="What's It Like Here?"
+                as="h2"
+                className="text-3xl sm:text-4xl font-bold leading-tight"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+            </div>
+            <div className="lg:col-span-8 space-y-6">
+              <EditableText
+                editable={editable}
+                value={block.data?.body}
+                placeholder="Share your church's heart..."
+                as="p"
+                className="text-base sm:text-lg leading-relaxed whitespace-pre-line"
+                style={{ color: 'var(--site-muted)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'body', v)}
+              />
+              {photos.length > 0 && (
+                <div className="grid grid-cols-2 gap-4">
+                  {photos.slice(0, 2).map((u, idx) => (
+                    <div key={idx} className="relative aspect-[16/10] overflow-hidden group">
+                      <img src={u} alt={`Church ${idx + 1}`} loading="lazy" className="w-full h-full object-cover" />
+                      {editable && onRequestImagePicker && (
+                        <button type="button" onClick={() => onRequestImagePicker(block.id, `images.${idx}`)} className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-bold gap-1.5">
+                          <ImageIcon size={14} /> Swap Photo
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {block.data?.cta?.label && (
+                <a href={block.data.cta.href || '/about'} onClick={e => handleLinkClick(e, block.data.cta.href)} className="inline-flex items-center gap-2 text-sm font-bold underline underline-offset-4" style={{ color: 'var(--site-primary)' }}>
+                  {block.data.cta.label} <ArrowRight size={15} />
+                </a>
+              )}
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div className="grid lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-4">
@@ -336,7 +1054,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           </div>
 
           <div className="lg:col-span-6 relative">
-            {photos.length >= 2 ? (
+            {photos.length >= 2 && !isMeadowBadge ? (
               <div className="grid grid-cols-2 gap-3">
                 {photos.map((url, idx) => (
                   <div
@@ -368,6 +1086,14 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   <div className="text-center p-6" style={{ color: 'var(--site-muted)' }}>
                     <ImageIcon size={32} className="mx-auto mb-2 opacity-40" />
                     <p className="text-xs font-medium">Add church photos in the editor</p>
+                  </div>
+                )}
+                {isMeadowBadge && firstSvc && (
+                  <div className="absolute bottom-4 left-4 bg-white text-slate-900 px-4 py-2.5 rounded-xl shadow-lg">
+                    <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
+                      {firstSvc.day}
+                    </div>
+                    <div className="text-xs font-bold">{firstSvc.time} · {firstSvc.label}</div>
                   </div>
                 )}
                 {editable && onRequestImagePicker && (
@@ -403,7 +1129,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 placeholder="PLAN A VISIT"
                 as="p"
                 className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
-                style={{ color: 'var(--site-primary)' }}
+                style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
               />
               <EditableText
@@ -421,7 +1147,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 placeholder="We would love to welcome you this weekend."
                 as="p"
                 className="text-sm mb-6"
-                style={{ color: 'var(--site-muted)' }}
+                style={{ color: cardMutedColor }}
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
 
@@ -429,15 +1155,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 {churchInfo.serviceTimes.map(svc => (
                   <div
                     key={svc.id}
-                    className="flex items-start gap-3 p-3.5 rounded-xl"
-                    style={{ background: 'var(--site-surface-alt)' }}
+                    className="flex items-start gap-3 p-3.5"
+                    style={{
+                      background: isDarkCardSurface ? 'rgba(255,255,255,0.06)' : 'var(--site-surface-alt)',
+                      borderRadius: 'var(--site-radius-card)',
+                    }}
                   >
-                    <Clock size={17} className="mt-0.5 shrink-0" style={{ color: 'var(--site-primary)' }} />
+                    <Clock size={17} className="mt-0.5 shrink-0" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }} />
                     <div>
                       <div className="font-bold text-sm">
                         {svc.day} · {svc.time}
                       </div>
-                      <div className="text-xs" style={{ color: 'var(--site-muted)' }}>
+                      <div className="text-xs" style={{ color: cardMutedColor }}>
                         {svc.label}
                       </div>
                     </div>
@@ -447,13 +1176,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
               {formattedAddr && (
                 <p className="text-sm flex items-start gap-2.5 mb-2">
-                  <MapPin size={17} className="mt-0.5 shrink-0" style={{ color: 'var(--site-primary)' }} />
+                  <MapPin size={17} className="mt-0.5 shrink-0" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }} />
                   <span>{formattedAddr}</span>
                 </p>
               )}
               {churchInfo.phone && (
-                <p className="text-sm flex items-center gap-2.5" style={{ color: 'var(--site-muted)' }}>
-                  <Phone size={15} style={{ color: 'var(--site-primary)' }} />
+                <p className="text-sm flex items-center gap-2.5" style={{ color: cardMutedColor }}>
+                  <Phone size={15} style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }} />
                   <a href={`tel:${churchInfo.phone.replace(/[^\d+]/g, '')}`}>{churchInfo.phone}</a>
                 </p>
               )}
@@ -484,10 +1213,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             </div>
           </div>
 
-          <div
-            className="lg:col-span-6 min-h-[320px] overflow-hidden border shadow-sm"
-            style={cardStyle}
-          >
+          <div className="lg:col-span-6 min-h-[320px] overflow-hidden border shadow-sm" style={cardStyle}>
             {mapQuery ? (
               <iframe
                 title="Church location map"
@@ -497,7 +1223,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 className="w-full h-full min-h-[320px] border-0"
               />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center" style={{ color: 'var(--site-muted)' }}>
+              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center" style={{ color: cardMutedColor }}>
                 <MapPin size={32} className="mb-2 opacity-40" />
                 <p className="text-sm font-medium">Add your church street address in Site Info to show an interactive map.</p>
               </div>
@@ -509,50 +1235,117 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
     case 'ministries_grid': {
       const items: any[] = Array.isArray(block.data?.items) ? block.data.items : [];
+      const header = (
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+          <div>
+            <EditableText editable={editable} value={block.eyebrow} placeholder="MINISTRIES" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Find Out More" as="h2" className="text-3xl sm:text-4xl font-bold" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+          </div>
+          {block.data?.viewAllHref && (
+            <a href={block.data.viewAllHref} onClick={e => handleLinkClick(e, block.data.viewAllHref)} className="inline-flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--site-primary)' }}>
+              All ministries <ArrowRight size={15} />
+            </a>
+          )}
+        </div>
+      );
+
+      // TABLE — Seamless Edge-to-Edge Color-Blocked Strip (no gaps)
+      if (cv === 'color_blocks') {
+        const blockBgs = [
+          { bg: 'var(--site-primary)', fg: '#FFFFFF', muted: 'rgba(255,255,255,0.85)' },
+          { bg: 'var(--site-accent)', fg: '#231915', muted: '#4A362E' },
+          { bg: 'var(--site-surface)', fg: 'var(--site-text)', muted: 'var(--site-muted)' },
+          { bg: 'var(--site-footer-bg)', fg: '#F5EDE6', muted: 'rgba(245,237,230,0.78)' },
+        ];
+        return (
+          <div>
+            {header}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 overflow-hidden" style={{ borderRadius: 'var(--site-radius-card)' }}>
+              {items.map((item, idx) => {
+                const palette = blockBgs[idx % blockBgs.length];
+                return (
+                  <article key={item.id || idx} className="p-7 flex flex-col justify-between min-h-[240px]" style={{ background: palette.bg, color: palette.fg }}>
+                    <div>
+                      <span className="text-[11px] font-bold uppercase tracking-widest opacity-80">
+                        {item.ageGroup || `0${idx + 1}`}
+                      </span>
+                      <h3 className="text-2xl font-bold mt-2 mb-3" style={headingStyle}>{item.name}</h3>
+                      <p className="text-sm leading-relaxed" style={{ color: palette.muted }}>{item.description}</p>
+                    </div>
+                    {item.schedule && <div className="text-xs font-bold mt-5 opacity-85">{item.schedule}</div>}
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      // MEADOW — 2x2 Warm Cards with Circular Photo Thumbnails
+      if (cv === 'circular_rustic') {
+        return (
+          <div>
+            {header}
+            <div className="grid sm:grid-cols-2 gap-5">
+              {items.map((item, idx) => (
+                <article key={item.id || idx} className="p-6 border flex items-start gap-5 shadow-xs" style={cardStyle}>
+                  <div className="relative w-18 h-18 rounded-full overflow-hidden shrink-0 group" style={{ background: 'var(--site-primary)' }}>
+                    {item.imageUrl ? (
+                      <img src={item.imageUrl} alt={item.name} loading="lazy" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-white font-bold text-lg">{getInitials(item.name)}</div>
+                    )}
+                    {editable && onRequestImagePicker && (
+                      <button type="button" onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)} className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
+                        <ImageIcon size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    {item.ageGroup && <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>{item.ageGroup}</span>}
+                    <h3 className="font-bold text-lg mb-1">{item.name}</h3>
+                    <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>{item.description}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // CATHEDRAL & MONOLITH — Unboxed Hairline Editorial / Swiss Horizontal Rows
+      if (cv === 'hairline_editorial' || cv === 'swiss_rules' || cv === 'airy_unboxed') {
+        return (
+          <div>
+            {header}
+            <div className="divide-y border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
+              {items.map((item, idx) => (
+                <div key={item.id || idx} className="py-6 grid md:grid-cols-12 gap-4 items-baseline" style={{ borderColor: 'var(--site-border)' }}>
+                  <div className="md:col-span-4 flex items-baseline gap-3">
+                    <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--site-primary)' }}>0{idx + 1}</span>
+                    <h3 className="font-bold text-xl" style={headingStyle}>{item.name}</h3>
+                  </div>
+                  <div className="md:col-span-5 text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+                    {item.description}
+                  </div>
+                  <div className="md:col-span-3 md:text-right text-xs font-semibold" style={{ color: 'var(--site-primary)' }}>
+                    {[item.ageGroup, item.schedule].filter(Boolean).join(' · ') || 'Every Week'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // DEFAULT (Beacon, Cornerstone, Revival, Editorial, Bento) — Responsive Grid Cards
       return (
         <div>
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-            <div>
-              <EditableText
-                editable={editable}
-                value={block.eyebrow}
-                placeholder="MINISTRIES"
-                as="p"
-                className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
-                style={{ color: 'var(--site-primary)' }}
-                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
-              />
-              <EditableText
-                editable={editable}
-                value={block.heading}
-                placeholder="Find Out More"
-                as="h2"
-                className="text-3xl sm:text-4xl font-bold"
-                style={headingStyle}
-                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
-              />
-            </div>
-            {block.data?.viewAllHref && (
-              <a
-                href={block.data.viewAllHref}
-                onClick={e => handleLinkClick(e, block.data.viewAllHref)}
-                className="inline-flex items-center gap-1.5 text-sm font-semibold"
-                style={{ color: 'var(--site-primary)' }}
-              >
-                All ministries <ArrowRight size={15} />
-              </a>
-            )}
-          </div>
-
+          {header}
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {items.map((item, idx) => (
               <article key={item.id || idx} className="overflow-hidden border flex flex-col shadow-sm" style={cardStyle}>
-                <div
-                  className="relative h-44 overflow-hidden group"
-                  style={{
-                    background: 'linear-gradient(135deg, var(--site-primary), #1e293b)',
-                  }}
-                >
+                <div className="relative h-44 overflow-hidden group" style={{ background: 'linear-gradient(135deg, var(--site-primary), #1e293b)' }}>
                   {item.imageUrl ? (
                     <img src={item.imageUrl} alt={item.name} loading="lazy" className="w-full h-full object-cover" />
                   ) : (
@@ -561,33 +1354,20 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     </div>
                   )}
                   {editable && onRequestImagePicker && (
-                    <button
-                      type="button"
-                      onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)}
-                      className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-bold gap-1.5"
-                    >
+                    <button type="button" onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)} className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-bold gap-1.5">
                       <ImageIcon size={14} /> Swap Photo
                     </button>
                   )}
                 </div>
                 <div className="p-5 flex-1 flex flex-col">
                   {item.ageGroup && (
-                    <span
-                      className="self-start text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-2"
-                      style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}
-                    >
+                    <span className="self-start text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-2" style={{ background: isDarkCardSurface ? 'rgba(255,255,255,0.1)' : 'var(--site-surface-alt)', color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>
                       {item.ageGroup}
                     </span>
                   )}
                   <h3 className="font-bold text-lg mb-1.5">{item.name}</h3>
-                  {item.schedule && (
-                    <p className="text-xs font-medium mb-2" style={{ color: 'var(--site-primary)' }}>
-                      {item.schedule}
-                    </p>
-                  )}
-                  <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
-                    {item.description}
-                  </p>
+                  {item.schedule && <p className="text-xs font-medium mb-2" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>{item.schedule}</p>}
+                  <p className="text-sm leading-relaxed" style={{ color: cardMutedColor }}>{item.description}</p>
                 </div>
               </article>
             ))}
@@ -601,24 +1381,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       return (
         <div>
           <div className="max-w-2xl mb-8">
-            <EditableText
-              editable={editable}
-              value={block.eyebrow}
-              placeholder="LEADERSHIP"
-              as="p"
-              className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
-              style={{ color: 'var(--site-primary)' }}
-              onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
-            />
-            <EditableText
-              editable={editable}
-              value={block.heading}
-              placeholder="Meet Our Team"
-              as="h2"
-              className="text-3xl sm:text-4xl font-bold"
-              style={headingStyle}
-              onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
-            />
+            <EditableText editable={editable} value={block.eyebrow} placeholder="LEADERSHIP" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Meet Our Team" as="h2" className="text-3xl sm:text-4xl font-bold" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {items.map((person, idx) => (
@@ -627,34 +1391,20 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   {person.imageUrl ? (
                     <img src={person.imageUrl} alt={person.name} loading="lazy" className="w-full h-full object-cover" />
                   ) : (
-                    <div
-                      className="w-full h-full flex items-center justify-center font-bold text-lg"
-                      style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
-                    >
+                    <div className="w-full h-full flex items-center justify-center font-bold text-lg" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}>
                       {getInitials(person.name || 'S')}
                     </div>
                   )}
                   {editable && onRequestImagePicker && (
-                    <button
-                      type="button"
-                      onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)}
-                      className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white"
-                      title="Swap photo"
-                    >
+                    <button type="button" onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)} className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white" title="Swap photo">
                       <ImageIcon size={14} />
                     </button>
                   )}
                 </div>
                 <div className="min-w-0">
                   <h3 className="font-bold text-base">{person.name}</h3>
-                  <p className="text-xs font-semibold mb-2" style={{ color: 'var(--site-primary)' }}>
-                    {person.role}
-                  </p>
-                  {person.bio && (
-                    <p className="text-xs leading-relaxed" style={{ color: 'var(--site-muted)' }}>
-                      {person.bio}
-                    </p>
-                  )}
+                  <p className="text-xs font-semibold mb-2" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>{person.role}</p>
+                  {person.bio && <p className="text-xs leading-relaxed" style={{ color: cardMutedColor }}>{person.bio}</p>}
                 </div>
               </div>
             ))}
@@ -668,44 +1418,19 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       return (
         <div className="max-w-4xl mx-auto">
           <div className="mb-8">
-            <EditableText
-              editable={editable}
-              value={block.eyebrow}
-              placeholder="WHAT WE BELIEVE"
-              as="p"
-              className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
-              style={{ color: 'var(--site-primary)' }}
-              onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
-            />
-            <EditableText
-              editable={editable}
-              value={block.heading}
-              placeholder="Our Core Beliefs"
-              as="h2"
-              className="text-3xl sm:text-4xl font-bold"
-              style={headingStyle}
-              onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
-            />
+            <EditableText editable={editable} value={block.eyebrow} placeholder="WHAT WE BELIEVE" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Our Core Beliefs" as="h2" className="text-3xl sm:text-4xl font-bold" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
           <div className="space-y-3">
             {items.map((b, idx) => (
-              <details
-                key={b.id || idx}
-                open={idx < 2}
-                className="group border overflow-hidden"
-                style={cardStyle}
-              >
+              <details key={b.id || idx} open={idx < 2} className="group border overflow-hidden" style={cardStyle}>
                 <summary className="px-6 py-4 font-bold text-base cursor-pointer list-none flex items-center justify-between gap-4 select-none">
                   <span>{b.title}</span>
                   <ChevronDown size={18} className="shrink-0 opacity-60 transition-transform group-open:rotate-180" />
                 </summary>
-                <div className="px-6 pb-5 pt-1 text-sm leading-relaxed border-t" style={{ borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
+                <div className="px-6 pb-5 pt-1 text-sm leading-relaxed border-t" style={{ borderColor: 'var(--site-border)', color: cardMutedColor }}>
                   <p className="whitespace-pre-line">{b.body}</p>
-                  {b.scripture && (
-                    <p className="mt-2.5 text-xs font-semibold" style={{ color: 'var(--site-primary)' }}>
-                      {b.scripture}
-                    </p>
-                  )}
+                  {b.scripture && <p className="mt-2.5 text-xs font-semibold" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>{b.scripture}</p>}
                 </div>
               </details>
             ))}
@@ -716,49 +1441,51 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
     case 'next_steps': {
       const steps: any[] = Array.isArray(block.data?.steps) ? block.data.steps : [];
+      const isRowStyle = cv === 'hairline_editorial' || cv === 'swiss_rules';
       return (
         <div>
           <div className="mb-8">
-            <EditableText
-              editable={editable}
-              value={block.eyebrow}
-              placeholder="GET INVOLVED"
-              as="p"
-              className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
-              style={{ color: 'var(--site-primary)' }}
-              onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
-            />
-            <EditableText
-              editable={editable}
-              value={block.heading}
-              placeholder="Find Your Next Step"
-              as="h2"
-              className="text-3xl sm:text-4xl font-bold"
-              style={headingStyle}
-              onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
-            />
+            <EditableText editable={editable} value={block.eyebrow} placeholder="GET INVOLVED" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Find Your Next Step" as="h2" className="text-3xl sm:text-4xl font-bold" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            {steps.map((st, idx) => (
-              <div key={st.id || idx} className="p-7 border flex flex-col shadow-sm" style={cardStyle}>
-                <span className="text-xs font-bold uppercase tracking-widest mb-3" style={{ color: 'var(--site-primary)' }}>
-                  Step {st.stepNumber || `0${idx + 1}`}
-                </span>
-                <h3 className="text-xl font-bold mb-2">{st.title}</h3>
-                <p className="text-sm leading-relaxed mb-6 flex-1" style={{ color: 'var(--site-muted)' }}>
-                  {st.description}
-                </p>
-                <a
-                  href={st.ctaHref || '/visit'}
-                  onClick={e => handleLinkClick(e, st.ctaHref)}
-                  className="inline-flex items-center gap-1.5 text-sm font-bold"
-                  style={{ color: 'var(--site-primary)' }}
-                >
-                  {st.ctaLabel || 'Learn more'} <ArrowRight size={15} />
-                </a>
-              </div>
-            ))}
-          </div>
+          {isRowStyle ? (
+            <div className="divide-y border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
+              {steps.map((st, idx) => (
+                <div key={st.id || idx} className="py-6 grid md:grid-cols-12 gap-4 items-center" style={{ borderColor: 'var(--site-border)' }}>
+                  <div className="md:col-span-4 flex items-baseline gap-3">
+                    <span className="text-xs font-bold" style={{ color: 'var(--site-primary)' }}>{st.stepNumber || `0${idx + 1}`}</span>
+                    <h3 className="text-2xl font-bold" style={headingStyle}>{st.title}</h3>
+                  </div>
+                  <p className="md:col-span-5 text-sm" style={{ color: 'var(--site-muted)' }}>{st.description}</p>
+                  <div className="md:col-span-3 md:text-right">
+                    <a href={st.ctaHref || '/visit'} onClick={e => handleLinkClick(e, st.ctaHref)} className="inline-flex items-center gap-1.5 text-sm font-bold" style={{ color: 'var(--site-primary)' }}>
+                      {st.ctaLabel || 'Learn more'} <ArrowRight size={15} />
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-3 gap-6">
+              {steps.map((st, idx) => (
+                <div key={st.id || idx} className="p-7 border flex flex-col shadow-sm" style={cardStyle}>
+                  <span
+                    className={`${isDarkCardSurface ? 'text-4xl font-extrabold mb-3' : 'text-xs font-bold uppercase tracking-widest mb-3'}`}
+                    style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)', fontFamily: isDarkCardSurface ? 'var(--site-font-heading)' : undefined }}
+                  >
+                    {isDarkCardSurface ? (st.stepNumber || `0${idx + 1}`) : `Step ${st.stepNumber || `0${idx + 1}`}`}
+                  </span>
+                  <h3 className="text-xl font-bold mb-2">{st.title}</h3>
+                  <p className="text-sm leading-relaxed mb-6 flex-1" style={{ color: cardMutedColor }}>
+                    {st.description}
+                  </p>
+                  <a href={st.ctaHref || '/visit'} onClick={e => handleLinkClick(e, st.ctaHref)} className="inline-flex items-center gap-1.5 text-sm font-bold" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>
+                    {st.ctaLabel || 'Learn more'} <ArrowRight size={15} />
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       );
     }
@@ -778,31 +1505,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               : cardStyle
           }
         >
-          <EditableText
-            editable={editable}
-            value={block.eyebrow}
-            placeholder="TAKE ACTION"
-            as="p"
-            className="text-xs font-bold uppercase tracking-[0.16em] opacity-85 mb-2"
-            onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
-          />
-          <EditableText
-            editable={editable}
-            value={block.heading}
-            placeholder="Ready to Connect?"
-            as="h2"
-            className="text-3xl sm:text-4xl font-bold mb-3"
-            style={headingStyle}
-            onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
-          />
-          <EditableText
-            editable={editable}
-            value={block.subheading}
-            placeholder="Subheading message..."
-            as="p"
-            className="max-w-xl mx-auto text-base opacity-90 mb-6"
-            onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
-          />
+          <EditableText editable={editable} value={block.eyebrow} placeholder="TAKE ACTION" as="p" className="text-xs font-bold uppercase tracking-[0.16em] opacity-85 mb-2" onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+          <EditableText editable={editable} value={block.heading} placeholder="Ready to Connect?" as="h2" className="text-3xl sm:text-4xl font-bold mb-3" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+          <EditableText editable={editable} value={block.subheading} placeholder="Subheading message..." as="p" className="max-w-xl mx-auto text-base opacity-90 mb-6" onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)} />
           {block.data?.primaryCta?.label && (
             <a
               href={block.data.primaryCta.href || '/contact'}
@@ -825,20 +1530,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     default: {
       return (
         <div className="max-w-3xl mx-auto">
-          <EditableText
-            editable={editable}
-            value={block.heading}
-            placeholder="Section Heading"
-            as="h2"
-            className="text-3xl font-bold mb-4"
-            style={headingStyle}
-            onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
-          />
-          <div
-            className="prose prose-slate max-w-none leading-relaxed"
-            style={{ color: 'var(--site-muted)' }}
-            dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.data?.html || '') }}
-          />
+          <EditableText editable={editable} value={block.heading} placeholder="Section Heading" as="h2" className="text-3xl font-bold mb-4" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+          <div className="prose prose-slate max-w-none leading-relaxed" style={{ color: 'var(--site-muted)' }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.data?.html || '') }} />
         </div>
       );
     }
