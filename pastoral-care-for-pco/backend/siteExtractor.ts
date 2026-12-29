@@ -8,8 +8,17 @@
 import { getDb } from './firebase';
 import { generateGeminiContent } from './geminiProxy';
 import { safeFetchText, type SiteCrawlResult } from './siteCrawler';
-import { validateExtractedSitePayload } from '../shared/siteValidation';
-import type { ExtractedSitePayload, SiteSermon } from '../types/siteBuilder';
+import {
+  extractYoutubePlaylistId,
+  extractYoutubeVideoId,
+  slugifyYoutubePlaylist,
+  validateExtractedSitePayload,
+} from '../shared/siteValidation';
+import type {
+  ExtractedSitePayload,
+  SiteSermon,
+  SiteYoutubePlaylist,
+} from '../types/siteBuilder';
 
 const EXTRACTION_SYSTEM_PROMPT = `You are a precision church website migration specialist.
 Your job is to extract structured church information from crawled website pages and return STRICT JSON matching the requested schema.
@@ -185,19 +194,7 @@ function parseIso8601DurationSeconds(iso?: string): number | undefined {
   return h * 3600 + min * 60 + s;
 }
 
-/**
- * Fetches recent sermons from a church's YouTube channel.
- * - Uses `system/settings.youtubeApiKey` (YouTube Data API v3) when configured to pull up to 45
- *   full-length sermons with exact video duration filtering (excluding Shorts < 3 min).
- * - Falls back cleanly to YouTube's public XML Atom feed when no API key is configured.
- */
-export async function fetchYoutubeSermons(
-  channelUrlOrId: string,
-  options: { excludeShorts?: boolean; maxItems?: number } = {}
-): Promise<{ channelId: string | null; sermons: SiteSermon[] }> {
-  const excludeShorts = options.excludeShorts !== false;
-  const maxItems = options.maxItems || 40;
-
+async function getYoutubeApiKey(): Promise<string> {
   let apiKey = process.env.YOUTUBE_API_KEY?.trim() || '';
   if (!apiKey) {
     try {
@@ -209,8 +206,100 @@ export async function fetchYoutubeSermons(
       // Non-fatal
     }
   }
+  return apiKey;
+}
 
-  // Path A: Official YouTube Data API v3 (supports handles, UC IDs, up to 50 videos, exact durations)
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+function parseAtomFeedVideos(
+  xmlBody: string,
+  options: { playlistId?: string; playlistTitle?: string } = {}
+): SiteSermon[] {
+  const entries = xmlBody.match(/<entry>[\s\S]*?<\/entry>/gi) || [];
+  const videos: SiteSermon[] = [];
+
+  for (const entry of entries) {
+    const videoId = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/)?.[1]?.trim();
+    const rawTitle = entry.match(/<title>([\s\S]*?)<\/title>/)?.[1]?.trim() || '';
+    const publishedAt =
+      entry.match(/<published>([^<]+)<\/published>/)?.[1]?.trim() || new Date().toISOString();
+    const description = decodeXmlEntities(
+      entry.match(/<media:description>([\s\S]*?)<\/media:description>/)?.[1]?.trim() || ''
+    );
+    if (!videoId || !rawTitle) continue;
+
+    const title = decodeXmlEntities(rawTitle);
+    const isShort = /#shorts?\b/i.test(`${title} ${description}`);
+    const meta = parseSermonMetadataFromText(title, description);
+
+    videos.push({
+      id: videoId,
+      videoId,
+      title,
+      slug: slugifySermon(title, publishedAt),
+      description: description.slice(0, 600),
+      thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      publishedAt,
+      speaker: meta.speaker,
+      scripture: meta.scripture,
+      series: meta.series || options.playlistTitle,
+      isShort,
+      ...(options.playlistId ? { playlistIds: [options.playlistId] } : {}),
+      youtubeUrl: isShort
+        ? `https://www.youtube.com/shorts/${videoId}`
+        : `https://www.youtube.com/watch?v=${videoId}`,
+    });
+  }
+
+  return videos;
+}
+
+export interface SiteYoutubeChannelSyncResult {
+  channelId: string | null;
+  sermons: SiteSermon[];
+  playlists: SiteYoutubePlaylist[];
+  stats: {
+    longFormCount: number;
+    shortsCount: number;
+    playlistCount: number;
+  };
+}
+
+/**
+ * Fetches rich channel YouTube data:
+ * - Long-form sermons via `UULF{suffix}` (with `UU{suffix}` fallback) so frequent Shorts never
+ *   push recent sermons out of the sync window.
+ * - Canonical Shorts via `UUSH{suffix}` (plus duration/hashtag detection).
+ * - Public channel Playlists + top items per playlist (up to 20 playlists) so churches can
+ *   showcase series grids, tabbed playlist browsers, stacked rows, and dedicated playlist pages.
+ * - Falls back cleanly to YouTube's public XML Atom RSS feed when no API key is configured.
+ */
+export async function fetchYoutubeChannelData(
+  channelUrlOrId: string,
+  options: {
+    maxLongForm?: number;
+    maxShorts?: number;
+    maxPlaylists?: number;
+    maxVideosPerPlaylist?: number;
+    priorityPlaylistIds?: string[];
+  } = {}
+): Promise<SiteYoutubeChannelSyncResult> {
+  const maxLongForm = options.maxLongForm || 45;
+  const maxShorts = options.maxShorts || 24;
+  const maxPlaylists = options.maxPlaylists || 20;
+  const maxVideosPerPlaylist = options.maxVideosPerPlaylist || 20;
+  const prioritySet = new Set(options.priorityPlaylistIds || []);
+
+  const apiKey = await getYoutubeApiKey();
+
+  // Path A: Official YouTube Data API v3
   if (apiKey) {
     try {
       const clean = (channelUrlOrId || '').trim();
@@ -229,7 +318,9 @@ export async function fetchYoutubeSermons(
 
       if (queryParam) {
         const chResp = await fetch(
-          `https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&${queryParam}&key=${encodeURIComponent(apiKey)}`
+          `https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&${queryParam}&key=${encodeURIComponent(
+            apiKey
+          )}`
         );
         if (chResp.ok) {
           const chJson: any = await chResp.json();
@@ -248,24 +339,207 @@ export async function fetchYoutubeSermons(
         uploadsPlaylistId = `UU${resolvedChannelId.slice(2)}`;
       }
 
-      if (uploadsPlaylistId) {
-        const plResp = await fetch(
-          `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(
-            uploadsPlaylistId
-          )}&maxResults=50&key=${encodeURIComponent(apiKey)}`
-        );
-        if (plResp.ok) {
-          const plJson: any = await plResp.json();
-          const rawItems: any[] = Array.isArray(plJson?.items) ? plJson.items : [];
-          const videoIds = rawItems
-            .map(it => it.contentDetails?.videoId || it.snippet?.resourceId?.videoId)
-            .filter(Boolean) as string[];
+      const fetchPlaylistItemsApi = async (playlistId: string, maxResults: number): Promise<any[]> => {
+        if (!playlistId) return [];
+        try {
+          const resp = await fetch(
+            `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(
+              playlistId
+            )}&maxResults=${Math.min(50, Math.max(1, maxResults))}&key=${encodeURIComponent(apiKey)}`
+          );
+          if (!resp.ok) return [];
+          const data: any = await resp.json();
+          return Array.isArray(data?.items) ? data.items : [];
+        } catch {
+          return [];
+        }
+      };
 
-          const durationMap = new Map<string, number>();
-          if (videoIds.length > 0) {
+      const fetchPlaylistsApi = async (channelId: string): Promise<any[]> => {
+        if (!channelId) return [];
+        try {
+          const resp = await fetch(
+            `https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails,status&channelId=${encodeURIComponent(
+              channelId
+            )}&maxResults=50&key=${encodeURIComponent(apiKey)}`
+          );
+          if (!resp.ok) return [];
+          const data: any = await resp.json();
+          return Array.isArray(data?.items) ? data.items : [];
+        } catch {
+          return [];
+        }
+      };
+
+      if (resolvedChannelId || uploadsPlaylistId) {
+        const suffix = resolvedChannelId?.startsWith('UC') ? resolvedChannelId.slice(2) : '';
+        const longFormListId = suffix ? `UULF${suffix}` : uploadsPlaylistId;
+        const shortsListId = suffix ? `UUSH${suffix}` : '';
+
+        const [longFormRawPrimary, shortsRaw, rawPlaylists] = await Promise.all([
+          fetchPlaylistItemsApi(longFormListId, Math.min(50, maxLongForm)),
+          shortsListId ? fetchPlaylistItemsApi(shortsListId, Math.min(50, maxShorts)) : Promise.resolve([]),
+          resolvedChannelId ? fetchPlaylistsApi(resolvedChannelId) : Promise.resolve([]),
+        ]);
+
+        // Fallback to generic uploads playlist (UU...) if UULF returned empty (e.g. brand-new channel)
+        const longFormRaw =
+          longFormRawPrimary.length > 0
+            ? longFormRawPrimary
+            : uploadsPlaylistId && uploadsPlaylistId !== longFormListId
+            ? await fetchPlaylistItemsApi(uploadsPlaylistId, 50)
+            : [];
+
+        const canonicalShortIds = new Set<string>();
+        for (const item of shortsRaw) {
+          const vid = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
+          if (vid) canonicalShortIds.add(vid);
+        }
+
+        // Filter & prioritize public playlists with at least 1 video
+        const eligiblePlaylists = rawPlaylists
+          .filter(pl => {
+            const privacy = pl.status?.privacyStatus;
+            const count = Number(pl.contentDetails?.itemCount || 0);
+            const title = String(pl.snippet?.title || '').trim();
+            return (!privacy || privacy === 'public') && count > 0 && Boolean(title);
+          })
+          .sort((a, b) => {
+            const aPri = prioritySet.has(a.id) ? 1 : 0;
+            const bPri = prioritySet.has(b.id) ? 1 : 0;
+            if (aPri !== bPri) return bPri - aPri;
+            return String(b.snippet?.publishedAt || '').localeCompare(String(a.snippet?.publishedAt || ''));
+          })
+          .slice(0, maxPlaylists);
+
+        // Fetch items for playlists in small batches of 5 to avoid bursts
+        const playlistItemsById = new Map<string, any[]>();
+        for (let i = 0; i < eligiblePlaylists.length; i += 5) {
+          const slice = eligiblePlaylists.slice(i, i + 5);
+          const results = await Promise.all(
+            slice.map(async pl => ({
+              playlistId: String(pl.id),
+              items: await fetchPlaylistItemsApi(String(pl.id), maxVideosPerPlaylist),
+            }))
+          );
+          for (const r of results) {
+            playlistItemsById.set(r.playlistId, r.items);
+          }
+        }
+
+        // Build unified video map (preserving playlist memberships)
+        type RawVideoAcc = {
+          videoId: string;
+          title: string;
+          description: string;
+          publishedAt: string;
+          thumbnailUrl: string;
+          playlistIds: Set<string>;
+          firstPlaylistTitle?: string;
+        };
+        const videoMap = new Map<string, RawVideoAcc>();
+
+        const ingestRawItem = (item: any, playlistMeta?: { id: string; title: string }) => {
+          const videoId = String(item.contentDetails?.videoId || item.snippet?.resourceId?.videoId || '').trim();
+          const title = String(item.snippet?.title || '').trim();
+          if (!videoId || !title || title === 'Deleted video' || title === 'Private video') return;
+
+          const existing = videoMap.get(videoId);
+          if (existing) {
+            if (playlistMeta) {
+              existing.playlistIds.add(playlistMeta.id);
+              if (!existing.firstPlaylistTitle) existing.firstPlaylistTitle = playlistMeta.title;
+            }
+            return;
+          }
+
+          const description = String(item.snippet?.description || '');
+          const publishedAt = String(
+            item.contentDetails?.videoPublishedAt || item.snippet?.publishedAt || new Date().toISOString()
+          );
+          const thumb =
+            item.snippet?.thumbnails?.maxres?.url ||
+            item.snippet?.thumbnails?.standard?.url ||
+            item.snippet?.thumbnails?.high?.url ||
+            item.snippet?.thumbnails?.medium?.url ||
+            `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+          const playlistIds = new Set<string>();
+          if (playlistMeta) playlistIds.add(playlistMeta.id);
+
+          videoMap.set(videoId, {
+            videoId,
+            title,
+            description,
+            publishedAt,
+            thumbnailUrl: thumb,
+            playlistIds,
+            firstPlaylistTitle: playlistMeta?.title,
+          });
+        };
+
+        for (const item of longFormRaw) ingestRawItem(item);
+        for (const item of shortsRaw) ingestRawItem(item);
+
+        // Build playlists list and ingest playlist videos
+        const usedSlugs = new Set<string>();
+        const playlists: SiteYoutubePlaylist[] = [];
+        for (const pl of eligiblePlaylists) {
+          const playlistId = String(pl.id);
+          const title = String(pl.snippet?.title || '').trim();
+          const plItems = playlistItemsById.get(playlistId) || [];
+          const videoIds: string[] = [];
+
+          for (const item of plItems) {
+            const vid = String(item.contentDetails?.videoId || item.snippet?.resourceId?.videoId || '').trim();
+            const vTitle = String(item.snippet?.title || '').trim();
+            if (!vid || !vTitle || vTitle === 'Deleted video' || vTitle === 'Private video') continue;
+            if (!videoIds.includes(vid)) videoIds.push(vid);
+            ingestRawItem(item, { id: playlistId, title });
+          }
+
+          if (videoIds.length === 0) continue;
+
+          let slug = slugifyYoutubePlaylist(title, playlistId);
+          if (usedSlugs.has(slug)) {
+            slug = `${slug}-${playlistId.slice(-4).toLowerCase()}`;
+          }
+          usedSlugs.add(slug);
+
+          const thumb =
+            pl.snippet?.thumbnails?.maxres?.url ||
+            pl.snippet?.thumbnails?.standard?.url ||
+            pl.snippet?.thumbnails?.high?.url ||
+            pl.snippet?.thumbnails?.medium?.url ||
+            videoMap.get(videoIds[0])?.thumbnailUrl ||
+            `https://i.ytimg.com/vi/${videoIds[0]}/hqdefault.jpg`;
+
+          playlists.push({
+            id: playlistId,
+            playlistId,
+            title,
+            slug,
+            description: String(pl.snippet?.description || '').trim().slice(0, 400) || undefined,
+            thumbnailUrl: thumb,
+            itemCount: Number(pl.contentDetails?.itemCount || videoIds.length),
+            publishedAt: String(pl.snippet?.publishedAt || '') || undefined,
+            youtubeUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+            videoIds,
+          });
+        }
+
+        // Batch-fetch video details (duration, livestream flag, views) in chunks of 50
+        const allVideoIds = Array.from(videoMap.keys());
+        const durationMap = new Map<string, number>();
+        const livestreamSet = new Set<string>();
+        const viewCountMap = new Map<string, number>();
+
+        for (let i = 0; i < allVideoIds.length; i += 50) {
+          const chunk = allVideoIds.slice(i, i + 50);
+          try {
             const vidResp = await fetch(
-              `https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${encodeURIComponent(
-                videoIds.slice(0, 50).join(',')
+              `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,liveStreamingDetails,statistics&id=${encodeURIComponent(
+                chunk.join(',')
               )}&key=${encodeURIComponent(apiKey)}`
             );
             if (vidResp.ok) {
@@ -273,115 +547,363 @@ export async function fetchYoutubeSermons(
               for (const v of vidJson?.items || []) {
                 const sec = parseIso8601DurationSeconds(v.contentDetails?.duration);
                 if (typeof sec === 'number') durationMap.set(v.id, sec);
+                if (v.liveStreamingDetails) livestreamSet.add(v.id);
+                const vc = Number(v.statistics?.viewCount);
+                if (Number.isFinite(vc) && vc >= 0) viewCountMap.set(v.id, vc);
               }
             }
+          } catch {
+            // Non-fatal
           }
+        }
 
-          const sermons: SiteSermon[] = [];
-          for (const item of rawItems) {
-            const videoId = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
-            const title = String(item.snippet?.title || '').trim();
-            if (!videoId || !title || title === 'Deleted video' || title === 'Private video') continue;
+        const sermons: SiteSermon[] = [];
+        let longFormCount = 0;
+        let shortsCount = 0;
 
-            const description = String(item.snippet?.description || '');
-            const publishedAt = String(item.snippet?.publishedAt || new Date().toISOString());
-            const durationSec = durationMap.get(videoId);
-            const isShort =
-              /#shorts?\b/i.test(`${title} ${description}`) ||
-              (typeof durationSec === 'number' && durationSec > 0 && durationSec < 180);
+        for (const acc of videoMap.values()) {
+          const durationSec = durationMap.get(acc.videoId);
+          const isLivestream = livestreamSet.has(acc.videoId);
+          const isShort =
+            canonicalShortIds.has(acc.videoId) ||
+            /#shorts?\b/i.test(`${acc.title} ${acc.description}`) ||
+            (!isLivestream && typeof durationSec === 'number' && durationSec > 0 && durationSec <= 180);
 
-            if (excludeShorts && isShort) continue;
+          if (isShort) shortsCount += 1;
+          else longFormCount += 1;
 
-            const meta = parseSermonMetadataFromText(title, description);
-            const thumb =
-              item.snippet?.thumbnails?.maxres?.url ||
-              item.snippet?.thumbnails?.standard?.url ||
-              item.snippet?.thumbnails?.high?.url ||
-              `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+          const meta = parseSermonMetadataFromText(acc.title, acc.description);
+          const plIds = Array.from(acc.playlistIds);
 
-            sermons.push({
-              id: videoId,
-              videoId,
-              title,
-              slug: slugifySermon(title, publishedAt),
-              description: description.slice(0, 600),
-              thumbnailUrl: thumb,
-              publishedAt,
-              speaker: meta.speaker,
-              scripture: meta.scripture,
-              series: meta.series,
-              durationSec,
-              isShort,
-              youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
-            });
+          sermons.push({
+            id: acc.videoId,
+            videoId: acc.videoId,
+            title: acc.title,
+            slug: slugifySermon(acc.title, acc.publishedAt),
+            description: acc.description.slice(0, 600),
+            thumbnailUrl: acc.thumbnailUrl,
+            publishedAt: acc.publishedAt,
+            speaker: meta.speaker,
+            scripture: meta.scripture,
+            series: meta.series || acc.firstPlaylistTitle,
+            durationSec,
+            isShort,
+            ...(isLivestream ? { isLivestream: true } : {}),
+            ...(plIds.length > 0 ? { playlistIds: plIds } : {}),
+            ...(viewCountMap.has(acc.videoId) ? { viewCount: viewCountMap.get(acc.videoId) } : {}),
+            youtubeUrl: isShort
+              ? `https://www.youtube.com/shorts/${acc.videoId}`
+              : `https://www.youtube.com/watch?v=${acc.videoId}`,
+          });
+        }
 
-            if (sermons.length >= maxItems) break;
-          }
+        sermons.sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')));
 
-          if (sermons.length > 0) {
-            return { channelId: resolvedChannelId, sermons };
-          }
+        if (sermons.length > 0 || playlists.length > 0) {
+          return {
+            channelId: resolvedChannelId,
+            sermons,
+            playlists,
+            stats: {
+              longFormCount,
+              shortsCount,
+              playlistCount: playlists.length,
+            },
+          };
         }
       }
     } catch (err: any) {
-      console.warn('[SiteExtractor] YouTube Data API v3 fetch failed, falling back to RSS:', err?.message || err);
+      console.warn('[SiteExtractor] YouTube Data API v3 sync failed, falling back to RSS:', err?.message || err);
     }
   }
 
-  // Path B: Zero-quota YouTube XML Atom RSS fallback
+  // Path B: Zero-quota YouTube XML Atom RSS fallback (stores BOTH sermons and #Shorts)
   const channelId = await resolveYoutubeChannelId(channelUrlOrId);
-  if (!channelId) return { channelId: null, sermons: [] };
+  if (!channelId) {
+    return {
+      channelId: null,
+      sermons: [],
+      playlists: [],
+      stats: { longFormCount: 0, shortsCount: 0, playlistCount: 0 },
+    };
+  }
 
   try {
     const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`;
     const resp = await safeFetchText(feedUrl, 8000, 1_000_000);
     if (resp.status !== 200 || !resp.body.includes('<entry>')) {
-      return { channelId, sermons: [] };
+      return {
+        channelId,
+        sermons: [],
+        playlists: [],
+        stats: { longFormCount: 0, shortsCount: 0, playlistCount: 0 },
+      };
     }
 
-    const entries = resp.body.match(/<entry>[\s\S]*?<\/entry>/gi) || [];
-    const sermons: SiteSermon[] = [];
+    const sermons = parseAtomFeedVideos(resp.body);
+    const shortsCount = sermons.filter(s => s.isShort).length;
+    return {
+      channelId,
+      sermons,
+      playlists: [],
+      stats: {
+        longFormCount: sermons.length - shortsCount,
+        shortsCount,
+        playlistCount: 0,
+      },
+    };
+  } catch (err: any) {
+    console.warn('[SiteExtractor] YouTube RSS sermon import failed:', err?.message || err);
+    return {
+      channelId,
+      sermons: [],
+      playlists: [],
+      stats: { longFormCount: 0, shortsCount: 0, playlistCount: 0 },
+    };
+  }
+}
 
-    for (const entry of entries) {
-      const videoId = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/)?.[1]?.trim();
-      const rawTitle = entry.match(/<title>([\s\S]*?)<\/title>/)?.[1]?.trim() || '';
-      const publishedAt = entry.match(/<published>([^<]+)<\/published>/)?.[1]?.trim() || new Date().toISOString();
-      const description = entry.match(/<media:description>([\s\S]*?)<\/media:description>/)?.[1]?.trim() || '';
-      if (!videoId || !rawTitle) continue;
+/**
+ * Resolves a single YouTube video URL or ID (for Highlighted / Pinned Sermon blocks).
+ * Uses YouTube Data API v3 when configured and falls back to YouTube's public oEmbed API.
+ */
+export async function fetchSingleYoutubeVideo(videoUrlOrId: string): Promise<SiteSermon | null> {
+  const videoId = extractYoutubeVideoId(videoUrlOrId);
+  if (!videoId) return null;
 
-      const title = rawTitle
-        .replace(/&amp;/g, '&')
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>');
+  const apiKey = await getYoutubeApiKey();
+  if (apiKey) {
+    try {
+      const resp = await fetch(
+        `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,liveStreamingDetails,statistics&id=${encodeURIComponent(
+          videoId
+        )}&key=${encodeURIComponent(apiKey)}`
+      );
+      if (resp.ok) {
+        const json: any = await resp.json();
+        const v = json?.items?.[0];
+        if (v) {
+          const title = String(v.snippet?.title || 'Featured Message').trim();
+          const description = String(v.snippet?.description || '');
+          const publishedAt = String(v.snippet?.publishedAt || new Date().toISOString());
+          const durationSec = parseIso8601DurationSeconds(v.contentDetails?.duration);
+          const isLivestream = Boolean(v.liveStreamingDetails);
+          const isShort =
+            /#shorts?\b/i.test(`${title} ${description}`) ||
+            (!isLivestream && typeof durationSec === 'number' && durationSec > 0 && durationSec <= 180);
+          const meta = parseSermonMetadataFromText(title, description);
+          const thumb =
+            v.snippet?.thumbnails?.maxres?.url ||
+            v.snippet?.thumbnails?.standard?.url ||
+            v.snippet?.thumbnails?.high?.url ||
+            `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
-      const isShort = /#shorts?\b/i.test(`${title} ${description}`);
-      if (excludeShorts && isShort) continue;
+          return {
+            id: videoId,
+            videoId,
+            title,
+            slug: slugifySermon(title, publishedAt),
+            description: description.slice(0, 600),
+            thumbnailUrl: thumb,
+            publishedAt,
+            speaker: meta.speaker,
+            scripture: meta.scripture,
+            series: meta.series,
+            durationSec,
+            isShort,
+            ...(isLivestream ? { isLivestream: true } : {}),
+            youtubeUrl: isShort
+              ? `https://www.youtube.com/shorts/${videoId}`
+              : `https://www.youtube.com/watch?v=${videoId}`,
+          };
+        }
+      }
+    } catch {
+      // Fallback to oEmbed below
+    }
+  }
 
-      const meta = parseSermonMetadataFromText(title, description);
-
-      sermons.push({
+  // Fallback: public oEmbed endpoint (no API key needed)
+  try {
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      `https://www.youtube.com/watch?v=${videoId}`
+    )}&format=json`;
+    const resp = await safeFetchText(oembedUrl, 6000, 100_000);
+    if (resp.status === 200) {
+      const data = JSON.parse(resp.body);
+      const title = String(data?.title || 'Featured Message').trim();
+      const publishedAt = new Date().toISOString();
+      return {
         id: videoId,
         videoId,
         title,
         slug: slugifySermon(title, publishedAt),
-        description: description.slice(0, 600),
-        thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        thumbnailUrl: String(data?.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`),
         publishedAt,
-        speaker: meta.speaker,
-        scripture: meta.scripture,
-        series: meta.series,
-        isShort,
+        isShort: /#shorts?\b/i.test(title),
         youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
-      });
-
-      if (sermons.length >= maxItems) break;
+      };
     }
-
-    return { channelId, sermons };
-  } catch (err: any) {
-    console.warn('[SiteExtractor] YouTube RSS sermon import failed:', err?.message || err);
-    return { channelId, sermons: [] };
+  } catch {
+    // Minimal deterministic fallback so valid videoId still works
   }
+
+  const now = new Date().toISOString();
+  return {
+    id: videoId,
+    videoId,
+    title: 'Featured Video',
+    slug: slugifySermon('featured-video', now),
+    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    publishedAt: now,
+    isShort: false,
+    youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+  };
+}
+
+/**
+ * Imports a single YouTube playlist by URL or ID (supports API key AND zero-key Atom RSS fallback).
+ */
+export async function fetchYoutubePlaylistByUrl(
+  playlistUrlOrId: string
+): Promise<{ playlist: SiteYoutubePlaylist; videos: SiteSermon[] } | null> {
+  const playlistId = extractYoutubePlaylistId(playlistUrlOrId);
+  if (!playlistId) return null;
+
+  const apiKey = await getYoutubeApiKey();
+  if (apiKey) {
+    try {
+      const [metaResp, itemsResp] = await Promise.all([
+        fetch(
+          `https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&id=${encodeURIComponent(
+            playlistId
+          )}&key=${encodeURIComponent(apiKey)}`
+        ),
+        fetch(
+          `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(
+            playlistId
+          )}&maxResults=30&key=${encodeURIComponent(apiKey)}`
+        ),
+      ]);
+
+      if (metaResp.ok && itemsResp.ok) {
+        const metaJson: any = await metaResp.json();
+        const itemsJson: any = await itemsResp.json();
+        const pl = metaJson?.items?.[0];
+        const rawItems: any[] = Array.isArray(itemsJson?.items) ? itemsJson.items : [];
+        if (pl && rawItems.length > 0) {
+          const title = String(pl.snippet?.title || 'YouTube Playlist').trim();
+          const videoIds: string[] = [];
+          const videos: SiteSermon[] = [];
+
+          for (const item of rawItems) {
+            const vid = String(item.contentDetails?.videoId || item.snippet?.resourceId?.videoId || '').trim();
+            const vTitle = String(item.snippet?.title || '').trim();
+            if (!vid || !vTitle || vTitle === 'Deleted video' || vTitle === 'Private video') continue;
+            if (videoIds.includes(vid)) continue;
+            videoIds.push(vid);
+
+            const description = String(item.snippet?.description || '');
+            const publishedAt = String(
+              item.contentDetails?.videoPublishedAt || item.snippet?.publishedAt || new Date().toISOString()
+            );
+            const isShort = /#shorts?\b/i.test(`${vTitle} ${description}`);
+            const meta = parseSermonMetadataFromText(vTitle, description);
+            const thumb =
+              item.snippet?.thumbnails?.maxres?.url ||
+              item.snippet?.thumbnails?.standard?.url ||
+              item.snippet?.thumbnails?.high?.url ||
+              `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+
+            videos.push({
+              id: vid,
+              videoId: vid,
+              title: vTitle,
+              slug: slugifySermon(vTitle, publishedAt),
+              description: description.slice(0, 600),
+              thumbnailUrl: thumb,
+              publishedAt,
+              speaker: meta.speaker,
+              scripture: meta.scripture,
+              series: meta.series || title,
+              isShort,
+              playlistIds: [playlistId],
+              youtubeUrl: `https://www.youtube.com/watch?v=${vid}`,
+            });
+          }
+
+          const thumb =
+            pl.snippet?.thumbnails?.maxres?.url ||
+            pl.snippet?.thumbnails?.standard?.url ||
+            pl.snippet?.thumbnails?.high?.url ||
+            videos[0]?.thumbnailUrl;
+
+          return {
+            playlist: {
+              id: playlistId,
+              playlistId,
+              title,
+              slug: slugifyYoutubePlaylist(title, playlistId),
+              description: String(pl.snippet?.description || '').trim().slice(0, 400) || undefined,
+              thumbnailUrl: thumb,
+              itemCount: Number(pl.contentDetails?.itemCount || videos.length),
+              publishedAt: String(pl.snippet?.publishedAt || '') || undefined,
+              youtubeUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+              videoIds,
+            },
+            videos,
+          };
+        }
+      }
+    } catch {
+      // Fall through to RSS
+    }
+  }
+
+  // Zero-key Atom RSS playlist fallback
+  try {
+    const feedUrl = `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(playlistId)}`;
+    const resp = await safeFetchText(feedUrl, 8000, 1_000_000);
+    if (resp.status !== 200 || !resp.body.includes('<entry>')) return null;
+
+    const feedTitle = decodeXmlEntities(
+      resp.body.match(/<feed[\s\S]*?<title>([\s\S]*?)<\/title>/i)?.[1]?.trim() || 'YouTube Playlist'
+    );
+    const videos = parseAtomFeedVideos(resp.body, { playlistId, playlistTitle: feedTitle });
+    if (videos.length === 0) return null;
+
+    return {
+      playlist: {
+        id: playlistId,
+        playlistId,
+        title: feedTitle,
+        slug: slugifyYoutubePlaylist(feedTitle, playlistId),
+        thumbnailUrl: videos[0].thumbnailUrl,
+        itemCount: videos.length,
+        publishedAt: videos[0].publishedAt,
+        youtubeUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+        videoIds: videos.map(v => v.videoId),
+      },
+      videos,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Backward-compatible wrapper returning recent sermons from a YouTube channel.
+ */
+export async function fetchYoutubeSermons(
+  channelUrlOrId: string,
+  options: { excludeShorts?: boolean; maxItems?: number } = {}
+): Promise<{ channelId: string | null; sermons: SiteSermon[] }> {
+  const excludeShorts = options.excludeShorts !== false;
+  const maxItems = options.maxItems || 40;
+  const res = await fetchYoutubeChannelData(channelUrlOrId, { maxLongForm: maxItems });
+  const filtered = excludeShorts ? res.sermons.filter(s => !s.isShort) : res.sermons;
+  return {
+    channelId: res.channelId,
+    sermons: filtered.slice(0, maxItems),
+  };
 }

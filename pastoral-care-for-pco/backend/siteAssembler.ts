@@ -5,7 +5,7 @@
  */
 import crypto from 'crypto';
 import { getDb } from './firebase';
-import { normalizeSubdomain, normalizePageSlug } from '../shared/siteValidation';
+import { normalizeSubdomain, normalizePageSlug, normalizeYoutubeSettings } from '../shared/siteValidation';
 import type {
   ChurchSiteConfig,
   ExtractedSitePayload,
@@ -13,6 +13,7 @@ import type {
   SitePage,
   SiteSermon,
   SiteThemeId,
+  SiteYoutubePlaylist,
 } from '../types/siteBuilder';
 
 export interface BoundBarnabasToolsInventory {
@@ -132,6 +133,7 @@ export async function assembleChurchSiteDraft(params: {
   extracted: ExtractedSitePayload;
   hostedMediaMap: Map<string, string>;
   sermons: SiteSermon[];
+  playlists?: SiteYoutubePlaylist[];
   youtubeChannelId?: string | null;
   tools: BoundBarnabasToolsInventory;
   themeId?: SiteThemeId;
@@ -147,6 +149,7 @@ export async function assembleChurchSiteDraft(params: {
     extracted,
     hostedMediaMap,
     sermons,
+    playlists = [],
     youtubeChannelId,
     tools,
     existingConfig,
@@ -270,20 +273,20 @@ export async function assembleChurchSiteDraft(params: {
     });
   }
 
-  // Auto-bind YouTube Sermons block
-  if (sermons.length > 0 || extracted.youtubeChannelUrl || tools.churchYoutubeChannel) {
-    toolsBound.push('YouTube Sermons');
+  // Auto-bind YouTube Sermons block (defaults to clean single latest sermon on Homepage)
+  if (sermons.length > 0 || playlists.length > 0 || extracted.youtubeChannelUrl || tools.churchYoutubeChannel) {
+    toolsBound.push(playlists.length > 0 ? 'YouTube Sermons & Playlists' : 'YouTube Sermons');
     homeBlocks.push({
       id: makeBlockId('sermons'),
       type: 'tool_sermons',
       visible: true,
       eyebrow: 'Watch',
-      heading: 'Latest Messages',
-      subheading: 'Watch recent Sunday messages and Bible teaching anytime.',
+      heading: 'Latest Sermon',
+      subheading: 'Watch our most recent Sunday message anytime.',
       variant: 'alt',
       data: {
-        layout: 'featured_grid',
-        maxItems: 4,
+        layout: 'latest_single',
+        maxItems: 1,
         excludeShorts: true,
         viewAllHref: '/sermons',
       },
@@ -395,13 +398,16 @@ export async function assembleChurchSiteDraft(params: {
     showInNav: boolean,
     navOrder: number,
     metaDescription: string,
-    blocks: SiteBlock[]
+    blocks: SiteBlock[],
+    extra?: Partial<Pick<SitePage, 'enabled' | 'managedSource'>>
   ): SitePage => ({
     id,
     slug: normalizePageSlug(slug),
     title,
     navLabel,
     metaDescription,
+    enabled: extra?.enabled !== false,
+    ...(extra?.managedSource ? { managedSource: extra.managedSource } : {}),
     showInNav,
     navOrder,
     draftBlocks: blocks,
@@ -476,9 +482,11 @@ export async function assembleChurchSiteDraft(params: {
             layout: 'archive',
             maxItems: 24,
             excludeShorts: true,
+            showSeriesFilter: true,
           },
         },
-      ]
+      ],
+      { enabled: true, managedSource: { kind: 'youtube_sermons' } }
     ),
     makePage(
       'events',
@@ -700,6 +708,17 @@ export async function assembleChurchSiteDraft(params: {
       youtubeChannelUrl: tools.churchYoutubeChannel || extracted.youtubeChannelUrl,
       youtubeChannelId: youtubeChannelId || undefined,
     },
+    youtubeSettings: normalizeYoutubeSettings({
+      ...(existingConfig?.youtubeSettings || {}),
+      homepageMode: existingConfig?.youtubeSettings?.homepageMode || 'recent_single',
+      enableSermonsPage: existingConfig?.youtubeSettings?.enableSermonsPage ?? true,
+      enablePlaylistsHubPage: existingConfig?.youtubeSettings?.enablePlaylistsHubPage ?? false,
+      enableShortsPage: existingConfig?.youtubeSettings?.enableShortsPage ?? false,
+      enabledPlaylistPageIds: existingConfig?.youtubeSettings?.enabledPlaylistPageIds || [],
+      navGrouping: existingConfig?.youtubeSettings?.navGrouping || 'watch_dropdown',
+      autoSyncEnabled: existingConfig?.youtubeSettings?.autoSyncEnabled ?? true,
+      lastSyncedAt: sermons.length > 0 || playlists.length > 0 ? now : existingConfig?.youtubeSettings?.lastSyncedAt,
+    }),
     navigation: [
       { id: 'nav_visit', label: 'Visit', href: '/visit' },
       { id: 'nav_sermons', label: 'Sermons', href: '/sermons' },

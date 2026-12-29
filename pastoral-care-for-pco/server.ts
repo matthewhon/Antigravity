@@ -96,6 +96,7 @@ import { videoProcessingQueue } from './services/jobQueue.js';
 import { listForms, saveForm, deleteForm, getPublicForm, submitForm, syncAllSubmissions } from './backend/pcoForms.js';
 import { emailServicePlan } from './backend/servicePlanEmail.js';
 import { startInfoUpdateScheduler } from './backend/infoUpdateScheduler';
+import { startSiteYoutubeSyncScheduler } from './backend/siteYoutubeSyncScheduler';
 import { createServerLogger } from './services/logService';
 import { quickbooksRouter } from './backend/quickbooksRoutes';
 import {
@@ -2390,6 +2391,7 @@ Return ONLY the JSON object, no markdown, no explanation:`;
         startSmsCampaignScheduler(db as any);
         startServicesReminderScheduler(db as any);
         startInfoUpdateScheduler(db as any, createServerLogger(db as any));
+        startSiteYoutubeSyncScheduler(db as any);
       } catch (e) {
         console.warn('[SmsScheduler] Could not start scheduler:', e);
       }

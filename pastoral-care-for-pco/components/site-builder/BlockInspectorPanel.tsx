@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
-import type { SiteBlock } from '../../types/siteBuilder';
+import type { SiteBlock, SiteSermon, SiteYoutubePlaylist } from '../../types/siteBuilder';
 
 export interface StudioToolsInventory {
   forms: Array<{ id: string; title: string }>;
@@ -29,11 +29,15 @@ interface BlockInspectorPanelProps {
   churchName: string;
   block: SiteBlock;
   tools: StudioToolsInventory;
+  sermons?: SiteSermon[];
+  youtubePlaylists?: SiteYoutubePlaylist[];
   onChange: (updated: SiteBlock) => void;
   onDelete: () => void;
   onClose: () => void;
   onOpenMediaPicker: (targetPath: string) => void;
   onSyncSermons?: () => Promise<void>;
+  onOpenYoutubePages?: () => void;
+  onResolveYoutubeVideo?: (urlOrId: string) => Promise<SiteSermon | null>;
 }
 
 export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
@@ -41,14 +45,21 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   churchName,
   block,
   tools,
+  sermons = [],
+  youtubePlaylists = [],
   onChange,
   onDelete,
   onClose,
   onOpenMediaPicker,
   onSyncSermons,
+  onOpenYoutubePages,
+  onResolveYoutubeVideo,
 }) => {
   const [rewritingField, setRewritingField] = useState<string | null>(null);
   const [syncingSermons, setSyncingSermons] = useState(false);
+  const [pinUrlInput, setPinUrlInput] = useState('');
+  const [resolvingPin, setResolvingPin] = useState(false);
+  const [pinError, setPinError] = useState('');
 
   const updateField = (key: keyof SiteBlock, value: any) => {
     onChange({ ...block, [key]: value });
@@ -431,22 +442,72 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
             <div>
               <label className={labelCls}>Sermon Layout</label>
               <select
-                value={block.data?.layout || 'featured_grid'}
-                onChange={e => updateData('layout', e.target.value)}
+                value={block.data?.layout || 'latest_single'}
+                onChange={e => {
+                  const nextLayout = e.target.value;
+                  onChange({
+                    ...block,
+                    data: {
+                      ...(block.data || {}),
+                      layout: nextLayout,
+                      maxItems:
+                        nextLayout === 'latest_single'
+                          ? 1
+                          : nextLayout === 'recent_strip'
+                          ? 3
+                          : nextLayout === 'archive'
+                          ? 24
+                          : Math.max(4, Number(block.data?.maxItems || 4)),
+                    },
+                  });
+                }}
                 className={inputCls}
               >
-                <option value="featured_grid">Featured Latest + Cards (Home)</option>
+                <option value="latest_single">Latest Single Sermon (Minimal Home)</option>
+                <option value="featured_grid">Featured Latest + Recent Cards</option>
+                <option value="recent_strip">Compact Recent Strip (3 Cards)</option>
                 <option value="archive">Full Searchable Archive</option>
               </select>
             </div>
+            {youtubePlaylists.length > 0 && (
+              <div>
+                <label className={labelCls}>Filter Source Playlist (Optional)</label>
+                <select
+                  value={block.data?.playlistId || ''}
+                  onChange={e => updateData('playlistId', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">All Channel Sermons</option>
+                  {youtubePlaylists
+                    .filter(p => !p.hidden)
+                    .map(pl => (
+                      <option key={pl.playlistId} value={pl.playlistId}>
+                        {pl.title} ({pl.itemCount})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+            {block.data?.layout !== 'latest_single' && (
+              <div>
+                <label className={labelCls}>Max Sermons</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={48}
+                  value={block.data?.maxItems || 4}
+                  onChange={e => updateData('maxItems', Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+            )}
             <div>
-              <label className={labelCls}>Max Sermons</label>
+              <label className={labelCls}>&ldquo;View All&rdquo; Link (Leave blank to hide)</label>
               <input
-                type="number"
-                min={1}
-                max={40}
-                value={block.data?.maxItems || 4}
-                onChange={e => updateData('maxItems', Number(e.target.value))}
+                type="text"
+                value={block.data?.viewAllHref || ''}
+                onChange={e => updateData('viewAllHref', e.target.value)}
+                placeholder="/sermons or /playlists"
                 className={inputCls}
               />
             </div>
@@ -456,8 +517,27 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 checked={block.data?.excludeShorts !== false}
                 onChange={e => updateData('excludeShorts', e.target.checked)}
               />
-              Automatically hide YouTube #Shorts
+              Automatically hide YouTube Shorts
             </label>
+            {block.data?.layout === 'archive' && (
+              <label className="flex items-center gap-2 text-xs font-medium">
+                <input
+                  type="checkbox"
+                  checked={block.data?.showSeriesFilter !== false}
+                  onChange={e => updateData('showSeriesFilter', e.target.checked)}
+                />
+                Show Series / Playlist filter pills
+              </label>
+            )}
+            {onOpenYoutubePages && (
+              <button
+                type="button"
+                onClick={onOpenYoutubePages}
+                className="w-full py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition"
+              >
+                Manage YouTube &amp; Playlist Pages &rarr;
+              </button>
+            )}
             {onSyncSermons && (
               <button
                 type="button"
@@ -473,7 +553,309 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 className="w-full py-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold inline-flex items-center justify-center gap-1.5"
               >
                 <RefreshCw size={12} className={syncingSermons ? 'animate-spin' : ''} />
-                Sync YouTube Sermons Now
+                Sync YouTube Now
+              </button>
+            )}
+          </div>
+        )}
+
+        {block.type === 'tool_youtube_featured' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Choose Synced Sermon / Video</label>
+              <select
+                value={block.data?.videoId || ''}
+                onChange={e => updateData('videoId', e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Latest Sermon (Auto)</option>
+                {sermons.slice(0, 50).map(s => (
+                  <option key={s.videoId} value={s.videoId}>
+                    {s.isShort ? '[Short] ' : ''}
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {onResolveYoutubeVideo && (
+              <div className="space-y-1.5">
+                <label className={labelCls}>Or Paste Any YouTube Video URL / ID</label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={pinUrlInput}
+                    onChange={e => {
+                      setPinUrlInput(e.target.value);
+                      setPinError('');
+                    }}
+                    placeholder="https://youtu.be/..."
+                    className={inputCls}
+                  />
+                  <button
+                    type="button"
+                    disabled={resolvingPin || !pinUrlInput.trim()}
+                    onClick={async () => {
+                      setResolvingPin(true);
+                      setPinError('');
+                      try {
+                        const resolved = await onResolveYoutubeVideo(pinUrlInput.trim());
+                        if (resolved) {
+                          updateData('videoId', resolved.videoId);
+                          setPinUrlInput('');
+                        } else {
+                          setPinError('Invalid YouTube URL or video ID.');
+                        }
+                      } catch (err: any) {
+                        setPinError(err?.message || 'Could not load video.');
+                      } finally {
+                        setResolvingPin(false);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold shrink-0 disabled:opacity-50"
+                  >
+                    {resolvingPin ? <Loader2 size={12} className="animate-spin" /> : 'Load'}
+                  </button>
+                </div>
+                {pinError && <p className="text-[11px] text-red-500">{pinError}</p>}
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>Spotlight Layout</label>
+              <select
+                value={block.data?.layout || 'split_spotlight'}
+                onChange={e => updateData('layout', e.target.value)}
+                className={inputCls}
+              >
+                <option value="split_spotlight">Split Spotlight (Video + Note)</option>
+                <option value="cinema_banner">Cinema Banner (Full-Width)</option>
+                <option value="centered_card">Centered Highlight Card</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Highlight Badge Label</label>
+              <input
+                type="text"
+                value={block.data?.badgeLabel || 'Highlighted Sermon'}
+                onChange={e => updateData('badgeLabel', e.target.value)}
+                placeholder="e.g. Start Here, Easter Message"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Custom Spotlight Note (Optional)</label>
+              <textarea
+                rows={3}
+                value={block.data?.note || ''}
+                onChange={e => updateData('note', e.target.value)}
+                placeholder="Leave blank to use the YouTube video description..."
+                className={inputCls}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Extra Button Label</label>
+                <input
+                  type="text"
+                  value={block.data?.ctaLabel || ''}
+                  onChange={e => updateData('ctaLabel', e.target.value)}
+                  placeholder="Plan a Visit"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Button Link</label>
+                <input
+                  type="text"
+                  value={block.data?.ctaHref || ''}
+                  onChange={e => updateData('ctaHref', e.target.value)}
+                  placeholder="/visit"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {block.type === 'tool_youtube_shorts' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Shorts Layout</label>
+              <select
+                value={block.data?.layout || 'horizontal_rail'}
+                onChange={e => updateData('layout', e.target.value)}
+                className={inputCls}
+              >
+                <option value="horizontal_rail">Horizontal Swipeable Rail</option>
+                <option value="portrait_grid">Vertical Portrait Grid (9:16)</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Max Shorts to Show</label>
+              <input
+                type="number"
+                min={2}
+                max={24}
+                value={block.data?.maxItems || 8}
+                onChange={e => updateData('maxItems', Number(e.target.value))}
+                className={inputCls}
+              />
+            </div>
+            {youtubePlaylists.length > 0 && (
+              <div>
+                <label className={labelCls}>Filter by Playlist (Optional)</label>
+                <select
+                  value={block.data?.playlistId || ''}
+                  onChange={e => updateData('playlistId', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">All Channel Shorts</option>
+                  {youtubePlaylists
+                    .filter(p => !p.hidden)
+                    .map(pl => (
+                      <option key={pl.playlistId} value={pl.playlistId}>
+                        {pl.title}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>&ldquo;All Shorts&rdquo; Link (Optional)</label>
+              <input
+                type="text"
+                value={block.data?.viewAllHref || ''}
+                onChange={e => updateData('viewAllHref', e.target.value)}
+                placeholder="/shorts"
+                className={inputCls}
+              />
+            </div>
+            {onSyncSermons && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setSyncingSermons(true);
+                  try {
+                    await onSyncSermons();
+                  } finally {
+                    setSyncingSermons(false);
+                  }
+                }}
+                disabled={syncingSermons}
+                className="w-full py-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <RefreshCw size={12} className={syncingSermons ? 'animate-spin' : ''} />
+                Sync YouTube Shorts Now
+              </button>
+            )}
+          </div>
+        )}
+
+        {block.type === 'tool_youtube_playlists' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Playlist Display Style</label>
+              <select
+                value={block.data?.displayMode || 'series_grid'}
+                onChange={e => updateData('displayMode', e.target.value)}
+                className={inputCls}
+              >
+                <option value="series_grid">Playlist Cover Cards Grid</option>
+                <option value="tabbed_browser">Interactive Playlist Tabs</option>
+                <option value="stacked_rows">Stacked Playlist Shelves (Rows)</option>
+                <option value="single_playlist">Single Playlist Theater + Episode Queue</option>
+              </select>
+            </div>
+
+            {block.data?.displayMode === 'single_playlist' ? (
+              <div>
+                <label className={labelCls}>Select Playlist</label>
+                <select
+                  value={block.data?.playlistId || ''}
+                  onChange={e => updateData('playlistId', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">First Available Playlist</option>
+                  {youtubePlaylists
+                    .filter(p => !p.hidden)
+                    .map(pl => (
+                      <option key={pl.playlistId} value={pl.playlistId}>
+                        {pl.title} ({pl.itemCount} videos)
+                      </option>
+                    ))}
+                </select>
+              </div>
+            ) : (
+              youtubePlaylists.length > 0 && (
+                <div>
+                  <label className={labelCls}>
+                    Playlists to Show (Leave none checked for all)
+                  </label>
+                  <div className="max-h-40 overflow-y-auto space-y-1 p-2 rounded-lg border border-slate-200 dark:border-slate-700">
+                    {youtubePlaylists
+                      .filter(p => !p.hidden)
+                      .map(pl => {
+                        const chosen: string[] = Array.isArray(block.data?.playlistIds)
+                          ? block.data.playlistIds
+                          : [];
+                        const checked = chosen.includes(pl.playlistId);
+                        return (
+                          <label key={pl.playlistId} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={e => {
+                                const next = e.target.checked
+                                  ? [...chosen, pl.playlistId]
+                                  : chosen.filter(id => id !== pl.playlistId);
+                                updateData('playlistIds', next);
+                              }}
+                            />
+                            <span className="truncate flex-1">{pl.title}</span>
+                            <span className="text-slate-400 shrink-0">{pl.itemCount}</span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )
+            )}
+
+            <div>
+              <label className={labelCls}>Max Videos Per Playlist</label>
+              <input
+                type="number"
+                min={2}
+                max={30}
+                value={block.data?.maxVideosPerPlaylist || 8}
+                onChange={e => updateData('maxVideosPerPlaylist', Number(e.target.value))}
+                className={inputCls}
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={block.data?.showVideoCount !== false}
+                onChange={e => updateData('showVideoCount', e.target.checked)}
+              />
+              Show video count badges
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={block.data?.showDescription !== false}
+                onChange={e => updateData('showDescription', e.target.checked)}
+              />
+              Show playlist descriptions
+            </label>
+
+            {onOpenYoutubePages && (
+              <button
+                type="button"
+                onClick={onOpenYoutubePages}
+                className="w-full py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition"
+              >
+                Toggle Dedicated Playlist Pages &rarr;
               </button>
             )}
           </div>

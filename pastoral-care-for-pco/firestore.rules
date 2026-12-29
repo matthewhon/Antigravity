@@ -49,6 +49,9 @@ rules_version = '2';
 //     draftBlocks, publishedBlocks, updatedAt (server-only via Admin SDK)
 //   - sermons/{sermonId}: id, videoId, title, slug, description, thumbnailUrl, publishedAt,
 //     speaker, series, scripture, durationSec, isShort, youtubeUrl (server-only via Admin SDK)
+//   - youtube_playlists/{playlistId}: id, playlistId, title, slug, description, thumbnailUrl,
+//     itemCount, publishedAt, youtubeUrl, videoIds, hidden, featured, pageEnabled, showInNav
+//     (server-only via Admin SDK)
 //   - snapshots/{snapshotId}: immutable versioned published snapshots v{N} (server-only via Admin SDK)
 // - published_sites/{churchId}: immutable compiled published site snapshot served exclusively
 //   via Express / church-sites Admin SDK + Cloudflare edge cache (server-only)
@@ -1019,6 +1022,10 @@ service cloud.firestore {
       }
 
       match /sermons/{sermonId} {
+        allow read, write: if false;
+      }
+
+      match /youtube_playlists/{playlistId} {
         allow read, write: if false;
       }
 

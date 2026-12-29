@@ -8,8 +8,18 @@ import { getDb } from './firebase';
 import { requireChurchMember, requireSystemAdmin } from './authMiddleware';
 import { assertPublicDns, crawlChurchWebsite } from './siteCrawler';
 import { importDiscoveredMedia } from './siteMediaImporter';
-import { extractStructuredChurchSite, fetchYoutubeSermons } from './siteExtractor';
+import {
+  extractStructuredChurchSite,
+  fetchSingleYoutubeVideo,
+  fetchYoutubeChannelData,
+  fetchYoutubePlaylistByUrl,
+} from './siteExtractor';
 import { assembleChurchSiteDraft, discoverChurchBarnabasTools } from './siteAssembler';
+import {
+  compactSnapshotYoutubeData,
+  reconcileYoutubePagesAndNav,
+  syncChurchYoutubeMedia,
+} from './siteYoutubeManager';
 import { publishChurchSite, listPublishedSnapshots, rollbackChurchSite } from './sitePublisher';
 import {
   addTenantCustomDomain,
@@ -24,6 +34,7 @@ import {
   isValidThemeId,
   normalizeCustomHostname,
   normalizePageSlug,
+  normalizeYoutubeSettings,
   sanitizeSiteBlocks,
   validateExternalCrawlUrl,
 } from '../shared/siteValidation';
@@ -33,6 +44,7 @@ import type {
   SitePublishedSnapshot,
   SiteScanJob,
   SiteSermon,
+  SiteYoutubePlaylist,
 } from '../types/siteBuilder';
 
 async function updateScanJob(jobId: string, patch: Partial<SiteScanJob>): Promise<void> {
@@ -112,17 +124,23 @@ async function executeScanPipeline(
 
     const hostedMediaMap = await importDiscoveredMedia(churchId, mediaCandidates);
 
-    // Step 4: Auto-import YouTube sermons (prioritizing church's existing YouTube Integration setting)
+    // Step 4: Auto-import YouTube sermons, Shorts & playlists (prioritizing church's existing YouTube Integration setting)
     await updateScanJob(jobId, {
       status: 'importing_sermons',
       progress: 76,
-      currentStepMessage: 'Importing sermons from your YouTube Integration channel...',
+      currentStepMessage: 'Importing sermons, Shorts, and playlists from your YouTube channel...',
     });
 
     const ytSource = tools.churchYoutubeChannel || extracted.youtubeChannelUrl || '';
-    const { channelId: youtubeChannelId, sermons } = ytSource
-      ? await fetchYoutubeSermons(ytSource, { excludeShorts: true, maxItems: 45 })
-      : { channelId: null, sermons: [] as SiteSermon[] };
+    const ytData = ytSource
+      ? await fetchYoutubeChannelData(ytSource, { maxLongForm: 45, maxShorts: 24, maxPlaylists: 20 })
+      : {
+          channelId: null,
+          sermons: [] as SiteSermon[],
+          playlists: [] as SiteYoutubePlaylist[],
+          stats: { longFormCount: 0, shortsCount: 0, playlistCount: 0 },
+        };
+    const { channelId: youtubeChannelId, sermons, playlists } = ytData;
 
     // Step 5: Assemble multi-page draft site + auto-bind live Barnabas website tools
     await updateScanJob(jobId, {
@@ -140,6 +158,7 @@ async function executeScanPipeline(
       extracted,
       hostedMediaMap,
       sermons,
+      playlists,
       youtubeChannelId,
       tools,
       themeId: requestedTheme && isValidThemeId(requestedTheme) ? requestedTheme : undefined,
@@ -152,17 +171,25 @@ async function executeScanPipeline(
       currentStepMessage: 'Saving your new website draft and preview link...',
     });
 
-    // Write config, pages, and imported sermons in batches
+    // Write config, pages, imported sermons, and playlists in safe batches
     const siteRef = db.collection('church_sites').doc(churchId);
-    const batch = db.batch();
-    batch.set(siteRef, config, { merge: true });
-    for (const page of pages) {
-      batch.set(siteRef.collection('pages').doc(page.id), page);
+    const writeOps: Array<(b: FirebaseFirestore.WriteBatch) => void> = [
+      b => b.set(siteRef, config, { merge: true }),
+      ...pages.map(page => (b: FirebaseFirestore.WriteBatch) => b.set(siteRef.collection('pages').doc(page.id), page)),
+      ...sermons.map(
+        sermon => (b: FirebaseFirestore.WriteBatch) =>
+          b.set(siteRef.collection('sermons').doc(sermon.id), sermon, { merge: true })
+      ),
+      ...playlists.map(
+        pl => (b: FirebaseFirestore.WriteBatch) =>
+          b.set(siteRef.collection('youtube_playlists').doc(pl.playlistId), pl, { merge: true })
+      ),
+    ];
+    for (let i = 0; i < writeOps.length; i += 380) {
+      const batch = db.batch();
+      for (const op of writeOps.slice(i, i + 380)) op(batch);
+      await batch.commit();
     }
-    for (const sermon of sermons) {
-      batch.set(siteRef.collection('sermons').doc(sermon.id), sermon, { merge: true });
-    }
-    await batch.commit();
 
     // Ensure preview token lookup doc exists for fast O(1) public preview
     await db.collection('site_preview_tokens').doc(config.previewToken).set({
@@ -179,7 +206,9 @@ async function executeScanPipeline(
       stats: {
         pagesCrawled: crawl.pages.length,
         imagesImported: hostedMediaMap.size,
-        sermonsImported: sermons.length,
+        sermonsImported: ytData.stats.longFormCount,
+        shortsImported: ytData.stats.shortsCount,
+        playlistsImported: ytData.stats.playlistCount,
         staffFound: extracted.staff.length,
         ministriesFound: extracted.ministries.length,
         beliefsFound: extracted.beliefs.length,
@@ -319,10 +348,11 @@ export function registerSiteBuilderRoutes(app: Express): void {
       const churchId = String(req.query.churchId || '');
       const db = getDb();
       const siteRef = db.collection('church_sites').doc(churchId);
-      const [siteSnap, pagesSnap, sermonsSnap, tools, snapshots] = await Promise.all([
+      const [siteSnap, pagesSnap, sermonsSnap, playlistsSnap, tools, snapshots] = await Promise.all([
         siteRef.get(),
         siteRef.collection('pages').get(),
-        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(30).get().catch(() => null),
+        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(150).get().catch(() => null),
+        siteRef.collection('youtube_playlists').get().catch(() => null),
         discoverChurchBarnabasTools(churchId),
         listPublishedSnapshots(churchId).catch(() => []),
       ]);
@@ -336,17 +366,27 @@ export function registerSiteBuilderRoutes(app: Express): void {
         ...(d.data() as any),
       }));
 
+      const youtubePlaylists: SiteYoutubePlaylist[] = (playlistsSnap?.docs || [])
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .sort(
+          (a, b) =>
+            Number(Boolean(b.featured)) - Number(Boolean(a.featured)) ||
+            (b.itemCount || 0) - (a.itemCount || 0)
+        );
+
       const rawConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
-      const hydratedConfig =
-        rawConfig && !rawConfig.churchInfo?.youtubeChannelUrl && tools.churchYoutubeChannel
-          ? {
-              ...rawConfig,
-              churchInfo: {
-                ...rawConfig.churchInfo,
-                youtubeChannelUrl: tools.churchYoutubeChannel,
-              },
-            }
-          : rawConfig;
+      const hydratedConfig = rawConfig
+        ? {
+            ...rawConfig,
+            churchInfo: {
+              ...rawConfig.churchInfo,
+              ...(!rawConfig.churchInfo?.youtubeChannelUrl && tools.churchYoutubeChannel
+                ? { youtubeChannelUrl: tools.churchYoutubeChannel }
+                : {}),
+            },
+            youtubeSettings: normalizeYoutubeSettings(rawConfig.youtubeSettings),
+          }
+        : null;
 
       const platformCfg = await getSitePlatformConfig();
 
@@ -355,6 +395,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
         config: hydratedConfig,
         pages,
         sermons,
+        youtubePlaylists,
         tools,
         snapshots,
         platformMeta: {
@@ -386,6 +427,9 @@ export function registerSiteBuilderRoutes(app: Express): void {
       if (patch.themeId && isValidThemeId(patch.themeId)) safePatch.themeId = patch.themeId;
       if (patch.brand && typeof patch.brand === 'object') safePatch.brand = patch.brand;
       if (patch.churchInfo && typeof patch.churchInfo === 'object') safePatch.churchInfo = patch.churchInfo;
+      if (patch.youtubeSettings && typeof patch.youtubeSettings === 'object') {
+        safePatch.youtubeSettings = normalizeYoutubeSettings(patch.youtubeSettings);
+      }
       if (Array.isArray(patch.navigation)) safePatch.navigation = patch.navigation;
       if (Array.isArray(patch.footerColumns)) safePatch.footerColumns = patch.footerColumns;
       if (patch.floatingWidget && typeof patch.floatingWidget === 'object') {
@@ -424,6 +468,8 @@ export function registerSiteBuilderRoutes(app: Express): void {
         title: String(page.title || 'Page').slice(0, 140),
         navLabel: String(page.navLabel || page.title || 'Page').slice(0, 40),
         metaDescription: typeof page.metaDescription === 'string' ? page.metaDescription.slice(0, 320) : '',
+        enabled: pageId === 'home' ? true : page.enabled !== false,
+        ...(page.managedSource && typeof page.managedSource === 'object' ? { managedSource: page.managedSource } : {}),
         showInNav: page.showInNav !== false,
         navOrder: typeof page.navOrder === 'number' ? page.navOrder : 50,
         draftBlocks: sanitizedBlocks,
@@ -516,10 +562,10 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  // ── 8. YouTube Sermon Refresh ─────────────────────────────────────
+  // ── 8. YouTube Sermons, Shorts & Playlists Sync + Page Toggles ────
   app.post('/api/site-builder/sermons/sync', json, requireChurchMember, async (req: Request, res: Response) => {
     try {
-      const { churchId, youtubeChannelUrl, excludeShorts = true } = req.body || {};
+      const { churchId, youtubeChannelUrl, refreshPublishedSnapshot = true } = req.body || {};
       const db = getDb();
       const siteRef = db.collection('church_sites').doc(churchId);
       const [siteSnap, tools] = await Promise.all([
@@ -538,34 +584,157 @@ export function registerSiteBuilderRoutes(app: Express): void {
         });
       }
 
-      const { channelId, sermons } = await fetchYoutubeSermons(channelSource, {
-        excludeShorts: Boolean(excludeShorts),
-        maxItems: 45,
+      const result = await syncChurchYoutubeMedia({
+        churchId,
+        youtubeChannelUrl: channelSource,
+        refreshPublishedSnapshot: Boolean(refreshPublishedSnapshot),
+      });
+
+      return res.json({
+        channelId: result.channelId,
+        count: result.sermons.length,
+        longFormCount: result.stats.longFormCount,
+        shortsCount: result.stats.shortsCount,
+        playlistCount: result.stats.playlistCount,
+        sermons: result.sermons,
+        youtubePlaylists: result.playlists,
+        liveSnapshotUpdated: result.liveSnapshotUpdated,
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to sync YouTube content' });
+    }
+  });
+
+  // Update Homepage Mode + Toggle Sermons / Playlists Hub / Shorts / Per-Playlist Pages & Auto-Reconcile Nav
+  app.put('/api/site-builder/youtube-settings', json, requireChurchMember, async (req: Request, res: Response) => {
+    try {
+      const { churchId, settings = {}, playlistPatchMap = {} } = req.body || {};
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const [siteSnap, pagesSnap, playlistsSnap] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+        siteRef.collection('youtube_playlists').get().catch(() => null),
+      ]);
+
+      if (!siteSnap.exists) {
+        return res.status(404).json({ error: 'Website configuration not found.' });
+      }
+
+      const currentConfig = siteSnap.data() as ChurchSiteConfig;
+      const currentPages: SitePage[] = pagesSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+      const currentPlaylists: SiteYoutubePlaylist[] = (playlistsSnap?.docs || []).map(d => ({
+        id: d.id,
+        ...(d.data() as any),
+      }));
+
+      const reconciled = reconcileYoutubePagesAndNav({
+        config: currentConfig,
+        pages: currentPages,
+        playlists: currentPlaylists,
+        settings,
+        playlistPatchMap,
       });
 
       const batch = db.batch();
-      for (const s of sermons) {
-        batch.set(siteRef.collection('sermons').doc(s.id), s, { merge: true });
+      batch.set(
+        siteRef,
+        {
+          youtubeSettings: reconciled.config.youtubeSettings,
+          navigation: reconciled.config.navigation,
+          footerColumns: reconciled.config.footerColumns,
+          floatingWidget: reconciled.config.floatingWidget,
+          updatedAt: reconciled.config.updatedAt,
+        },
+        { merge: true }
+      );
+
+      const pageById = new Map(reconciled.pages.map(p => [p.id, p]));
+      for (const pageId of reconciled.touchedPageIds) {
+        const pageDoc = pageById.get(pageId);
+        if (pageDoc) {
+          batch.set(siteRef.collection('pages').doc(pageId), pageDoc, { merge: true });
+        }
       }
-      if (channelId) {
+
+      for (const pl of reconciled.playlists) {
         batch.set(
-          siteRef,
+          siteRef.collection('youtube_playlists').doc(pl.playlistId),
           {
-            churchInfo: {
-              ...(siteSnap.data()?.churchInfo || {}),
-              youtubeChannelUrl: channelSource,
-              youtubeChannelId: channelId,
-            },
-            updatedAt: new Date().toISOString(),
+            hidden: Boolean(pl.hidden),
+            featured: Boolean(pl.featured),
+            pageEnabled: Boolean(pl.pageEnabled),
+            showInNav: pl.showInNav !== false,
           },
           { merge: true }
         );
       }
+
       await batch.commit();
 
-      return res.json({ channelId, count: sermons.length, sermons });
+      return res.json({
+        config: reconciled.config,
+        pages: reconciled.pages,
+        youtubePlaylists: reconciled.playlists.sort(
+          (a, b) =>
+            Number(Boolean(b.featured)) - Number(Boolean(a.featured)) ||
+            (b.itemCount || 0) - (a.itemCount || 0)
+        ),
+      });
     } catch (e: any) {
-      return res.status(500).json({ error: e?.message || 'Failed to sync YouTube sermons' });
+      return res.status(500).json({ error: e?.message || 'Failed to update YouTube page settings' });
+    }
+  });
+
+  // Resolve any pasted YouTube video URL/ID (for Highlighted / Pinned Sermon blocks)
+  app.post('/api/site-builder/youtube/resolve-video', json, requireChurchMember, async (req: Request, res: Response) => {
+    try {
+      const { churchId, urlOrId } = req.body || {};
+      const video = await fetchSingleYoutubeVideo(String(urlOrId || ''));
+      if (!video) {
+        return res.status(400).json({ error: 'Please enter a valid YouTube video URL or 11-character video ID.' });
+      }
+      const db = getDb();
+      await db
+        .collection('church_sites')
+        .doc(churchId)
+        .collection('sermons')
+        .doc(video.id)
+        .set(video, { merge: true });
+
+      return res.json({ video });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to resolve YouTube video' });
+    }
+  });
+
+  // Import a specific YouTube playlist by URL/ID (works with API key OR public Atom RSS)
+  app.post('/api/site-builder/youtube/import-playlist', json, requireChurchMember, async (req: Request, res: Response) => {
+    try {
+      const { churchId, urlOrId } = req.body || {};
+      const imported = await fetchYoutubePlaylistByUrl(String(urlOrId || ''));
+      if (!imported) {
+        return res.status(400).json({
+          error: 'Could not import that playlist. Check that the URL contains ?list=... and the playlist is public.',
+        });
+      }
+
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const batch = db.batch();
+      batch.set(
+        siteRef.collection('youtube_playlists').doc(imported.playlist.playlistId),
+        { ...imported.playlist, hidden: false, showInNav: true },
+        { merge: true }
+      );
+      for (const v of imported.videos) {
+        batch.set(siteRef.collection('sermons').doc(v.id), v, { merge: true });
+      }
+      await batch.commit();
+
+      return res.json({ playlist: imported.playlist, videos: imported.videos });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to import YouTube playlist' });
     }
   });
 
@@ -640,10 +809,11 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
 
       const churchId = String(tokenDoc.data()!.churchId);
       const siteRef = db.collection('church_sites').doc(churchId);
-      const [siteSnap, pagesSnap, sermonsSnap] = await Promise.all([
+      const [siteSnap, pagesSnap, sermonsSnap, playlistsSnap] = await Promise.all([
         siteRef.get(),
         siteRef.collection('pages').get(),
-        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(30).get().catch(() => null),
+        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(180).get().catch(() => null),
+        siteRef.collection('youtube_playlists').get().catch(() => null),
       ]);
 
       if (!siteSnap.exists) return res.status(404).json({ error: 'Site not found' });
@@ -651,6 +821,7 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
 
       const pages = pagesSnap.docs
         .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .filter((p: SitePage) => p.id === 'home' || p.slug === '/' || p.enabled !== false)
         .sort((a, b) => (a.navOrder ?? 99) - (b.navOrder ?? 99))
         .map((p: SitePage) => ({
           id: p.id,
@@ -658,15 +829,37 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
           title: p.title,
           navLabel: p.navLabel,
           metaDescription: p.metaDescription,
+          enabled: true,
+          ...(p.managedSource ? { managedSource: p.managedSource } : {}),
           showInNav: p.showInNav,
           navOrder: p.navOrder,
           blocks: p.draftBlocks || [],
         }));
 
-      const sermons: SiteSermon[] = (sermonsSnap?.docs || []).map(d => ({
+      const allSermons: SiteSermon[] = (sermonsSnap?.docs || []).map(d => ({
         id: d.id,
         ...(d.data() as any),
       }));
+
+      const allPlaylists: SiteYoutubePlaylist[] = (playlistsSnap?.docs || [])
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .sort(
+          (a, b) =>
+            Number(Boolean(b.featured)) - Number(Boolean(a.featured)) ||
+            (b.itemCount || 0) - (a.itemCount || 0)
+        );
+
+      const youtubeSettings = normalizeYoutubeSettings(config.youtubeSettings);
+      const pinnedIds: string[] = [];
+      if (youtubeSettings.highlightedVideoId) pinnedIds.push(youtubeSettings.highlightedVideoId);
+      for (const p of pages) {
+        for (const blk of p.blocks || []) {
+          if (blk.type === 'tool_youtube_featured' && blk.data?.videoId) {
+            pinnedIds.push(String(blk.data.videoId));
+          }
+        }
+      }
+      const { sermons, youtubePlaylists } = compactSnapshotYoutubeData(allSermons, allPlaylists, pinnedIds);
 
       const previewSnapshot: SitePublishedSnapshot = {
         version: config.draftVersion || 1,
@@ -676,6 +869,7 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
         themeId: config.themeId,
         brand: config.brand,
         churchInfo: config.churchInfo,
+        youtubeSettings,
         navigation: config.navigation,
         footerColumns: config.footerColumns,
         floatingWidget: config.floatingWidget,
@@ -683,6 +877,7 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
         seo: config.seo,
         pages,
         sermons,
+        youtubePlaylists,
       };
 
       res.set('Cache-Control', 'no-store');

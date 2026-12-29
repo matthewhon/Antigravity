@@ -4,10 +4,15 @@
  */
 import assert from 'node:assert/strict';
 import {
+  extractYoutubePlaylistId,
+  extractYoutubeVideoId,
   isPrivateOrReservedIp,
+  isValidBlockType,
   isValidCustomHostname,
   isValidSubdomain,
   normalizeAndValidateAddress,
+  normalizeYoutubeSettings,
+  slugifyYoutubePlaylist,
   validateExternalCrawlUrl,
   validateExtractedSitePayload,
 } from './siteValidation';
@@ -65,5 +70,41 @@ const payload = validateExtractedSitePayload(
 assert.equal(payload.address.city, 'Rowlett');
 assert.equal(payload.address.state, 'TX');
 assert.equal(payload.legacyRedirects.length, 2);
+
+// 5. YouTube Video / Playlist Extraction, Block Types & Settings Normalization
+assert.equal(isValidBlockType('tool_youtube_featured'), true);
+assert.equal(isValidBlockType('tool_youtube_shorts'), true);
+assert.equal(isValidBlockType('tool_youtube_playlists'), true);
+
+assert.equal(extractYoutubeVideoId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+assert.equal(extractYoutubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42'), 'dQw4w9WgXcQ');
+assert.equal(extractYoutubeVideoId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+assert.equal(extractYoutubeVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+assert.equal(extractYoutubeVideoId('https://www.youtube.com/live/dQw4w9WgXcQ?feature=share'), 'dQw4w9WgXcQ');
+assert.equal(extractYoutubeVideoId('https://evil.example.com/watch?v=dQw4w9WgXcQ'), null);
+
+assert.equal(extractYoutubePlaylistId('PL1234567890abcdef'), 'PL1234567890abcdef');
+assert.equal(
+  extractYoutubePlaylistId('https://www.youtube.com/playlist?list=PL1234567890abcdef'),
+  'PL1234567890abcdef'
+);
+assert.equal(extractYoutubePlaylistId('https://evil.example.com/?list=PL1234567890abcdef'), null);
+
+assert.equal(slugifyYoutubePlaylist('Book of Romans — 2026 Series!'), 'book-of-romans-2026-series');
+
+const normalizedYt = normalizeYoutubeSettings({
+  homepageMode: 'recent_single',
+  highlightedVideoId: 'https://youtu.be/dQw4w9WgXcQ',
+  enableSermonsPage: false,
+  enablePlaylistsHubPage: true,
+  enabledPlaylistPageIds: ['PL1234567890abcdef', 'bad', 'PL1234567890abcdef'],
+});
+assert.equal(normalizedYt.homepageMode, 'recent_single');
+assert.equal(normalizedYt.highlightedVideoId, 'dQw4w9WgXcQ');
+assert.equal(normalizedYt.enableSermonsPage, false);
+assert.equal(normalizedYt.enablePlaylistsHubPage, true);
+assert.deepEqual(normalizedYt.enabledPlaylistPageIds, ['PL1234567890abcdef']);
+assert.equal(normalizedYt.navGrouping, 'watch_dropdown');
+assert.equal(normalizedYt.autoSyncEnabled, true);
 
 console.log('✓ All siteValidation tests passed!');

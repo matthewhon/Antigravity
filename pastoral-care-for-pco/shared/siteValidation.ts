@@ -8,6 +8,7 @@ import type {
   SiteBlock,
   SiteBlockType,
   SiteThemeId,
+  SiteYoutubeSettings,
 } from '../types/siteBuilder';
 
 const VALID_THEMES = new Set<SiteThemeId>([
@@ -33,6 +34,9 @@ const VALID_BLOCK_TYPES = new Set<SiteBlockType>([
   'tool_groups',
   'tool_form',
   'tool_sermons',
+  'tool_youtube_featured',
+  'tool_youtube_shorts',
+  'tool_youtube_playlists',
   'tool_pledge_campaign',
   'tool_newsletter',
   'tool_photo_gallery',
@@ -83,6 +87,112 @@ export function isValidThemeId(val: string): val is SiteThemeId {
 
 export function isValidBlockType(val: string): val is SiteBlockType {
   return VALID_BLOCK_TYPES.has(val as SiteBlockType);
+}
+
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const YOUTUBE_PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+
+export function isValidYoutubeVideoId(id?: string): boolean {
+  return typeof id === 'string' && YOUTUBE_VIDEO_ID_RE.test(id.trim());
+}
+
+export function extractYoutubeVideoId(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (YOUTUBE_VIDEO_ID_RE.test(trimmed)) return trimmed;
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const u = new URL(withProto);
+    const host = u.hostname.toLowerCase();
+    if (!/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(host)) return null;
+    if (host.endsWith('youtu.be')) {
+      const seg = u.pathname.replace(/^\/+/, '').split('/')[0];
+      return YOUTUBE_VIDEO_ID_RE.test(seg) ? seg : null;
+    }
+    const vParam = u.searchParams.get('v');
+    if (vParam && YOUTUBE_VIDEO_ID_RE.test(vParam)) return vParam;
+    const pathMatch = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
+    if (pathMatch) return pathMatch[1];
+  } catch {
+    const fallback = trimmed.match(/(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/);
+    if (fallback) return fallback[1];
+  }
+  return null;
+}
+
+export function isValidYoutubePlaylistId(id?: string): boolean {
+  return typeof id === 'string' && YOUTUBE_PLAYLIST_ID_RE.test(id.trim());
+}
+
+export function extractYoutubePlaylistId(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (/^(?:PL|OL|UU|FL|LL|RD|WL)[A-Za-z0-9_-]{8,62}$/.test(trimmed)) return trimmed;
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const u = new URL(withProto);
+    const host = u.hostname.toLowerCase();
+    if (!/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(host)) return null;
+    const listParam = u.searchParams.get('list');
+    if (listParam && YOUTUBE_PLAYLIST_ID_RE.test(listParam)) return listParam;
+  } catch {
+    const m = trimmed.match(/[?&]list=([A-Za-z0-9_-]{10,64})/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+export function slugifyYoutubePlaylist(title: string, playlistId?: string): string {
+  const base = (title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 52);
+  if (base) return base;
+  const fallbackSuffix = (playlistId || 'playlist').toLowerCase().replace(/[^a-z0-9]/g, '').slice(-8);
+  return `playlist-${fallbackSuffix || 'series'}`;
+}
+
+export function normalizeYoutubeSettings(
+  raw?: Partial<SiteYoutubeSettings> | null
+): SiteYoutubeSettings {
+  const homepageMode =
+    raw?.homepageMode === 'recent_single' ||
+    raw?.homepageMode === 'featured_grid' ||
+    raw?.homepageMode === 'custom'
+      ? raw.homepageMode
+      : 'recent_single';
+
+  const navGrouping = raw?.navGrouping === 'flat' ? 'flat' : 'watch_dropdown';
+
+  const enabledPlaylistPageIds = Array.isArray(raw?.enabledPlaylistPageIds)
+    ? Array.from(
+        new Set(
+          raw.enabledPlaylistPageIds
+            .map(id => String(id || '').trim())
+            .filter(id => isValidYoutubePlaylistId(id))
+        )
+      ).slice(0, 40)
+    : [];
+
+  const highlightedVideoId = extractYoutubeVideoId(raw?.highlightedVideoId) || undefined;
+  const defaultSermonsPlaylistId =
+    raw?.defaultSermonsPlaylistId && isValidYoutubePlaylistId(raw.defaultSermonsPlaylistId)
+      ? raw.defaultSermonsPlaylistId.trim()
+      : undefined;
+
+  return {
+    homepageMode,
+    ...(highlightedVideoId ? { highlightedVideoId } : {}),
+    ...(defaultSermonsPlaylistId ? { defaultSermonsPlaylistId } : {}),
+    enableSermonsPage: raw?.enableSermonsPage !== false,
+    enablePlaylistsHubPage: Boolean(raw?.enablePlaylistsHubPage),
+    enableShortsPage: Boolean(raw?.enableShortsPage),
+    enabledPlaylistPageIds,
+    navGrouping,
+    autoSyncEnabled: raw?.autoSyncEnabled !== false,
+    ...(typeof raw?.lastSyncedAt === 'string' ? { lastSyncedAt: raw.lastSyncedAt } : {}),
+  };
 }
 
 /**

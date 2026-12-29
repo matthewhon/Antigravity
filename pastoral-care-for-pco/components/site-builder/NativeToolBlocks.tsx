@@ -22,13 +22,27 @@ import {
   ArrowRight,
   X,
 } from 'lucide-react';
-import type { SiteBlock, SiteChurchInfo, SiteSermon } from '../../types/siteBuilder';
+import type {
+  SiteBlock,
+  SiteChurchInfo,
+  SiteSermon,
+  SiteYoutubePlaylist,
+  SiteYoutubeSettings,
+} from '../../types/siteBuilder';
+export {
+  NativeSermonsBlock,
+  NativeYoutubeFeaturedBlock,
+  NativeYoutubeShortsBlock,
+  NativeYoutubePlaylistsBlock,
+} from './NativeYoutubeBlocks';
 
 interface ToolBlockProps {
   churchId: string;
   block: SiteBlock;
   churchInfo: SiteChurchInfo;
   sermons: SiteSermon[];
+  youtubePlaylists?: SiteYoutubePlaylist[];
+  youtubeSettings?: SiteYoutubeSettings;
   apiBaseUrl?: string;
   onNavigate?: (href: string) => void;
   editable?: boolean;
@@ -438,213 +452,7 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
   );
 };
 
-// ── 3. YouTube Sermons Archive & Featured Player ─────────────────────────────
-export const NativeSermonsBlock: React.FC<ToolBlockProps> = ({
-  block,
-  sermons,
-  onNavigate,
-}) => {
-  const [activeVideo, setActiveVideo] = useState<SiteSermon | null>(null);
-  const [query, setQuery] = useState('');
-
-  const excludeShorts = block.data?.excludeShorts !== false;
-  const maxItems = Number(block.data?.maxItems || 4);
-  const layout = block.data?.layout || 'featured_grid';
-
-  const visibleSermons = sermons
-    .filter(s => (!excludeShorts || !s.isShort))
-    .filter(s => {
-      if (!query.trim()) return true;
-      const hay = `${s.title} ${s.speaker || ''} ${s.scripture || ''} ${s.series || ''}`.toLowerCase();
-      return hay.includes(query.toLowerCase());
-    })
-    .slice(0, maxItems);
-
-  const featured = visibleSermons[0];
-  const rest = layout === 'featured_grid' ? visibleSermons.slice(1) : visibleSermons;
-
-  return (
-    <div>
-      <SectionHeading block={block} viewAllHref={block.data?.viewAllHref} onNavigate={onNavigate} />
-
-      {layout === 'archive' && sermons.length > 4 && (
-        <div className="relative max-w-md mb-6">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50" />
-          <input
-            type="search"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Search messages by title, speaker, or scripture..."
-            className="w-full pl-10 pr-4 py-2.5 text-sm border outline-none"
-            style={cardStyle}
-          />
-        </div>
-      )}
-
-      {visibleSermons.length === 0 ? (
-        <div className="p-8 border text-center" style={cardStyle}>
-          <Play className="mx-auto mb-3 opacity-50" size={28} />
-          <p className="font-semibold">Connect your YouTube channel to auto-import sermons</p>
-          <p className="text-sm mt-1" style={{ color: 'var(--site-muted)' }}>
-            New sermons appear here automatically the day you post them (Shorts filtered out).
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {/* Featured Latest Sermon */}
-          {layout === 'featured_grid' && featured && (
-            <div
-              className="grid lg:grid-cols-12 overflow-hidden border shadow-sm cursor-pointer group"
-              style={cardStyle}
-              onClick={() => setActiveVideo(featured)}
-            >
-              <div className="lg:col-span-7 relative aspect-video bg-black overflow-hidden">
-                <img
-                  src={featured.thumbnailUrl}
-                  alt={featured.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                />
-                <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                  <span
-                    className="w-16 h-16 rounded-full flex items-center justify-center shadow-lg group-hover:scale-110 transition"
-                    style={primaryBtnStyle}
-                  >
-                    <Play size={26} fill="currentColor" className="ml-1" />
-                  </span>
-                </div>
-              </div>
-              <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center">
-                <span className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--site-primary)' }}>
-                  Latest Message
-                </span>
-                <h3 className="text-2xl font-bold leading-snug mb-3" style={sectionTitleStyle}>
-                  {featured.title}
-                </h3>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mb-4" style={{ color: 'var(--site-muted)' }}>
-                  {featured.speaker && <span>{featured.speaker}</span>}
-                  {featured.publishedAt && (
-                    <span>
-                      {new Date(featured.publishedAt).toLocaleDateString('en-US', {
-                        month: 'long',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
-                    </span>
-                  )}
-                  {featured.scripture && <span className="font-semibold">{featured.scripture}</span>}
-                </div>
-                {featured.description && (
-                  <p className="text-sm line-clamp-3 mb-5" style={{ color: 'var(--site-muted)' }}>
-                    {featured.description}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    setActiveVideo(featured);
-                  }}
-                  className="self-start inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold hover:opacity-90 transition"
-                  style={primaryBtnStyle}
-                >
-                  <Play size={15} fill="currentColor" /> Watch Sermon
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Sermon Cards Grid */}
-          {rest.length > 0 && (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {rest.map(sermon => (
-                <article
-                  key={sermon.id}
-                  onClick={() => setActiveVideo(sermon)}
-                  className="overflow-hidden border cursor-pointer group hover:shadow-md transition flex flex-col"
-                  style={cardStyle}
-                >
-                  <div className="relative aspect-video bg-black overflow-hidden">
-                    <img
-                      src={sermon.thumbnailUrl}
-                      alt={sermon.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                    />
-                    <div className="absolute inset-0 bg-black/20 group-hover:bg-black/35 transition flex items-center justify-center">
-                      <span
-                        className="w-11 h-11 rounded-full flex items-center justify-center shadow"
-                        style={primaryBtnStyle}
-                      >
-                        <Play size={18} fill="currentColor" className="ml-0.5" />
-                      </span>
-                    </div>
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col">
-                    <h4 className="font-bold text-base leading-snug line-clamp-2 mb-1.5">{sermon.title}</h4>
-                    <div className="mt-auto text-xs flex flex-wrap gap-x-3 gap-y-1" style={{ color: 'var(--site-muted)' }}>
-                      {sermon.speaker && <span>{sermon.speaker}</span>}
-                      <span>
-                        {new Date(sermon.publishedAt).toLocaleDateString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })}
-                      </span>
-                      {sermon.scripture && <span className="font-medium">{sermon.scripture}</span>}
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Video Player Modal */}
-      {activeVideo && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={activeVideo.title}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setActiveVideo(null)}
-        >
-          <div
-            className="w-full max-w-4xl overflow-hidden shadow-2xl border"
-            style={cardStyle}
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-5 py-3.5 border-b" style={{ borderColor: 'var(--site-border)' }}>
-              <div className="min-w-0 pr-4">
-                <h3 className="font-bold text-base truncate">{activeVideo.title}</h3>
-                <p className="text-xs" style={{ color: 'var(--site-muted)' }}>
-                  {[activeVideo.speaker, activeVideo.scripture].filter(Boolean).join(' · ')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveVideo(null)}
-                aria-label="Close sermon player"
-                className="p-1.5 rounded-lg hover:bg-black/10 transition"
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="aspect-video bg-black">
-              <iframe
-                src={`https://www.youtube.com/embed/${encodeURIComponent(activeVideo.videoId)}?autoplay=1&rel=0`}
-                title={activeVideo.title}
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
+// (YouTube Sermons, Highlighted Sermon, Shorts & Playlists live in `./NativeYoutubeBlocks.tsx`)
 
 // ── 4. Native Barnabas Form (Custom pco_forms OR Built-In Plan a Visit / Contact) ──
 export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, apiBaseUrl = '' }) => {

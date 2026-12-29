@@ -14,11 +14,14 @@ import {
   purgeCloudflareSiteCache,
 } from './siteDomainService';
 import { getSitePlatformConfig } from './sitePlatformConfig';
+import { compactSnapshotYoutubeData } from './siteYoutubeManager';
+import { normalizeYoutubeSettings } from '../shared/siteValidation';
 import type {
   ChurchSiteConfig,
   SitePage,
   SitePublishedSnapshot,
   SiteSermon,
+  SiteYoutubePlaylist,
 } from '../types/siteBuilder';
 
 const MAX_RETAINED_SNAPSHOTS = 10;
@@ -39,23 +42,45 @@ export async function publishChurchSite(
   }
 
   const config = siteSnap.data() as ChurchSiteConfig;
-  const [pagesSnap, sermonsSnap] = await Promise.all([
+  const [pagesSnap, sermonsSnap, playlistsSnap] = await Promise.all([
     siteRef.collection('pages').get(),
-    siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(50).get().catch(() => null),
+    siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(180).get().catch(() => null),
+    siteRef.collection('youtube_playlists').get().catch(() => null),
   ]);
 
-  const pages: SitePage[] = pagesSnap.docs
+  const allPages: SitePage[] = pagesSnap.docs
     .map(d => ({ id: d.id, ...(d.data() as any) }))
     .sort((a, b) => (a.navOrder ?? 99) - (b.navOrder ?? 99));
 
-  if (pages.length === 0) {
-    throw new Error('Cannot publish a site with zero pages.');
+  const enabledPages = allPages.filter(p => p.id === 'home' || p.slug === '/' || p.enabled !== false);
+
+  if (enabledPages.length === 0) {
+    throw new Error('Cannot publish a site with zero enabled pages.');
   }
 
-  const sermons: SiteSermon[] = (sermonsSnap?.docs || []).map(d => ({
+  const allSermons: SiteSermon[] = (sermonsSnap?.docs || []).map(d => ({
     id: d.id,
     ...(d.data() as any),
   }));
+
+  const allPlaylists: SiteYoutubePlaylist[] = (playlistsSnap?.docs || [])
+    .map(d => ({ id: d.id, ...(d.data() as any) }))
+    .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)) || (b.itemCount || 0) - (a.itemCount || 0));
+
+  const youtubeSettings = normalizeYoutubeSettings(config.youtubeSettings);
+
+  // Collect pinned / highlighted video IDs so they are always retained in the compact snapshot
+  const pinnedVideoIds: string[] = [];
+  if (youtubeSettings.highlightedVideoId) pinnedVideoIds.push(youtubeSettings.highlightedVideoId);
+  for (const p of enabledPages) {
+    for (const blk of p.draftBlocks || []) {
+      if (blk.type === 'tool_youtube_featured' && blk.data?.videoId) {
+        pinnedVideoIds.push(String(blk.data.videoId));
+      }
+    }
+  }
+
+  const { sermons, youtubePlaylists } = compactSnapshotYoutubeData(allSermons, allPlaylists, pinnedVideoIds);
 
   // Ensure subdomain is registered in `site_domains`
   let subdomain = config.subdomain;
@@ -77,22 +102,26 @@ export async function publishChurchSite(
     themeId: config.themeId,
     brand: config.brand,
     churchInfo: config.churchInfo,
+    youtubeSettings,
     navigation: config.navigation,
     footerColumns: config.footerColumns,
     floatingWidget: config.floatingWidget,
     redirects: config.redirects || [],
     seo: config.seo,
-    pages: pages.map(p => ({
+    pages: enabledPages.map(p => ({
       id: p.id,
       slug: p.slug,
       title: p.title,
       navLabel: p.navLabel,
       metaDescription: p.metaDescription,
+      enabled: true,
+      ...(p.managedSource ? { managedSource: p.managedSource } : {}),
       showInNav: p.showInNav,
       navOrder: p.navOrder,
       blocks: Array.isArray(p.draftBlocks) ? p.draftBlocks : [],
     })),
     sermons,
+    youtubePlaylists,
   };
 
   // Atomic batch: write active snapshot, immutable versioned copy, update page publishedBlocks, and mark site live
@@ -111,7 +140,7 @@ export async function publishChurchSite(
     { merge: true }
   );
 
-  for (const page of pages) {
+  for (const page of allPages) {
     batch.set(
       siteRef.collection('pages').doc(page.id),
       { publishedBlocks: page.draftBlocks || [], updatedAt: now },

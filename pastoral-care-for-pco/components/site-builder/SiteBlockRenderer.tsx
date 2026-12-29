@@ -14,7 +14,14 @@ import {
 } from 'lucide-react';
 import { SITE_THEMES } from '../../constants/siteThemes';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
-import type { SiteBlock, SiteChurchInfo, SiteSermon, SiteThemeId } from '../../types/siteBuilder';
+import type {
+  SiteBlock,
+  SiteChurchInfo,
+  SiteSermon,
+  SiteThemeId,
+  SiteYoutubePlaylist,
+  SiteYoutubeSettings,
+} from '../../types/siteBuilder';
 import {
   NativeEventsBlock,
   NativeFormBlock,
@@ -24,6 +31,9 @@ import {
   NativePhotoGalleryBlock,
   NativePledgeBlock,
   NativeSermonsBlock,
+  NativeYoutubeFeaturedBlock,
+  NativeYoutubePlaylistsBlock,
+  NativeYoutubeShortsBlock,
 } from './NativeToolBlocks';
 
 export interface SiteBlockRendererProps {
@@ -32,6 +42,8 @@ export interface SiteBlockRendererProps {
   themeId: SiteThemeId;
   churchInfo: SiteChurchInfo;
   sermons: SiteSermon[];
+  youtubePlaylists?: SiteYoutubePlaylist[];
+  youtubeSettings?: SiteYoutubeSettings;
   apiBaseUrl?: string;
   onNavigate?: (href: string) => void;
   editable?: boolean;
@@ -95,6 +107,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   themeId,
   churchInfo,
   sermons,
+  youtubePlaylists = [],
+  youtubeSettings,
   apiBaseUrl = '',
   onNavigate,
   editable,
@@ -144,7 +158,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
   // Delegate Native Barnabas Website Tool Blocks
   if (block.type.startsWith('tool_')) {
-    const toolProps = { churchId, block, churchInfo, sermons, apiBaseUrl, onNavigate, editable };
+    const toolProps = {
+      churchId,
+      block,
+      churchInfo,
+      sermons,
+      youtubePlaylists,
+      youtubeSettings,
+      apiBaseUrl,
+      onNavigate,
+      editable,
+    };
     switch (block.type) {
       case 'tool_events':
       case 'tool_registrations':
@@ -153,6 +177,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         return <NativeGroupsBlock {...toolProps} />;
       case 'tool_sermons':
         return <NativeSermonsBlock {...toolProps} />;
+      case 'tool_youtube_featured':
+        return <NativeYoutubeFeaturedBlock {...toolProps} />;
+      case 'tool_youtube_shorts':
+        return <NativeYoutubeShortsBlock {...toolProps} />;
+      case 'tool_youtube_playlists':
+        return <NativeYoutubePlaylistsBlock {...toolProps} />;
       case 'tool_form':
         return <NativeFormBlock {...toolProps} />;
       case 'tool_pledge_campaign':

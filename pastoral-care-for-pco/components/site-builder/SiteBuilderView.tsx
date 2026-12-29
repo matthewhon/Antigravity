@@ -52,6 +52,10 @@ import {
   X,
   RefreshCw,
   SlidersHorizontal,
+  Eye,
+  EyeOff,
+  ListVideo,
+  Youtube,
 } from 'lucide-react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
@@ -69,6 +73,8 @@ import type {
   SitePage,
   SiteSermon,
   SiteThemeId,
+  SiteYoutubePlaylist,
+  SiteYoutubeSettings,
 } from '../../types/siteBuilder';
 import { SiteBlockRenderer } from './SiteBlockRenderer';
 import { SiteScannerOnboarding } from './SiteScannerOnboarding';
@@ -213,6 +219,10 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [config, setConfig] = useState<ChurchSiteConfig | null>(null);
   const [pages, setPages] = useState<SitePage[]>([]);
   const [sermons, setSermons] = useState<SiteSermon[]>([]);
+  const [youtubePlaylists, setYoutubePlaylists] = useState<SiteYoutubePlaylist[]>([]);
+  const [savingYoutubeSettings, setSavingYoutubeSettings] = useState(false);
+  const [playlistUrlInput, setPlaylistUrlInput] = useState('');
+  const [importingPlaylist, setImportingPlaylist] = useState(false);
   const [tools, setTools] = useState<StudioToolsInventory>({
     forms: [],
     pledgeCampaigns: [],
@@ -272,6 +282,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       setConfig(data.config || null);
       setPages(Array.isArray(data.pages) ? data.pages : []);
       setSermons(Array.isArray(data.sermons) ? data.sermons : []);
+      setYoutubePlaylists(Array.isArray(data.youtubePlaylists) ? data.youtubePlaylists : []);
       if (data.tools) setTools(data.tools);
       setSnapshots(Array.isArray(data.snapshots) ? data.snapshots : []);
       if (data.platformMeta) setPlatformMeta(data.platformMeta);
@@ -537,18 +548,132 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
         body: JSON.stringify({
           churchId,
           youtubeChannelUrl: config?.churchInfo?.youtubeChannelUrl,
-          excludeShorts: true,
+          refreshPublishedSnapshot: true,
         }),
       });
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || 'YouTube sync failed');
-      setSermons(json.sermons || []);
-      showToast(`Synced ${json.count} YouTube sermons (Shorts filtered out).`);
+      setSermons(Array.isArray(json.sermons) ? json.sermons : []);
+      setYoutubePlaylists(Array.isArray(json.youtubePlaylists) ? json.youtubePlaylists : []);
+      showToast(
+        `Synced ${json.longFormCount ?? json.count} sermons, ${json.shortsCount ?? 0} Shorts, and ${json.playlistCount ?? 0} playlists.`
+      );
     } catch (err: any) {
       showToast(err?.message || 'YouTube sync failed');
     } finally {
       setSyncingYoutube(false);
     }
+  };
+
+  const handleSaveYoutubeSettings = async (
+    settingsPatch: Partial<SiteYoutubeSettings>,
+    playlistPatchMap?: Record<string, Partial<Pick<SiteYoutubePlaylist, 'hidden' | 'featured' | 'pageEnabled' | 'showInNav'>>>
+  ) => {
+    setSavingYoutubeSettings(true);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch('/api/site-builder/youtube-settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          churchId,
+          settings: settingsPatch,
+          playlistPatchMap: playlistPatchMap || {},
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json.error || 'Failed to update YouTube settings');
+      if (json.config) setConfig(json.config);
+      if (Array.isArray(json.pages)) setPages(json.pages);
+      if (Array.isArray(json.youtubePlaylists)) setYoutubePlaylists(json.youtubePlaylists);
+      showToast('Updated YouTube pages & site navigation');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not update YouTube settings');
+    } finally {
+      setSavingYoutubeSettings(false);
+    }
+  };
+
+  const handleResolveYoutubeVideo = async (urlOrId: string): Promise<SiteSermon | null> => {
+    const headers = await getAuthJsonHeaders();
+    const resp = await fetch('/api/site-builder/youtube/resolve-video', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ churchId, urlOrId }),
+    });
+    const json = await resp.json();
+    if (!resp.ok || !json.video) {
+      throw new Error(json.error || 'Could not resolve YouTube video');
+    }
+    const video: SiteSermon = json.video;
+    setSermons(prev => [video, ...prev.filter(s => s.videoId !== video.videoId)]);
+    showToast(`Loaded "${video.title}"`);
+    return video;
+  };
+
+  const handleImportPlaylistUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!playlistUrlInput.trim()) return;
+    setImportingPlaylist(true);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch('/api/site-builder/youtube/import-playlist', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ churchId, urlOrId: playlistUrlInput.trim() }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json.error || 'Playlist import failed');
+      if (json.playlist) {
+        setYoutubePlaylists(prev => [
+          json.playlist,
+          ...prev.filter(p => p.playlistId !== json.playlist.playlistId),
+        ]);
+      }
+      if (Array.isArray(json.videos) && json.videos.length > 0) {
+        setSermons(prev => {
+          const existing = new Set(json.videos.map((v: SiteSermon) => v.videoId));
+          return [...json.videos, ...prev.filter(s => !existing.has(s.videoId))];
+        });
+      }
+      setPlaylistUrlInput('');
+      showToast(`Imported playlist "${json.playlist?.title || 'Playlist'}"`);
+    } catch (err: any) {
+      showToast(err?.message || 'Playlist import failed');
+    } finally {
+      setImportingPlaylist(false);
+    }
+  };
+
+  const handleTogglePageEnabled = async (page: SitePage) => {
+    if (page.id === 'home') return;
+    if (page.managedSource?.kind === 'youtube_sermons') {
+      await handleSaveYoutubeSettings({ enableSermonsPage: page.enabled === false });
+      return;
+    }
+    if (page.managedSource?.kind === 'youtube_playlists_hub') {
+      await handleSaveYoutubeSettings({ enablePlaylistsHubPage: page.enabled === false });
+      return;
+    }
+    if (page.managedSource?.kind === 'youtube_shorts') {
+      await handleSaveYoutubeSettings({ enableShortsPage: page.enabled === false });
+      return;
+    }
+    if (page.managedSource?.kind === 'youtube_playlist' && page.managedSource.playlistId) {
+      await handleSaveYoutubeSettings(
+        {},
+        { [page.managedSource.playlistId]: { pageEnabled: page.enabled === false } }
+      );
+      return;
+    }
+    const updated: SitePage = {
+      ...page,
+      enabled: page.enabled === false,
+      updatedAt: new Date().toISOString(),
+    };
+    setPages(prev => prev.map(p => (p.id === page.id ? updated : p)));
+    await persistPageDraft(updated);
+    showToast(updated.enabled ? `Enabled "${page.title}"` : `Hidden "${page.title}" from live site`);
   };
 
   const handleCreatePage = async (e: React.FormEvent) => {
@@ -617,7 +742,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           >
             {pages.map(p => (
               <option key={p.id} value={p.id}>
-                {p.navLabel || p.title} ({p.slug})
+                {p.navLabel || p.title} ({p.slug}){p.enabled === false ? ' [Hidden]' : ''}
               </option>
             ))}
           </select>
@@ -831,12 +956,206 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
 
             {leftTab === 'pages' && (
               <div className="space-y-4">
+                {/* ── YouTube Homepage Mode & Toggleable Playlist Pages ── */}
+                <div className="p-3 rounded-xl border border-red-200/80 dark:border-red-900/50 bg-red-50/40 dark:bg-red-950/15 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Youtube size={14} className="text-red-600 dark:text-red-400 shrink-0" />
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                        YouTube &amp; Playlist Pages
+                      </span>
+                    </div>
+                    {savingYoutubeSettings && <Loader2 size={12} className="animate-spin text-indigo-500" />}
+                  </div>
+
+                  {/* Homepage Footprint Preset */}
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                      Homepage Sermon Display
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'recent_single', label: 'Single Latest' },
+                          { id: 'featured_grid', label: 'Featured + 3' },
+                          { id: 'custom', label: 'Custom' },
+                        ] as const
+                      ).map(opt => {
+                        const active = (config.youtubeSettings?.homepageMode || 'recent_single') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={savingYoutubeSettings}
+                            onClick={() => handleSaveYoutubeSettings({ homepageMode: opt.id })}
+                            className={`py-1.5 px-1 rounded-lg text-[10px] font-bold border transition ${
+                              active
+                                ? 'border-indigo-500 bg-indigo-600 text-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Extra Media Page Master Toggles */}
+                  <div className="space-y-1.5 pt-1 border-t border-red-200/60 dark:border-red-900/40">
+                    <div className="text-[10px] font-bold text-slate-600 dark:text-slate-400">
+                      Turn On Extra YouTube Pages
+                    </div>
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
+                      <span>Sermons Archive (/sermons)</span>
+                      <input
+                        type="checkbox"
+                        disabled={savingYoutubeSettings}
+                        checked={config.youtubeSettings?.enableSermonsPage !== false}
+                        onChange={e => handleSaveYoutubeSettings({ enableSermonsPage: e.target.checked })}
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
+                      <span>Playlists &amp; Series Hub (/playlists)</span>
+                      <input
+                        type="checkbox"
+                        disabled={savingYoutubeSettings}
+                        checked={Boolean(config.youtubeSettings?.enablePlaylistsHubPage)}
+                        onChange={e => handleSaveYoutubeSettings({ enablePlaylistsHubPage: e.target.checked })}
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
+                      <span>Shorts &amp; Clips (/shorts)</span>
+                      <input
+                        type="checkbox"
+                        disabled={savingYoutubeSettings}
+                        checked={Boolean(config.youtubeSettings?.enableShortsPage)}
+                        onChange={e => handleSaveYoutubeSettings({ enableShortsPage: e.target.checked })}
+                      />
+                    </label>
+                  </div>
+
+                  {/* Nav Grouping Mode */}
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-red-200/60 dark:border-red-900/40">
+                    <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">Header Nav Style</span>
+                    <select
+                      value={config.youtubeSettings?.navGrouping || 'watch_dropdown'}
+                      disabled={savingYoutubeSettings}
+                      onChange={e =>
+                        handleSaveYoutubeSettings({
+                          navGrouping: e.target.value as 'watch_dropdown' | 'flat',
+                        })
+                      }
+                      className="px-2 py-1 text-[10px] font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    >
+                      <option value="watch_dropdown">Watch ▾ Dropdown</option>
+                      <option value="flat">Flat Links</option>
+                    </select>
+                  </div>
+
+                  {/* Dedicated Per-Playlist Pages */}
+                  <div className="space-y-1.5 pt-1 border-t border-red-200/60 dark:border-red-900/40">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                        <ListVideo size={11} /> Individual Playlist Pages ({youtubePlaylists.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleSyncSermons}
+                        disabled={syncingYoutube}
+                        className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 hover:underline"
+                      >
+                        <RefreshCw size={10} className={syncingYoutube ? 'animate-spin' : ''} /> Sync
+                      </button>
+                    </div>
+
+                    {youtubePlaylists.length === 0 ? (
+                      <p className="text-[10px] text-slate-500 leading-snug">
+                        Click Sync to import channel playlists, or paste a playlist URL below.
+                      </p>
+                    ) : (
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+                        {youtubePlaylists.map(pl => {
+                          const isPageOn = Boolean(pl.pageEnabled);
+                          return (
+                            <div
+                              key={pl.playlistId}
+                              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[11px] font-bold truncate" title={pl.title}>
+                                  {pl.title}
+                                </div>
+                                <div className="text-[9px] text-slate-500 flex items-center gap-1.5">
+                                  <span>{pl.itemCount || pl.videoIds.length} videos</span>
+                                  {isPageOn && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const found = pages.find(
+                                          p =>
+                                            p.managedSource?.playlistId === pl.playlistId ||
+                                            p.slug === `/playlists/${pl.slug}`
+                                        );
+                                        if (found) {
+                                          setActivePageId(found.id);
+                                          setSelectedBlockId(null);
+                                        }
+                                      }}
+                                      className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
+                                    >
+                                      Edit page
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <label className="inline-flex items-center gap-1 text-[10px] font-bold shrink-0 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  disabled={savingYoutubeSettings}
+                                  checked={isPageOn}
+                                  onChange={e =>
+                                    handleSaveYoutubeSettings(
+                                      {},
+                                      { [pl.playlistId]: { pageEnabled: e.target.checked, showInNav: true } }
+                                    )
+                                  }
+                                />
+                                <span>Page</span>
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Manual Playlist URL Import */}
+                    <form onSubmit={handleImportPlaylistUrl} className="flex gap-1 pt-1">
+                      <input
+                        type="text"
+                        value={playlistUrlInput}
+                        onChange={e => setPlaylistUrlInput(e.target.value)}
+                        placeholder="Paste playlist URL (?list=...)"
+                        className="flex-1 min-w-0 px-2 py-1 text-[10px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      />
+                      <button
+                        type="submit"
+                        disabled={importingPlaylist || !playlistUrlInput.trim()}
+                        className="px-2 py-1 rounded-lg bg-slate-800 dark:bg-slate-700 text-white text-[10px] font-bold shrink-0 disabled:opacity-50"
+                      >
+                        {importingPlaylist ? '...' : 'Add'}
+                      </button>
+                    </form>
+                  </div>
+                </div>
+
+                {/* ── Standard Pages List (with Enable/Hide toggle) ── */}
                 <form onSubmit={handleCreatePage} className="flex gap-1.5">
                   <input
                     type="text"
                     value={newPageTitle}
                     onChange={e => setNewPageTitle(e.target.value)}
-                    placeholder="New page title..."
+                    placeholder="New custom page title..."
                     className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
                   />
                   <button
@@ -849,44 +1168,67 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                 </form>
 
                 <div className="space-y-1.5">
-                  {pages.map(p => (
-                    <div
-                      key={p.id}
-                      onClick={() => {
-                        setActivePageId(p.id);
-                        setSelectedBlockId(null);
-                      }}
-                      className={`p-2.5 rounded-xl border cursor-pointer flex items-center justify-between gap-2 transition ${
-                        activePage?.id === p.id
-                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
-                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">{p.navLabel || p.title}</div>
-                        <div className="text-[10px] font-mono text-slate-500 truncate">{p.slug}</div>
+                  {pages.map(p => {
+                    const isHidden = p.enabled === false;
+                    return (
+                      <div
+                        key={p.id}
+                        onClick={() => {
+                          setActivePageId(p.id);
+                          setSelectedBlockId(null);
+                        }}
+                        className={`p-2.5 rounded-xl border cursor-pointer flex items-center justify-between gap-2 transition ${
+                          activePage?.id === p.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
+                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                        } ${isHidden ? 'opacity-60' : ''}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate flex items-center gap-1.5">
+                            <span className="truncate">{p.navLabel || p.title}</span>
+                            {isHidden && (
+                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                                Off
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 truncate">{p.slug}</div>
+                        </div>
+                        {p.id !== 'home' && (
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                handleTogglePageEnabled(p);
+                              }}
+                              title={isHidden ? 'Turn page ON (show on live site)' : 'Turn page OFF (hide from live site)'}
+                              className="p-1 text-slate-400 hover:text-indigo-600"
+                            >
+                              {isHidden ? <EyeOff size={12} /> : <Eye size={12} />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async e => {
+                                e.stopPropagation();
+                                if (!confirm(`Delete page "${p.title}"?`)) return;
+                                const headers = await getAuthJsonHeaders();
+                                await fetch(
+                                  `/api/site-builder/pages/${encodeURIComponent(p.id)}?churchId=${encodeURIComponent(churchId)}`,
+                                  { method: 'DELETE', headers }
+                                );
+                                setPages(prev => prev.filter(item => item.id !== p.id));
+                                if (activePageId === p.id) setActivePageId('home');
+                              }}
+                              className="p-1 text-slate-400 hover:text-red-500"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      {p.id !== 'home' && (
-                        <button
-                          type="button"
-                          onClick={async e => {
-                            e.stopPropagation();
-                            if (!confirm(`Delete page "${p.title}"?`)) return;
-                            const headers = await getAuthJsonHeaders();
-                            await fetch(
-                              `/api/site-builder/pages/${encodeURIComponent(p.id)}?churchId=${encodeURIComponent(churchId)}`,
-                              { method: 'DELETE', headers }
-                            );
-                            setPages(prev => prev.filter(item => item.id !== p.id));
-                            if (activePageId === p.id) setActivePageId('home');
-                          }}
-                          className="p-1 text-slate-400 hover:text-red-500"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1115,7 +1457,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                   />
                 </div>
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                  <label className="block text-[11px] font-bold">YouTube Channel (Auto-Sermon Sync)</label>
+                  <label className="block text-[11px] font-bold">YouTube Channel (Auto-Sermon &amp; Playlist Sync)</label>
                   <p className="text-[10px] text-slate-500">
                     Automatically pulled from your Church Settings &rarr; YouTube Integration when configured.
                   </p>
@@ -1132,6 +1474,14 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     placeholder="https://www.youtube.com/@yourchurch"
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
                   />
+                  <label className="flex items-center justify-between gap-2 text-[11px] font-medium pt-0.5">
+                    <span>Auto-refresh published site every 4h</span>
+                    <input
+                      type="checkbox"
+                      checked={config.youtubeSettings?.autoSyncEnabled !== false}
+                      onChange={e => handleSaveYoutubeSettings({ autoSyncEnabled: e.target.checked })}
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={handleSyncSermons}
@@ -1139,7 +1489,14 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     className="w-full py-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold inline-flex items-center justify-center gap-1.5"
                   >
                     <RefreshCw size={12} className={syncingYoutube ? 'animate-spin' : ''} />
-                    Sync Sermons ({sermons.length} imported)
+                    Sync YouTube ({sermons.filter(s => !s.isShort).length} sermons · {sermons.filter(s => s.isShort).length} Shorts · {youtubePlaylists.length} playlists)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeftTab('pages')}
+                    className="w-full py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Toggle Homepage Mode &amp; Playlist Pages &rarr;
                   </button>
                 </div>
               </div>
@@ -1198,7 +1555,10 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               </div>
               <div className="hidden sm:flex items-center gap-4 text-xs font-semibold opacity-90">
                 {config.navigation.map(n => (
-                  <span key={n.id}>{n.label}</span>
+                  <span key={n.id}>
+                    {n.label}
+                    {Array.isArray(n.children) && n.children.length > 0 ? ' ▾' : ''}
+                  </span>
                 ))}
               </div>
             </div>
@@ -1244,6 +1604,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                         themeId={config.themeId}
                         churchInfo={config.churchInfo}
                         sermons={sermons}
+                        youtubePlaylists={youtubePlaylists}
+                        youtubeSettings={config.youtubeSettings}
                         editable
                         onInlineTextChange={handleInlineTextChange}
                         onRequestImagePicker={handleOpenMediaPicker}
@@ -1270,6 +1632,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             churchName={config.brand.churchName}
             block={selectedBlock}
             tools={tools}
+            sermons={sermons}
+            youtubePlaylists={youtubePlaylists}
             onChange={handleUpdateBlock}
             onDelete={() => {
               if (!activePage) return;
@@ -1279,6 +1643,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             onClose={() => setSelectedBlockId(null)}
             onOpenMediaPicker={targetPath => handleOpenMediaPicker(selectedBlock.id, targetPath)}
             onSyncSermons={handleSyncSermons}
+            onOpenYoutubePages={() => setLeftTab('pages')}
+            onResolveYoutubeVideo={handleResolveYoutubeVideo}
           />
         )}
       </div>

@@ -22,6 +22,9 @@ export type NativeToolBlockType =
   | 'tool_groups'
   | 'tool_form'
   | 'tool_sermons'
+  | 'tool_youtube_featured'
+  | 'tool_youtube_shorts'
+  | 'tool_youtube_playlists'
   | 'tool_pledge_campaign'
   | 'tool_newsletter'
   | 'tool_photo_gallery'
@@ -91,12 +94,19 @@ export interface SiteBlock {
   data: Record<string, any>;
 }
 
+export interface SitePageManagedSource {
+  kind: 'youtube_sermons' | 'youtube_playlists_hub' | 'youtube_shorts' | 'youtube_playlist';
+  playlistId?: string;
+}
+
 export interface SitePage {
   id: string;
-  slug: string; // e.g. '/', '/visit', '/sermons', '/about', '/events', '/ministries', '/groups', '/staff', '/contact'
+  slug: string; // e.g. '/', '/visit', '/sermons', '/playlists', '/shorts', '/playlists/:slug', '/about', '/events', '/ministries', '/groups', '/staff', '/contact'
   title: string;
   navLabel?: string;
   metaDescription?: string;
+  enabled?: boolean; // Defaults to true; false hides page from live site, nav, footer, and sitemap without losing edits
+  managedSource?: SitePageManagedSource;
   showInNav: boolean;
   navOrder: number;
   draftBlocks: SiteBlock[];
@@ -147,12 +157,20 @@ export interface SiteChurchInfo {
   youtubeChannelId?: string;
 }
 
+export interface SiteNavChildItem {
+  id: string;
+  label: string;
+  href: string;
+  isExternal?: boolean;
+}
+
 export interface SiteNavItem {
   id: string;
   label: string;
   href: string;
   isExternal?: boolean;
   isCta?: boolean;
+  children?: SiteNavChildItem[];
 }
 
 export interface SiteFloatingWidget {
@@ -202,6 +220,39 @@ export interface SiteSeoConfig {
   googleSiteVerification?: string;
 }
 
+export type SiteYoutubeHomepageMode = 'recent_single' | 'featured_grid' | 'custom';
+export type SiteYoutubeNavGrouping = 'watch_dropdown' | 'flat';
+
+export interface SiteYoutubeSettings {
+  homepageMode: SiteYoutubeHomepageMode;
+  highlightedVideoId?: string;
+  defaultSermonsPlaylistId?: string;
+  enableSermonsPage: boolean;
+  enablePlaylistsHubPage: boolean;
+  enableShortsPage: boolean;
+  enabledPlaylistPageIds: string[];
+  navGrouping: SiteYoutubeNavGrouping;
+  autoSyncEnabled: boolean;
+  lastSyncedAt?: string;
+}
+
+export interface SiteYoutubePlaylist {
+  id: string;            // YouTube playlistId (PL...)
+  playlistId: string;
+  title: string;
+  slug: string;          // e.g. 'book-of-romans'
+  description?: string;
+  thumbnailUrl?: string;
+  itemCount: number;
+  publishedAt?: string;
+  youtubeUrl: string;
+  videoIds: string[];    // Ordered video IDs cached in snapshot
+  hidden?: boolean;      // Hide from playlists gallery/hub
+  featured?: boolean;    // Highlight at top of playlists hub
+  pageEnabled?: boolean; // Toggle ON to expose dedicated /playlists/:slug page
+  showInNav?: boolean;   // Toggle ON to include in nav / Watch dropdown
+}
+
 export interface ChurchSiteConfig {
   churchId: string;
   status: 'draft' | 'published';
@@ -209,6 +260,7 @@ export interface ChurchSiteConfig {
   themeId: SiteThemeId;
   brand: SiteBrandConfig;
   churchInfo: SiteChurchInfo;
+  youtubeSettings?: SiteYoutubeSettings;
   navigation: SiteNavItem[];
   footerColumns?: Array<{
     title: string;
@@ -240,6 +292,9 @@ export interface SiteSermon {
   scripture?: string;
   durationSec?: number;
   isShort?: boolean;
+  isLivestream?: boolean;
+  playlistIds?: string[];
+  viewCount?: number;
   youtubeUrl: string;
 }
 
@@ -252,6 +307,7 @@ export interface SitePublishedSnapshot {
   themeId: SiteThemeId;
   brand: SiteBrandConfig;
   churchInfo: SiteChurchInfo;
+  youtubeSettings?: SiteYoutubeSettings;
   navigation: SiteNavItem[];
   footerColumns?: ChurchSiteConfig['footerColumns'];
   floatingWidget: SiteFloatingWidget;
@@ -263,11 +319,14 @@ export interface SitePublishedSnapshot {
     title: string;
     navLabel?: string;
     metaDescription?: string;
+    enabled?: boolean;
+    managedSource?: SitePageManagedSource;
     showInNav: boolean;
     navOrder: number;
     blocks: SiteBlock[];
   }>;
   sermons: SiteSermon[];
+  youtubePlaylists?: SiteYoutubePlaylist[];
 }
 
 export type SiteScanStatus =
@@ -293,6 +352,8 @@ export interface SiteScanJob {
     pagesCrawled: number;
     imagesImported: number;
     sermonsImported: number;
+    shortsImported?: number;
+    playlistsImported?: number;
     staffFound: number;
     ministriesFound: number;
     beliefsFound: number;
