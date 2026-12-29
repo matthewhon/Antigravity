@@ -1,0 +1,1371 @@
+/**
+ * Full-Featured WYSIWYG Church Website Studio:
+ * - AI Website Scanner onboarding & re-scan
+ * - Click-to-edit inline text & click-to-swap images (File Manager + direct upload)
+ * - @dnd-kit drag-and-drop section reordering + hover toolbar
+ * - Native Barnabas Website Tool Blocks palette (Events, Groups, Forms, Sermons, Pledges, Newsletter, Galleries)
+ * - 5 lossless switchable themes + brand tokens + Floating Welcome Mat config
+ * - Undo/Redo stack, Desktop/Tablet/Mobile viewport preview, Shareable Preview Link, Immutable Publish & Domains
+ */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
+  Sparkles,
+  Layers,
+  FileText,
+  Palette,
+  Building2,
+  Globe,
+  Monitor,
+  Tablet,
+  Smartphone,
+  Undo2,
+  Redo2,
+  ExternalLink,
+  Rocket,
+  Save,
+  Loader2,
+  Plus,
+  GripVertical,
+  Copy,
+  Trash2,
+  ChevronUp,
+  ChevronDown,
+  CheckCircle2,
+  Upload,
+  X,
+  RefreshCw,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
+import { db, storage } from '../../services/firebase';
+import { getAuthJsonHeaders } from '../../services/authHeaders';
+import {
+  getSiteThemeCssVars,
+  getThemeGoogleFontsUrl,
+  SITE_BLOCK_CATALOG,
+  SITE_THEME_LIST,
+} from '../../constants/siteThemes';
+import type {
+  ChurchSiteConfig,
+  SiteBlock,
+  SitePage,
+  SiteSermon,
+  SiteThemeId,
+} from '../../types/siteBuilder';
+import { SiteBlockRenderer } from './SiteBlockRenderer';
+import { SiteScannerOnboarding } from './SiteScannerOnboarding';
+import { SiteDomainsPanel } from './SiteDomainsPanel';
+import { BlockInspectorPanel, type StudioToolsInventory } from './BlockInspectorPanel';
+
+interface SiteBuilderViewProps {
+  churchId: string;
+  churchName?: string;
+}
+
+type LeftRailTab = 'sections' | 'pages' | 'design' | 'info' | 'domains';
+
+interface SortableBlockWrapperProps {
+  block: SiteBlock;
+  selected: boolean;
+  index: number;
+  total: number;
+  onSelect: () => void;
+  onMove: (delta: -1 | 1) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  children: React.ReactNode;
+}
+
+const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
+  block,
+  selected,
+  index,
+  total,
+  onSelect,
+  onMove,
+  onDuplicate,
+  onDelete,
+  children,
+}) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: block.id,
+  });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.55 : block.visible === false ? 0.4 : 1,
+  };
+
+  const isHero = block.type === 'hero';
+  const sectionBg =
+    block.variant === 'alt'
+      ? 'var(--site-surface-alt)'
+      : block.variant === 'dark'
+      ? 'var(--site-footer-bg)'
+      : 'transparent';
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        ...style,
+        background: isHero ? 'transparent' : sectionBg,
+        color: block.variant === 'dark' ? 'var(--site-footer-fg)' : undefined,
+      }}
+      onClick={onSelect}
+      className={`relative group transition ${
+        isHero ? 'py-6 px-4 sm:px-6' : 'py-12 px-4 sm:px-6'
+      } ${
+        selected
+          ? 'ring-2 ring-indigo-500 ring-inset'
+          : 'hover:ring-2 hover:ring-indigo-400/50 hover:ring-inset'
+      }`}
+    >
+      {/* Floating Section Controls */}
+      <div
+        onClick={e => e.stopPropagation()}
+        className={`absolute top-2.5 left-4 z-20 flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/90 text-white shadow-lg backdrop-blur-sm transition ${
+          selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+        }`}
+      >
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          className="p-1 rounded hover:bg-white/15 cursor-grab active:cursor-grabbing"
+          title="Drag to reorder"
+        >
+          <GripVertical size={13} />
+        </button>
+        <span className="text-[10px] font-bold uppercase tracking-wider px-1 text-indigo-300">
+          {block.type.replace(/^tool_/, '⚡ ').replace(/_/g, ' ')}
+        </span>
+        <button
+          type="button"
+          disabled={index === 0}
+          onClick={() => onMove(-1)}
+          className="p-1 rounded hover:bg-white/15 disabled:opacity-30"
+          title="Move up"
+        >
+          <ChevronUp size={13} />
+        </button>
+        <button
+          type="button"
+          disabled={index === total - 1}
+          onClick={() => onMove(1)}
+          className="p-1 rounded hover:bg-white/15 disabled:opacity-30"
+          title="Move down"
+        >
+          <ChevronDown size={13} />
+        </button>
+        <button
+          type="button"
+          onClick={onDuplicate}
+          className="p-1 rounded hover:bg-white/15"
+          title="Duplicate section"
+        >
+          <Copy size={12} />
+        </button>
+        <button
+          type="button"
+          onClick={onSelect}
+          className="p-1 rounded hover:bg-white/15"
+          title="Configure section"
+        >
+          <SlidersHorizontal size={12} />
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          className="p-1 rounded hover:bg-red-500/80 text-red-300 hover:text-white"
+          title="Delete section"
+        >
+          <Trash2 size={12} />
+        </button>
+      </div>
+
+      <div className="max-w-6xl mx-auto">{children}</div>
+    </div>
+  );
+};
+
+export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, churchName }) => {
+  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState<ChurchSiteConfig | null>(null);
+  const [pages, setPages] = useState<SitePage[]>([]);
+  const [sermons, setSermons] = useState<SiteSermon[]>([]);
+  const [tools, setTools] = useState<StudioToolsInventory>({
+    forms: [],
+    pledgeCampaigns: [],
+    newsletterWidgets: [],
+    photoAlbums: [],
+  });
+  const [snapshots, setSnapshots] = useState<Array<{ version: number; publishedAt: string; themeId: string; pageCount: number }>>([]);
+  const [platformMeta, setPlatformMeta] = useState({ subdomainBase: 'barnabassites.com', cnameTarget: 'sites.barnabassites.com' });
+
+  const [activePageId, setActivePageId] = useState<string>('home');
+  const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
+  const [leftTab, setLeftTab] = useState<LeftRailTab>('sections');
+  const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [showRescanModal, setShowRescanModal] = useState(false);
+
+  // Undo/Redo history for active page's blocks
+  const [historyPast, setHistoryPast] = useState<SiteBlock[][]>([]);
+  const [historyFuture, setHistoryFuture] = useState<SiteBlock[][]>([]);
+
+  // Save / Publish states
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [toast, setToast] = useState<string>('');
+  const [newPageTitle, setNewPageTitle] = useState('');
+  const [creatingPage, setCreatingPage] = useState(false);
+  const [syncingYoutube, setSyncingYoutube] = useState(false);
+
+  // Unified Media Picker modal state
+  const [mediaPickerTarget, setMediaPickerTarget] = useState<{
+    blockId: string; // '__logo__' when picking site logo
+    targetPath: string;
+  } | null>(null);
+  const [tenantImages, setTenantImages] = useState<Array<{ id: string; name: string; url: string }>>([]);
+  const [mediaUrlInput, setMediaUrlInput] = useState('');
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 4000);
+  };
+
+  const loadStudio = useCallback(async () => {
+    setLoading(true);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch(`/api/site-builder/site?churchId=${encodeURIComponent(churchId)}`, { headers });
+      if (!resp.ok) throw new Error('Failed to load Website Studio');
+      const data = await resp.json();
+      setConfig(data.config || null);
+      setPages(Array.isArray(data.pages) ? data.pages : []);
+      setSermons(Array.isArray(data.sermons) ? data.sermons : []);
+      if (data.tools) setTools(data.tools);
+      setSnapshots(Array.isArray(data.snapshots) ? data.snapshots : []);
+      if (data.platformMeta) setPlatformMeta(data.platformMeta);
+      if (Array.isArray(data.pages) && data.pages.length > 0) {
+        setActivePageId(prev =>
+          data.pages.some((p: SitePage) => p.id === prev) ? prev : data.pages[0].id
+        );
+      }
+    } catch (err) {
+      console.error('[SiteBuilder] Load error:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [churchId]);
+
+  useEffect(() => {
+    loadStudio();
+  }, [loadStudio]);
+
+  // Load Google Fonts dynamically when theme changes
+  useEffect(() => {
+    if (!config?.themeId) return;
+    const href = getThemeGoogleFontsUrl(config.themeId);
+    const id = `barnabas-site-font-${config.themeId}`;
+    if (!document.getElementById(id)) {
+      const link = document.createElement('link');
+      link.id = id;
+      link.rel = 'stylesheet';
+      link.href = href;
+      document.head.appendChild(link);
+    }
+  }, [config?.themeId]);
+
+  const activePage = useMemo(
+    () => pages.find(p => p.id === activePageId) || pages[0] || null,
+    [pages, activePageId]
+  );
+
+  const selectedBlock = useMemo(
+    () => activePage?.draftBlocks.find(b => b.id === selectedBlockId) || null,
+    [activePage, selectedBlockId]
+  );
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  const persistPageDraft = useCallback(
+    async (pageToSave: SitePage) => {
+      setSaving(true);
+      try {
+        const headers = await getAuthJsonHeaders();
+        await fetch(`/api/site-builder/pages/${encodeURIComponent(pageToSave.id)}`, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ churchId, page: pageToSave }),
+        });
+        setDirty(false);
+      } catch (err) {
+        console.error('[SiteBuilder] Failed saving draft page:', err);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [churchId]
+  );
+
+  const persistConfigPatch = useCallback(
+    async (patch: Partial<ChurchSiteConfig>) => {
+      setSaving(true);
+      try {
+        const headers = await getAuthJsonHeaders();
+        const resp = await fetch('/api/site-builder/config', {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ churchId, patch }),
+        });
+        const json = await resp.json();
+        if (resp.ok && json.config) setConfig(json.config);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [churchId]
+  );
+
+  const commitPageBlocks = (nextBlocks: SiteBlock[], recordHistory = true) => {
+    if (!activePage) return;
+    if (recordHistory) {
+      setHistoryPast(prev => [...prev.slice(-24), activePage.draftBlocks]);
+      setHistoryFuture([]);
+    }
+    const updatedPage: SitePage = { ...activePage, draftBlocks: nextBlocks, updatedAt: new Date().toISOString() };
+    setPages(prev => prev.map(p => (p.id === updatedPage.id ? updatedPage : p)));
+    setDirty(true);
+
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      persistPageDraft(updatedPage);
+    }, 900);
+  };
+
+  const handleUndo = () => {
+    if (!activePage || historyPast.length === 0) return;
+    const prevBlocks = historyPast[historyPast.length - 1];
+    setHistoryPast(p => p.slice(0, -1));
+    setHistoryFuture(f => [activePage.draftBlocks, ...f.slice(0, 24)]);
+    commitPageBlocks(prevBlocks, false);
+  };
+
+  const handleRedo = () => {
+    if (!activePage || historyFuture.length === 0) return;
+    const nextBlocks = historyFuture[0];
+    setHistoryFuture(f => f.slice(1));
+    setHistoryPast(p => [...p, activePage.draftBlocks]);
+    commitPageBlocks(nextBlocks, false);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    if (!activePage) return;
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = activePage.draftBlocks.findIndex(b => b.id === active.id);
+    const newIndex = activePage.draftBlocks.findIndex(b => b.id === over.id);
+    if (oldIndex < 0 || newIndex < 0) return;
+    commitPageBlocks(arrayMove(activePage.draftBlocks, oldIndex, newIndex));
+  };
+
+  const handleInsertBlock = (block: SiteBlock) => {
+    if (!activePage) return;
+    const idx = selectedBlockId
+      ? activePage.draftBlocks.findIndex(b => b.id === selectedBlockId)
+      : activePage.draftBlocks.length - 1;
+    const insertAt = idx >= 0 ? idx + 1 : activePage.draftBlocks.length;
+    const next = [...activePage.draftBlocks];
+    next.splice(insertAt, 0, block);
+    commitPageBlocks(next);
+    setSelectedBlockId(block.id);
+    showToast(`Added "${block.heading || block.type.replace(/_/g, ' ')}" section`);
+  };
+
+  const handleUpdateBlock = (updated: SiteBlock) => {
+    if (!activePage) return;
+    commitPageBlocks(activePage.draftBlocks.map(b => (b.id === updated.id ? updated : b)));
+  };
+
+  const handleInlineTextChange = (
+    blockId: string,
+    field: 'eyebrow' | 'heading' | 'subheading' | 'body',
+    value: string
+  ) => {
+    if (!activePage) return;
+    commitPageBlocks(
+      activePage.draftBlocks.map(b => {
+        if (b.id !== blockId) return b;
+        if (field === 'body') return { ...b, data: { ...(b.data || {}), body: value } };
+        return { ...b, [field]: value };
+      })
+    );
+  };
+
+  const handleOpenMediaPicker = async (blockId: string, targetPath: string) => {
+    setMediaPickerTarget({ blockId, targetPath });
+    setMediaUrlInput('');
+    try {
+      const q = query(collection(db, 'tenant_files'), where('churchId', '==', churchId));
+      const snap = await getDocs(q);
+      const imgs = snap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .filter((f: any) => f.url && (!f.mimeType || String(f.mimeType).startsWith('image/')))
+        .slice(0, 40)
+        .map((f: any) => ({ id: f.id, name: f.name || 'Image', url: f.url }));
+      setTenantImages(imgs);
+    } catch {
+      setTenantImages([]);
+    }
+  };
+
+  const applyPickedImageUrl = (url: string) => {
+    if (!mediaPickerTarget || !url.trim()) return;
+    const cleanUrl = url.trim();
+    if (mediaPickerTarget.blockId === '__logo__' && config) {
+      const nextBrand = { ...config.brand, logoUrl: cleanUrl };
+      setConfig({ ...config, brand: nextBrand });
+      persistConfigPatch({ brand: nextBrand });
+      setMediaPickerTarget(null);
+      return;
+    }
+    if (!activePage) return;
+    const { blockId, targetPath } = mediaPickerTarget;
+    commitPageBlocks(
+      activePage.draftBlocks.map(b => {
+        if (b.id !== blockId) return b;
+        const nextData = { ...(b.data || {}) };
+        if (targetPath.startsWith('images.')) {
+          const idx = Number(targetPath.split('.')[1] || 0);
+          const arr = Array.isArray(nextData.images) ? [...nextData.images] : [];
+          arr[idx] = cleanUrl;
+          nextData.images = arr;
+        } else if (targetPath.startsWith('items.')) {
+          const [, idxStr, key] = targetPath.split('.');
+          const idx = Number(idxStr);
+          const items = Array.isArray(nextData.items) ? [...nextData.items] : [];
+          if (items[idx]) items[idx] = { ...items[idx], [key || 'imageUrl']: cleanUrl };
+          nextData.items = items;
+        }
+        return { ...b, data: nextData };
+      })
+    );
+    setMediaPickerTarget(null);
+  };
+
+  const handleFileUpload = async (file: File) => {
+    setUploadingMedia(true);
+    try {
+      const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const path = `tenants/${churchId}/site-media/uploads/${safeName}`;
+      const ref = storageRef(storage, path);
+      await new Promise<void>((resolve, reject) => {
+        const task = uploadBytesResumable(ref, file);
+        task.on('state_changed', undefined, reject, () => resolve());
+      });
+      const url = await getDownloadURL(ref);
+      applyPickedImageUrl(url);
+      showToast('Photo uploaded and placed on page');
+    } catch (err: any) {
+      showToast(err?.message || 'Upload failed');
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    if (!activePage) return;
+    setPublishing(true);
+    try {
+      if (dirty) await persistPageDraft(activePage);
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch('/api/site-builder/publish', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ churchId }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json.error || 'Publish failed');
+      await loadStudio();
+      showToast(`Published v${json.snapshot.version} live! (${json.liveUrl})`);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to publish');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleSyncSermons = async () => {
+    setSyncingYoutube(true);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch('/api/site-builder/sermons/sync', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          churchId,
+          youtubeChannelUrl: config?.churchInfo?.youtubeChannelUrl,
+          excludeShorts: true,
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json.error || 'YouTube sync failed');
+      setSermons(json.sermons || []);
+      showToast(`Synced ${json.count} YouTube sermons (Shorts filtered out).`);
+    } catch (err: any) {
+      showToast(err?.message || 'YouTube sync failed');
+    } finally {
+      setSyncingYoutube(false);
+    }
+  };
+
+  const handleCreatePage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPageTitle.trim()) return;
+    setCreatingPage(true);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch('/api/site-builder/pages', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ churchId, title: newPageTitle.trim() }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json.error || 'Failed to create page');
+      setPages(prev => [...prev, json.page]);
+      setActivePageId(json.page.id);
+      setNewPageTitle('');
+      showToast(`Created page "${json.page.title}"`);
+    } finally {
+      setCreatingPage(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2.5 text-slate-500 text-sm font-semibold">
+        <Loader2 size={20} className="animate-spin text-indigo-600" />
+        Loading Website Studio...
+      </div>
+    );
+  }
+
+  // First-run state: launch the AI Church Website Scanner onboarding
+  if (!config || pages.length === 0) {
+    return (
+      <div className="h-full overflow-y-auto">
+        <SiteScannerOnboarding
+          churchId={churchId}
+          churchName={churchName}
+          onCompleted={loadStudio}
+        />
+      </div>
+    );
+  }
+
+  const cssVars = getSiteThemeCssVars(config.themeId, config.brand);
+  const canvasWidth =
+    viewport === 'mobile' ? 'max-w-[390px]' : viewport === 'tablet' ? 'max-w-[780px]' : 'max-w-full';
+
+  return (
+    <div className="flex flex-col h-full bg-slate-100 dark:bg-slate-950 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
+      {/* ── Top Studio Bar ──────────────────────────────────────────── */}
+      <header className="shrink-0 h-14 px-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <select
+            aria-label="Current page"
+            value={activePage?.id || ''}
+            onChange={e => {
+              setActivePageId(e.target.value);
+              setSelectedBlockId(null);
+              setHistoryPast([]);
+              setHistoryFuture([]);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white"
+          >
+            {pages.map(p => (
+              <option key={p.id} value={p.id}>
+                {p.navLabel || p.title} ({p.slug})
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setShowRescanModal(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-100 transition"
+          >
+            <Sparkles size={13} /> AI Scan URL
+          </button>
+        </div>
+
+        {/* Viewport & Undo/Redo Controls */}
+        <div className="flex items-center gap-2">
+          <div className="hidden md:flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            {([
+              { id: 'desktop', icon: Monitor, label: 'Desktop' },
+              { id: 'tablet', icon: Tablet, label: 'Tablet' },
+              { id: 'mobile', icon: Smartphone, label: 'Mobile' },
+            ] as const).map(vp => {
+              const Icon = vp.icon;
+              return (
+                <button
+                  key={vp.id}
+                  type="button"
+                  onClick={() => setViewport(vp.id)}
+                  title={vp.label}
+                  className={`p-1.5 rounded-md transition ${
+                    viewport === vp.id
+                      ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <Icon size={14} />
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              disabled={historyPast.length === 0}
+              onClick={handleUndo}
+              title="Undo"
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-30"
+            >
+              <Undo2 size={15} />
+            </button>
+            <button
+              type="button"
+              disabled={historyFuture.length === 0}
+              onClick={handleRedo}
+              title="Redo"
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-30"
+            >
+              <Redo2 size={15} />
+            </button>
+          </div>
+        </div>
+
+        {/* Save, Preview, Publish */}
+        <div className="flex items-center gap-2">
+          <span className="hidden lg:inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+            {saving ? (
+              <>
+                <Loader2 size={12} className="animate-spin" /> Saving...
+              </>
+            ) : dirty ? (
+              'Unsaved edits'
+            ) : (
+              <>
+                <CheckCircle2 size={12} className="text-emerald-500" /> Draft saved
+              </>
+            )}
+          </span>
+
+          {dirty && activePage && (
+            <button
+              type="button"
+              onClick={() => persistPageDraft(activePage)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold"
+            >
+              <Save size={13} /> Save
+            </button>
+          )}
+
+          {config.previewToken && (
+            <a
+              href={`/site-preview/${config.previewToken}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+            >
+              Preview <ExternalLink size={12} />
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={handlePublish}
+            disabled={publishing}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition disabled:opacity-50"
+          >
+            {publishing ? <Loader2 size={13} className="animate-spin" /> : <Rocket size={13} />}
+            Publish Live
+          </button>
+        </div>
+      </header>
+
+      {toast && (
+        <div className="shrink-0 px-4 py-2 bg-indigo-600 text-white text-xs font-semibold flex items-center justify-between">
+          <span>{toast}</span>
+          <button type="button" onClick={() => setToast('')}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* ── Main 3-Pane Workspace ───────────────────────────────────── */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {/* Left Navigation & Toolbox */}
+        <aside className="w-72 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
+          <div className="grid grid-cols-5 border-b border-slate-200 dark:border-slate-800 p-1.5 gap-1">
+            {([
+              { id: 'sections', icon: Layers, label: 'Add' },
+              { id: 'pages', icon: FileText, label: 'Pages' },
+              { id: 'design', icon: Palette, label: 'Design' },
+              { id: 'info', icon: Building2, label: 'Info' },
+              { id: 'domains', icon: Globe, label: 'Domain' },
+            ] as const).map(tab => {
+              const Icon = tab.icon;
+              const active = leftTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setLeftTab(tab.id)}
+                  className={`flex flex-col items-center gap-0.5 py-2 rounded-lg text-[10px] font-bold transition ${
+                    active
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                      : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon size={15} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
+            {leftTab === 'sections' && (
+              <>
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                      ⚡ Barnabas Live Website Tools
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {SITE_BLOCK_CATALOG.filter(b => b.category === 'barnabas_tool').map(item => (
+                      <button
+                        key={item.type}
+                        type="button"
+                        onClick={() => handleInsertBlock(item.createDefault())}
+                        className="w-full text-left p-2.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 hover:border-emerald-400 transition group"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                            {item.label}
+                          </span>
+                          <Plus size={13} className="text-emerald-600 shrink-0" />
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                          {item.description}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">
+                    Content &amp; Layout Sections
+                  </span>
+                  <div className="space-y-1.5">
+                    {SITE_BLOCK_CATALOG.filter(b => b.category === 'content').map(item => (
+                      <button
+                        key={item.type}
+                        type="button"
+                        onClick={() => handleInsertBlock(item.createDefault())}
+                        className="w-full text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-indigo-400 transition"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                            {item.label}
+                          </span>
+                          <Plus size={13} className="text-indigo-500 shrink-0" />
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                          {item.description}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {leftTab === 'pages' && (
+              <div className="space-y-4">
+                <form onSubmit={handleCreatePage} className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newPageTitle}
+                    onChange={e => setNewPageTitle(e.target.value)}
+                    placeholder="New page title..."
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingPage}
+                    className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold shrink-0"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </form>
+
+                <div className="space-y-1.5">
+                  {pages.map(p => (
+                    <div
+                      key={p.id}
+                      onClick={() => {
+                        setActivePageId(p.id);
+                        setSelectedBlockId(null);
+                      }}
+                      className={`p-2.5 rounded-xl border cursor-pointer flex items-center justify-between gap-2 transition ${
+                        activePage?.id === p.id
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{p.navLabel || p.title}</div>
+                        <div className="text-[10px] font-mono text-slate-500 truncate">{p.slug}</div>
+                      </div>
+                      {p.id !== 'home' && (
+                        <button
+                          type="button"
+                          onClick={async e => {
+                            e.stopPropagation();
+                            if (!confirm(`Delete page "${p.title}"?`)) return;
+                            const headers = await getAuthJsonHeaders();
+                            await fetch(
+                              `/api/site-builder/pages/${encodeURIComponent(p.id)}?churchId=${encodeURIComponent(churchId)}`,
+                              { method: 'DELETE', headers }
+                            );
+                            setPages(prev => prev.filter(item => item.id !== p.id));
+                            if (activePageId === p.id) setActivePageId('home');
+                          }}
+                          className="p-1 text-slate-400 hover:text-red-500"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {leftTab === 'design' && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Switch Theme (Lossless)
+                  </label>
+                  <div className="space-y-2">
+                    {SITE_THEME_LIST.map(t => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setConfig({ ...config, themeId: t.id });
+                          persistConfigPatch({ themeId: t.id as SiteThemeId });
+                        }}
+                        className={`w-full p-3 rounded-xl border text-left transition ${
+                          config.themeId === t.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50'
+                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-xs font-bold">{t.name}</span>
+                          <div className="flex items-center gap-1">
+                            {t.previewSwatches.map((hex, i) => (
+                              <span
+                                key={i}
+                                className="w-3.5 h-3.5 rounded-full border border-black/15"
+                                style={{ background: hex }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-slate-500 leading-snug">{t.tagline}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Brand Primary Color
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={config.brand.primaryColor || '#2F6FED'}
+                      onChange={e => {
+                        const nextBrand = { ...config.brand, primaryColor: e.target.value };
+                        setConfig({ ...config, brand: nextBrand });
+                        persistConfigPatch({ brand: nextBrand });
+                      }}
+                      className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer"
+                    />
+                    <input
+                      type="text"
+                      value={config.brand.primaryColor || '#2F6FED'}
+                      onChange={e => {
+                        const nextBrand = { ...config.brand, primaryColor: e.target.value };
+                        setConfig({ ...config, brand: nextBrand });
+                      }}
+                      onBlur={() => persistConfigPatch({ brand: config.brand })}
+                      className="flex-1 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Church Logo
+                  </label>
+                  {config.brand.logoUrl && (
+                    <div className="p-3 mb-2 rounded-xl bg-slate-800 flex items-center justify-center">
+                      <img src={config.brand.logoUrl} alt="Logo" className="max-h-12 object-contain" />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenMediaPicker('__logo__', 'logoUrl')}
+                    className="w-full py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Upload or Pick Logo
+                  </button>
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <label className="flex items-center justify-between text-xs font-bold">
+                    <span>Floating &quot;Plan a Visit&quot; Bubble</span>
+                    <input
+                      type="checkbox"
+                      checked={config.floatingWidget?.enabled !== false}
+                      onChange={e => {
+                        const nextWidget = { ...config.floatingWidget, enabled: e.target.checked };
+                        setConfig({ ...config, floatingWidget: nextWidget });
+                        persistConfigPatch({ floatingWidget: nextWidget });
+                      }}
+                    />
+                  </label>
+                  <select
+                    value={config.floatingWidget?.formId || ''}
+                    onChange={e => {
+                      const nextWidget = { ...config.floatingWidget, formId: e.target.value };
+                      setConfig({ ...config, floatingWidget: nextWidget });
+                      persistConfigPatch({ floatingWidget: nextWidget });
+                    }}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  >
+                    <option value="">Show Next-Step Quick Menu</option>
+                    {tools.forms.map(f => (
+                      <option key={f.id} value={f.id}>
+                        Open Form: {f.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {leftTab === 'info' && (
+              <div className="space-y-3.5">
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">Church Name</label>
+                  <input
+                    type="text"
+                    value={config.brand.churchName}
+                    onChange={e => setConfig({ ...config, brand: { ...config.brand, churchName: e.target.value } })}
+                    onBlur={() => persistConfigPatch({ brand: config.brand })}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">Street Address</label>
+                  <input
+                    type="text"
+                    value={config.churchInfo.address.street}
+                    onChange={e =>
+                      setConfig({
+                        ...config,
+                        churchInfo: {
+                          ...config.churchInfo,
+                          address: { ...config.churchInfo.address, street: e.target.value },
+                        },
+                      })
+                    }
+                    onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="City"
+                    value={config.churchInfo.address.city}
+                    onChange={e =>
+                      setConfig({
+                        ...config,
+                        churchInfo: {
+                          ...config.churchInfo,
+                          address: { ...config.churchInfo.address, city: e.target.value },
+                        },
+                      })
+                    }
+                    onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                    className="col-span-2 px-2 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                  <input
+                    type="text"
+                    placeholder="ST"
+                    value={config.churchInfo.address.state}
+                    onChange={e =>
+                      setConfig({
+                        ...config,
+                        churchInfo: {
+                          ...config.churchInfo,
+                          address: { ...config.churchInfo.address, state: e.target.value },
+                        },
+                      })
+                    }
+                    onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                    className="col-span-1 px-2 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                  <input
+                    type="text"
+                    placeholder="ZIP"
+                    value={config.churchInfo.address.zip}
+                    onChange={e =>
+                      setConfig({
+                        ...config,
+                        churchInfo: {
+                          ...config.churchInfo,
+                          address: { ...config.churchInfo.address, zip: e.target.value },
+                        },
+                      })
+                    }
+                    onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                    className="col-span-2 px-2 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">Phone</label>
+                  <input
+                    type="text"
+                    value={config.churchInfo.phone || ''}
+                    onChange={e =>
+                      setConfig({ ...config, churchInfo: { ...config.churchInfo, phone: e.target.value } })
+                    }
+                    onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">Online Giving URL</label>
+                  <input
+                    type="url"
+                    value={config.churchInfo.givingUrl || ''}
+                    onChange={e =>
+                      setConfig({ ...config, churchInfo: { ...config.churchInfo, givingUrl: e.target.value } })
+                    }
+                    onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                    placeholder="https://yourchurch.churchcenter.com/giving"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                  <label className="block text-[11px] font-bold">YouTube Channel (Auto-Sermon Sync)</label>
+                  <input
+                    type="text"
+                    value={config.churchInfo.youtubeChannelUrl || ''}
+                    onChange={e =>
+                      setConfig({
+                        ...config,
+                        churchInfo: { ...config.churchInfo, youtubeChannelUrl: e.target.value },
+                      })
+                    }
+                    onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                    placeholder="https://www.youtube.com/@yourchurch"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSyncSermons}
+                    disabled={syncingYoutube}
+                    className="w-full py-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <RefreshCw size={12} className={syncingYoutube ? 'animate-spin' : ''} />
+                    Sync Sermons ({sermons.length} imported)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {leftTab === 'domains' && (
+              <SiteDomainsPanel
+                churchId={churchId}
+                config={config}
+                snapshots={snapshots}
+                subdomainBase={platformMeta.subdomainBase}
+                cnameTarget={platformMeta.cnameTarget}
+                onConfigChange={setConfig}
+                onRefreshStudio={loadStudio}
+              />
+            )}
+          </div>
+        </aside>
+
+        {/* Center WYSIWYG Live Canvas */}
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-200/70 dark:bg-slate-950">
+          <div className="mb-3 flex items-center justify-between text-[11px] text-slate-500 max-w-6xl mx-auto">
+            <span>
+              <strong>Tip:</strong> Click any heading or paragraph to edit inline. Drag sections by the handle to rearrange. Nothing goes live until you click <strong>Publish Live</strong>.
+            </span>
+          </div>
+
+          <div
+            className={`mx-auto transition-all duration-300 shadow-2xl rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-700 ${canvasWidth}`}
+            style={{
+              ...(cssVars as React.CSSProperties),
+              background: 'var(--site-bg)',
+              color: 'var(--site-text)',
+              fontFamily: 'var(--site-font-body)',
+            }}
+          >
+            {/* Simulated Site Header */}
+            <div
+              className="px-5 py-3.5 flex items-center justify-between border-b"
+              style={{
+                background: 'var(--site-header-bg)',
+                color: 'var(--site-header-fg)',
+                borderColor: 'rgba(255,255,255,0.12)',
+              }}
+            >
+              <div className="flex items-center gap-2.5">
+                {config.brand.logoUrl ? (
+                  <img src={config.brand.logoUrl} alt={config.brand.churchName} className="h-8 max-w-[130px] object-contain" />
+                ) : (
+                  <span className="font-bold text-base" style={{ fontFamily: 'var(--site-font-heading)' }}>
+                    {config.brand.churchName}
+                  </span>
+                )}
+              </div>
+              <div className="hidden sm:flex items-center gap-4 text-xs font-semibold opacity-90">
+                {config.navigation.map(n => (
+                  <span key={n.id}>{n.label}</span>
+                ))}
+              </div>
+            </div>
+
+            {/* Sortable WYSIWYG Blocks */}
+            {activePage && (
+              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                <SortableContext
+                  items={activePage.draftBlocks.map(b => b.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  {activePage.draftBlocks.map((block, idx) => (
+                    <SortableBlockWrapper
+                      key={block.id}
+                      block={block}
+                      selected={selectedBlockId === block.id}
+                      index={idx}
+                      total={activePage.draftBlocks.length}
+                      onSelect={() => setSelectedBlockId(block.id)}
+                      onMove={delta => {
+                        const target = idx + delta;
+                        if (target < 0 || target >= activePage.draftBlocks.length) return;
+                        commitPageBlocks(arrayMove(activePage.draftBlocks, idx, target));
+                      }}
+                      onDuplicate={() => {
+                        const clone: SiteBlock = {
+                          ...JSON.parse(JSON.stringify(block)),
+                          id: `${block.type}_${Date.now()}`,
+                        };
+                        const next = [...activePage.draftBlocks];
+                        next.splice(idx + 1, 0, clone);
+                        commitPageBlocks(next);
+                        setSelectedBlockId(clone.id);
+                      }}
+                      onDelete={() => {
+                        commitPageBlocks(activePage.draftBlocks.filter(b => b.id !== block.id));
+                        if (selectedBlockId === block.id) setSelectedBlockId(null);
+                      }}
+                    >
+                      <SiteBlockRenderer
+                        churchId={churchId}
+                        block={block}
+                        themeId={config.themeId}
+                        churchInfo={config.churchInfo}
+                        sermons={sermons}
+                        editable
+                        onInlineTextChange={handleInlineTextChange}
+                        onRequestImagePicker={handleOpenMediaPicker}
+                      />
+                    </SortableBlockWrapper>
+                  ))}
+                </SortableContext>
+              </DndContext>
+            )}
+
+            {activePage && activePage.draftBlocks.length === 0 && (
+              <div className="py-20 text-center opacity-70">
+                <p className="text-sm font-semibold">This page has no sections yet.</p>
+                <p className="text-xs mt-1">Click any section or Barnabas tool on the left to add it here.</p>
+              </div>
+            )}
+          </div>
+        </main>
+
+        {/* Right Contextual Inspector */}
+        {selectedBlock && (
+          <BlockInspectorPanel
+            churchId={churchId}
+            churchName={config.brand.churchName}
+            block={selectedBlock}
+            tools={tools}
+            onChange={handleUpdateBlock}
+            onDelete={() => {
+              if (!activePage) return;
+              commitPageBlocks(activePage.draftBlocks.filter(b => b.id !== selectedBlock.id));
+              setSelectedBlockId(null);
+            }}
+            onClose={() => setSelectedBlockId(null)}
+            onOpenMediaPicker={targetPath => handleOpenMediaPicker(selectedBlock.id, targetPath)}
+            onSyncSermons={handleSyncSermons}
+          />
+        )}
+      </div>
+
+      {/* ── Unified Media Picker Modal ──────────────────────────────── */}
+      {mediaPickerTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setMediaPickerTarget(null)}
+        >
+          <div
+            className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold">Choose or Upload Church Photo</h3>
+              <button type="button" onClick={() => setMediaPickerTarget(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 max-h-[75dvh] overflow-y-auto">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <label className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer shrink-0">
+                  {uploadingMedia ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                  Upload New Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const file = e.target.files?.[0];
+                      if (file) handleFileUpload(file);
+                    }}
+                  />
+                </label>
+                <div className="flex-1 flex gap-1.5">
+                  <input
+                    type="url"
+                    value={mediaUrlInput}
+                    onChange={e => setMediaUrlInput(e.target.value)}
+                    placeholder="Or paste an image URL..."
+                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyPickedImageUrl(mediaUrlInput)}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold"
+                  >
+                    Use URL
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                  Church Media Library &amp; Scanned Imports ({tenantImages.length})
+                </div>
+                {tenantImages.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-6 text-center">
+                    No photos in your media library yet. Upload one above or run an AI site scan!
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                    {tenantImages.map(img => (
+                      <button
+                        key={img.id}
+                        type="button"
+                        onClick={() => applyPickedImageUrl(img.url)}
+                        className="aspect-square rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-indigo-500 transition"
+                      >
+                        <img src={img.url} alt={img.name} loading="lazy" className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Re-Scan Website Modal */}
+      {showRescanModal && (
+        <SiteScannerOnboarding
+          churchId={churchId}
+          churchName={config.brand.churchName}
+          defaultUrl={config.sourceUrl || ''}
+          isModal
+          onClose={() => setShowRescanModal(false)}
+          onCompleted={() => {
+            setShowRescanModal(false);
+            loadStudio();
+          }}
+        />
+      )}
+    </div>
+  );
+};

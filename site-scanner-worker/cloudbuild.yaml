@@ -1,0 +1,46 @@
+steps:
+- name: 'gcr.io/cloud-builders/docker'
+  dir: 'site-scanner-worker'
+  args: ['build', '-t', 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}', '.']
+
+- name: 'gcr.io/cloud-builders/docker'
+  args: ['push', 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}']
+
+- name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+  entrypoint: gcloud
+  args:
+    - 'run'
+    - 'deploy'
+    - '${_SERVICE_NAME}'
+    - '--image'
+    - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}'
+    - '--region'
+    - '${_REGION}'
+    - '--platform'
+    - 'managed'
+    - '--no-allow-unauthenticated'
+    - '--port'
+    - '8080'
+    - '--memory'
+    - '2Gi'
+    - '--cpu'
+    - '2'
+    - '--concurrency'
+    - '2'
+    - '--timeout'
+    - '180s'
+    - '--max-instances'
+    - '10'
+    - '--project'
+    - '${_PROJECT_ID}'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+substitutions:
+  _PROJECT_ID: pastoral-care-for-pco
+  _SERVICE_NAME: site-scanner-worker
+  _REGION: us-central1
+
+images:
+  - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}'

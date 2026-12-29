@@ -1,0 +1,46 @@
+steps:
+- name: 'gcr.io/cloud-builders/docker'
+  dir: 'church-sites'
+  args: ['build', '-t', 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}', '.']
+
+- name: 'gcr.io/cloud-builders/docker'
+  args: ['push', 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}']
+
+- name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+  entrypoint: gcloud
+  args:
+    - 'run'
+    - 'deploy'
+    - '${_SERVICE_NAME}'
+    - '--image'
+    - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}'
+    - '--region'
+    - '${_REGION}'
+    - '--platform'
+    - 'managed'
+    - '--allow-unauthenticated'
+    - '--port'
+    - '8080'
+    - '--memory'
+    - '512Mi'
+    - '--cpu'
+    - '1'
+    - '--concurrency'
+    - '200'
+    - '--min-instances'
+    - '1'
+    - '--set-env-vars'
+    - 'BARNABAS_API_ORIGIN=https://pastoralcare.barnabassoftware.com'
+    - '--project'
+    - '${_PROJECT_ID}'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+substitutions:
+  _PROJECT_ID: pastoral-care-for-pco
+  _SERVICE_NAME: church-sites
+  _REGION: us-central1
+
+images:
+  - 'gcr.io/${_PROJECT_ID}/${_SERVICE_NAME}'

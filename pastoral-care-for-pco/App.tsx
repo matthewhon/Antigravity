@@ -57,6 +57,7 @@ const PublicLifeStressView = lazy(() => import('./components/PublicLifeStressVie
 const PublicNewsletterView = lazy(() => import('./components/PublicNewsletterView').then(m => ({ default: m.PublicNewsletterView })));
 const PublicAlbumUploadView = lazy(() => import('./components/PublicAlbumUploadView').then(m => ({ default: m.PublicAlbumUploadView })));
 const PublicAlbumGalleryView = lazy(() => import('./components/PublicAlbumGalleryView').then(m => ({ default: m.PublicAlbumGalleryView })));
+const PublicSitePreviewView = lazy(() => import('./components/site-builder/PublicSitePreviewView').then(m => ({ default: m.PublicSitePreviewView })));
 
 const PageLoader: React.FC = () => (
     <div className="flex min-h-[240px] flex-1 items-center justify-center p-8 text-sm font-medium text-slate-500 dark:text-slate-400">
@@ -1188,6 +1189,14 @@ const App: React.FC = () => {
   const galleryMatch = window.location.pathname.match(/^\/gallery\/([^/]+)/);
   if (galleryMatch) {
     return renderLazy(<PublicAlbumGalleryView token={galleryMatch[1]} />);
+  }
+
+  // ─── Public Shareable AI Website Studio Preview Route (no auth required) ────
+  const sitePreviewMatch = window.location.pathname.match(/^\/site-preview\/([^/]+)(\/.*)?$/);
+  if (sitePreviewMatch) {
+    return renderLazy(
+      <PublicSitePreviewView token={sitePreviewMatch[1]} initialSubPath={sitePreviewMatch[2] || '/'} />
+    );
   }
 
   if (loading) {

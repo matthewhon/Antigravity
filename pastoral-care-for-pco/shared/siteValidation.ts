@@ -1,0 +1,490 @@
+/**
+ * Shared validation, SSRF safety, address normalization, and schema guards
+ * for the AI Website Scanner, Site Builder, and Multi-Tenant Domain Router.
+ */
+import type {
+  ExtractedSitePayload,
+  SiteAddress,
+  SiteBlock,
+  SiteBlockType,
+  SiteThemeId,
+} from '../types/siteBuilder';
+
+const VALID_THEMES = new Set<SiteThemeId>([
+  'beacon',
+  'sanctuary',
+  'harbor',
+  'evergreen',
+  'midnight',
+]);
+
+const VALID_BLOCK_TYPES = new Set<SiteBlockType>([
+  'hero',
+  'split_feature',
+  'service_times_map',
+  'ministries_grid',
+  'staff_grid',
+  'beliefs_accordion',
+  'next_steps',
+  'cta_banner',
+  'rich_text',
+  'tool_events',
+  'tool_registrations',
+  'tool_groups',
+  'tool_form',
+  'tool_sermons',
+  'tool_pledge_campaign',
+  'tool_newsletter',
+  'tool_photo_gallery',
+  'tool_giving',
+]);
+
+const RESERVED_SUBDOMAINS = new Set([
+  'www',
+  'app',
+  'api',
+  'admin',
+  'auth',
+  'login',
+  'mail',
+  'smtp',
+  'imap',
+  'pop',
+  'ftp',
+  'cdn',
+  'static',
+  'assets',
+  'media',
+  'studio',
+  'sites',
+  'preview',
+  'staging',
+  'dev',
+  'test',
+  'status',
+  'docs',
+  'help',
+  'support',
+  'billing',
+  'dashboard',
+  'pastoralcare',
+  'barnabas',
+]);
+
+const US_STATES = new Set([
+  'AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD',
+  'MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC',
+  'SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','DC',
+]);
+
+export function isValidThemeId(val: string): val is SiteThemeId {
+  return VALID_THEMES.has(val as SiteThemeId);
+}
+
+export function isValidBlockType(val: string): val is SiteBlockType {
+  return VALID_BLOCK_TYPES.has(val as SiteBlockType);
+}
+
+/**
+ * Checks whether an IPv4 or IPv6 literal belongs to a private, loopback, link-local,
+ * carrier-grade NAT, or cloud metadata address range.
+ */
+export function isPrivateOrReservedIp(ip: string): boolean {
+  const clean = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean) return true;
+
+  // IPv6 checks
+  if (clean.includes(':')) {
+    if (clean === '::' || clean === '::1') return true;
+    if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) return true;
+    if (clean.startsWith('::ffff:')) {
+      const mapped = clean.slice(7);
+      return isPrivateOrReservedIp(mapped);
+    }
+    return false;
+  }
+
+  // IPv4 checks
+  const parts = clean.split('.').map(p => Number(p));
+  if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0) return true;                           // 0.0.0.0/8
+  if (a === 10) return true;                          // 10.0.0.0/8
+  if (a === 127) return true;                         // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true;            // 169.254.0.0/16 link-local & GCP metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;   // 172.16.0.0/12
+  if (a === 192 && b === 168) return true;            // 192.168.0.0/16
+  if (a === 100 && b >= 64 && b <= 127) return true;  // 100.64.0.0/10 CGNAT
+  if (a >= 224) return true;                          // multicast & reserved
+  return false;
+}
+
+export type ExternalCrawlUrlValidation =
+  | { ok: true; url: URL; error?: undefined }
+  | { ok: false; url?: undefined; error: string };
+
+/**
+ * Validates and normalizes an external church website URL for safe crawling (SSRF guard).
+ */
+export function validateExternalCrawlUrl(rawInput: string): ExternalCrawlUrlValidation {
+  const trimmed = (rawInput || '').trim();
+  if (!trimmed) return { ok: false, error: 'Please enter a website URL.' };
+
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withProtocol);
+  } catch {
+    return { ok: false, error: 'Invalid website URL format.' };
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Only http:// and https:// URLs are allowed.' };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    !host.includes('.') ||
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost') ||
+    host === 'metadata.google.internal'
+  ) {
+    return { ok: false, error: 'Private or local hostnames cannot be scanned.' };
+  }
+
+  // Block raw IP addresses that are private/loopback/metadata
+  if (/^[\d.]+$/.test(host) || host.includes(':')) {
+    if (isPrivateOrReservedIp(host)) {
+      return { ok: false, error: 'Private IP addresses cannot be scanned.' };
+    }
+  }
+
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'URLs with embedded credentials are not allowed.' };
+  }
+
+  return { ok: true, url: parsed };
+}
+
+export function normalizePageSlug(raw: string): string {
+  const trimmed = (raw || '/').trim().toLowerCase();
+  if (!trimmed || trimmed === '/' || trimmed === 'home' || trimmed === '/home') return '/';
+  const cleaned = trimmed
+    .replace(/^https?:\/\/[^/]+/i, '')
+    .replace(/[?#].*$/, '')
+    .replace(/\/+/g, '/')
+    .replace(/\/$/, '')
+    .replace(/[^a-z0-9/_-]/g, '-');
+  if (!cleaned || cleaned === '/') return '/';
+  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+}
+
+export function normalizeSubdomain(raw: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48);
+}
+
+export function isValidSubdomain(slug: string): { ok: boolean; error?: string } {
+  const normalized = normalizeSubdomain(slug);
+  if (normalized.length < 3) return { ok: false, error: 'Subdomain must be at least 3 characters.' };
+  if (RESERVED_SUBDOMAINS.has(normalized)) return { ok: false, error: `"${normalized}" is a reserved subdomain.` };
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(normalized)) {
+    return { ok: false, error: 'Subdomain may only contain lowercase letters, numbers, and hyphens.' };
+  }
+  return { ok: true };
+}
+
+export function normalizeCustomHostname(raw: string): string {
+  return (raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '')
+    .replace(/\.$/, '');
+}
+
+export function isValidCustomHostname(raw: string): { ok: boolean; hostname: string; error?: string } {
+  const hostname = normalizeCustomHostname(raw);
+  if (!hostname || hostname.length > 253) {
+    return { ok: false, hostname, error: 'Please enter a valid domain name (e.g. www.mychurch.org).' };
+  }
+  if (
+    hostname.includes('localhost') ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    /^[\d.]+$/.test(hostname)
+  ) {
+    return { ok: false, hostname, error: 'Custom domain must be a public domain name, not an IP or local host.' };
+  }
+  const labels = hostname.split('.');
+  if (labels.length < 2) {
+    return { ok: false, hostname, error: 'Domain must include a top-level domain (e.g. .org or .com).' };
+  }
+  const validLabel = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+  if (labels.some(l => !validLabel.test(l))) {
+    return { ok: false, hostname, error: 'Domain contains invalid characters.' };
+  }
+  return { ok: true, hostname };
+}
+
+/**
+ * Normalizes and validates an extracted church address, specifically guarding against
+ * LLM extraction artifacts where the church name leaks into the `city` field
+ * (e.g., "6821 Lakeview Parkway · Victory Baptist Church, TX · 75089" instead of "Rowlett, TX 75089").
+ */
+export function normalizeAndValidateAddress(
+  raw: Partial<SiteAddress> | undefined,
+  churchName: string,
+  fallbackRawText?: string
+): SiteAddress {
+  let street = (raw?.street || '').trim();
+  let city = (raw?.city || '').trim();
+  let state = (raw?.state || '').trim().toUpperCase();
+  let zip = (raw?.zip || '').trim();
+
+  // Guard 1: If city matches or contains the church name or words like "Church"/"Baptist"/"Fellowship"/"Ministry", reject it.
+  const churchLower = (churchName || '').trim().toLowerCase();
+  const cityLower = city.toLowerCase();
+  const looksLikeChurchName =
+    Boolean(cityLower) &&
+    ((churchLower.length >= 4 && (cityLower.includes(churchLower) || churchLower.includes(cityLower))) ||
+      /\b(church|baptist|fellowship|chapel|ministries|ministry|cathedral|parish|assembly|tabernacle)\b/i.test(city));
+
+  if (looksLikeChurchName) {
+    city = '';
+  }
+
+  // Guard 2: Normalize US state abbreviation if valid 2-letter code appears in string
+  if (state.length > 2) {
+    const stateMatch = state.match(/\b([A-Z]{2})\b/);
+    if (stateMatch && US_STATES.has(stateMatch[1])) {
+      state = stateMatch[1];
+    }
+  }
+
+  // Guard 3: Normalize ZIP to 5 digits (or 5+4)
+  const zipMatch = zip.match(/\b(\d{5}(?:-\d{4})?)\b/);
+  zip = zipMatch ? zipMatch[1] : '';
+
+  // Guard 4: Try recovering street/city/state/zip from fallback raw page text when city or street is missing
+  if ((!city || !state || !zip) && fallbackRawText) {
+    // Match patterns like "6821 Lakeview Pkwy, Rowlett, TX 75089" or "Rowlett, TX 75089"
+    const fullAddrRegex =
+      /(\d{1,6}\s+[A-Za-z0-9.\s'-]{3,50}(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Ln|Lane|Blvd|Boulevard|Pkwy|Parkway|Way|Ct|Court|Hwy|Highway|Pl|Place|Cir|Circle|Trl|Trail)\.?)[,\s]+([A-Za-z][A-Za-z.\s'-]{1,30}),\s*([A-Z]{2})\s+(\d{5}(?:-\d{4})?)/gi;
+    const match = fullAddrRegex.exec(fallbackRawText);
+    if (match) {
+      if (!street) street = match[1].trim();
+      const candidateCity = match[2].trim();
+      if (!city && !/\b(church|baptist|fellowship|chapel|ministry)\b/i.test(candidateCity)) {
+        city = candidateCity;
+      }
+      if (!state && US_STATES.has(match[3].toUpperCase())) state = match[3].toUpperCase();
+      if (!zip) zip = match[4].trim();
+    } else if (!city) {
+      const cityStateZipRegex = /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}),\s*([A-Z]{2})\s+(\d{5})\b/g;
+      let m: RegExpExecArray | null;
+      while ((m = cityStateZipRegex.exec(fallbackRawText)) !== null) {
+        const candidateCity = m[1].trim();
+        if (
+          US_STATES.has(m[2]) &&
+          !/\b(church|baptist|fellowship|chapel|ministry)\b/i.test(candidateCity) &&
+          (!churchLower || !candidateCity.toLowerCase().includes(churchLower))
+        ) {
+          city = candidateCity;
+          if (!state) state = m[2];
+          if (!zip) zip = m[3];
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    street,
+    city,
+    state,
+    zip,
+    country: raw?.country || 'US',
+    ...(typeof raw?.lat === 'number' ? { lat: raw.lat } : {}),
+    ...(typeof raw?.lng === 'number' ? { lng: raw.lng } : {}),
+  };
+}
+
+export function isValidHexColor(val?: string): boolean {
+  return Boolean(val && /^#[0-9a-fA-F]{6}$/.test(val.trim()));
+}
+
+/**
+ * Validates and cleans a raw Gemini extraction JSON object into a deterministic ExtractedSitePayload.
+ */
+export function validateExtractedSitePayload(
+  raw: any,
+  fallbackChurchName: string,
+  fallbackRawText?: string
+): ExtractedSitePayload {
+  const safeObj = raw && typeof raw === 'object' ? raw : {};
+  const churchName =
+    typeof safeObj.churchName === 'string' && safeObj.churchName.trim()
+      ? safeObj.churchName.trim().slice(0, 120)
+      : fallbackChurchName || 'Our Church';
+
+  const cleanStr = (v: any, max = 500): string | undefined =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
+
+  const cleanUrl = (v: any): string | undefined => {
+    if (typeof v !== 'string' || !v.trim()) return undefined;
+    try {
+      const u = new URL(v.trim());
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.toString();
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  };
+
+  const address = normalizeAndValidateAddress(safeObj.address, churchName, fallbackRawText);
+
+  const serviceTimes = Array.isArray(safeObj.serviceTimes)
+    ? safeObj.serviceTimes
+        .filter((s: any) => s && (s.day || s.time))
+        .slice(0, 12)
+        .map((s: any) => ({
+          day: cleanStr(s.day, 40) || 'Sundays',
+          time: cleanStr(s.time, 60) || '',
+          label: cleanStr(s.label, 100) || 'Worship Service',
+          description: cleanStr(s.description, 240),
+        }))
+    : [];
+
+  const ministries = Array.isArray(safeObj.ministries)
+    ? safeObj.ministries
+        .filter((m: any) => m && typeof m.name === 'string' && m.name.trim())
+        .slice(0, 16)
+        .map((m: any) => ({
+          name: cleanStr(m.name, 100)!,
+          ageGroup: cleanStr(m.ageGroup, 60),
+          schedule: cleanStr(m.schedule, 100),
+          description: cleanStr(m.description, 500) || '',
+          sourceImageUrl: cleanUrl(m.sourceImageUrl),
+        }))
+    : [];
+
+  const staff = Array.isArray(safeObj.staff)
+    ? safeObj.staff
+        .filter((s: any) => s && typeof s.name === 'string' && s.name.trim())
+        .slice(0, 30)
+        .map((s: any) => ({
+          name: cleanStr(s.name, 100)!,
+          role: cleanStr(s.role, 120) || 'Ministry Leader',
+          bio: cleanStr(s.bio, 600),
+          email: cleanStr(s.email, 120),
+          sourceImageUrl: cleanUrl(s.sourceImageUrl),
+        }))
+    : [];
+
+  const beliefs = Array.isArray(safeObj.beliefs)
+    ? safeObj.beliefs
+        .filter((b: any) => b && typeof b.title === 'string' && b.title.trim())
+        .slice(0, 25)
+        .map((b: any) => ({
+          title: cleanStr(b.title, 120)!,
+          body: cleanStr(b.body, 2000) || '',
+          scripture: cleanStr(b.scripture, 160),
+        }))
+    : [];
+
+  const groups = Array.isArray(safeObj.groups)
+    ? safeObj.groups
+        .filter((g: any) => g && typeof g.name === 'string' && g.name.trim())
+        .slice(0, 16)
+        .map((g: any) => ({
+          name: cleanStr(g.name, 100)!,
+          schedule: cleanStr(g.schedule, 100),
+          description: cleanStr(g.description, 400) || '',
+        }))
+    : [];
+
+  const socialRaw = safeObj.socialLinks && typeof safeObj.socialLinks === 'object' ? safeObj.socialLinks : {};
+
+  const legacyRedirects = Array.isArray(safeObj.legacyRedirects)
+    ? safeObj.legacyRedirects
+        .filter((r: any) => r && typeof r.fromPath === 'string' && typeof r.toPath === 'string')
+        .slice(0, 40)
+        .map((r: any) => ({
+          fromPath: normalizePageSlug(r.fromPath),
+          toPath: normalizePageSlug(r.toPath),
+        }))
+        .filter((r: { fromPath: string; toPath: string }) => r.fromPath !== r.toPath && r.fromPath !== '/')
+    : [];
+
+  return {
+    churchName,
+    tagline: cleanStr(safeObj.tagline, 180),
+    primaryColor: isValidHexColor(safeObj.primaryColor) ? safeObj.primaryColor.trim() : undefined,
+    heroEyebrow: cleanStr(safeObj.heroEyebrow, 80),
+    heroHeadline: cleanStr(safeObj.heroHeadline, 140),
+    heroSubheadline: cleanStr(safeObj.heroSubheadline, 360),
+    welcomeEyebrow: cleanStr(safeObj.welcomeEyebrow, 80),
+    welcomeHeadline: cleanStr(safeObj.welcomeHeadline, 140),
+    welcomeBody: cleanStr(safeObj.welcomeBody, 1400),
+    address,
+    phone: cleanStr(safeObj.phone, 40),
+    email: cleanStr(safeObj.email, 120),
+    serviceTimes,
+    nurseryNote: cleanStr(safeObj.nurseryNote, 160),
+    ministries,
+    staff,
+    beliefs,
+    groups,
+    socialLinks: {
+      facebook: cleanUrl(socialRaw.facebook),
+      instagram: cleanUrl(socialRaw.instagram),
+      youtube: cleanUrl(socialRaw.youtube),
+      podcast: cleanUrl(socialRaw.podcast),
+      tiktok: cleanUrl(socialRaw.tiktok),
+    },
+    givingUrl: cleanUrl(safeObj.givingUrl),
+    youtubeChannelUrl: cleanUrl(safeObj.youtubeChannelUrl || socialRaw.youtube),
+    logoUrl: cleanUrl(safeObj.logoUrl),
+    heroImageUrls: Array.isArray(safeObj.heroImageUrls)
+      ? safeObj.heroImageUrls.map(cleanUrl).filter(Boolean).slice(0, 6) as string[]
+      : [],
+    galleryImageUrls: Array.isArray(safeObj.galleryImageUrls)
+      ? safeObj.galleryImageUrls.map(cleanUrl).filter(Boolean).slice(0, 12) as string[]
+      : [],
+    legacyRedirects,
+  };
+}
+
+/**
+ * Ensures blocks saved by clients or AI conform to valid SiteBlock shapes.
+ */
+export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
+  if (!Array.isArray(blocks)) return [];
+  return blocks
+    .filter((b): b is SiteBlock => Boolean(b && typeof b === 'object' && isValidBlockType(b.type)))
+    .slice(0, 50)
+    .map((b, idx) => ({
+      id: typeof b.id === 'string' && b.id.trim() ? b.id.trim() : `blk_${Date.now()}_${idx}`,
+      type: b.type,
+      visible: b.visible !== false,
+      ...(typeof b.eyebrow === 'string' ? { eyebrow: b.eyebrow.slice(0, 120) } : {}),
+      ...(typeof b.heading === 'string' ? { heading: b.heading.slice(0, 200) } : {}),
+      ...(typeof b.subheading === 'string' ? { subheading: b.subheading.slice(0, 600) } : {}),
+      variant: ['default', 'alt', 'dark', 'accent'].includes(String(b.variant))
+        ? b.variant
+        : 'default',
+      data: b.data && typeof b.data === 'object' ? b.data : {},
+    }));
+}

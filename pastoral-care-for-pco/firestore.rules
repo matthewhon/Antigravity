@@ -41,6 +41,25 @@ rules_version = '2';
 //   photoCount, pendingCount, createdByUid, createdAt, updatedAt
 //   (church-scoped photo albums; public gallery/guest uploads handled via Admin SDK)
 // - photoSearchIndex/{fileId}: server-only AI visual search embeddings (Admin SDK only)
+// - church_sites/{churchId}: churchId, status ('draft'|'published'), subdomain, themeId,
+//   brand, churchInfo, navigation, footerColumns, floatingWidget, redirects, domains, seo,
+//   previewToken, sourceUrl, lastScannedAt, draftVersion, publishedVersion, publishedAt,
+//   updatedAt (server-only via Admin SDK)
+//   - pages/{pageId}: id, slug, title, navLabel, metaDescription, showInNav, navOrder,
+//     draftBlocks, publishedBlocks, updatedAt (server-only via Admin SDK)
+//   - sermons/{sermonId}: id, videoId, title, slug, description, thumbnailUrl, publishedAt,
+//     speaker, series, scripture, durationSec, isShort, youtubeUrl (server-only via Admin SDK)
+//   - snapshots/{snapshotId}: immutable versioned published snapshots v{N} (server-only via Admin SDK)
+// - published_sites/{churchId}: immutable compiled published site snapshot served exclusively
+//   via Express / church-sites Admin SDK + Cloudflare edge cache (server-only)
+// - site_domains/{hostname}: hostname, churchId, kind ('subdomain'|'custom'), status,
+//   updatedAt (server-only via Admin SDK)
+// - site_scan_jobs/{jobId}: id, churchId, sourceUrl, status, progress, currentStepMessage,
+//   discoveredUrls, stats, previewToken, error, createdAt, updatedAt, completedAt
+//   (server-only via Admin SDK)
+// - site_preview_tokens/{token}: churchId, updatedAt (server-only via Admin SDK)
+// - site_inquiries/{inquiryId}: id, churchId, purpose, name, email, phone, plannedDate,
+//   notes, status, createdAt (server-only writes via Admin SDK; church-scoped staff read)
 // - Tenant-scoped collections: all include `churchId` (string)
 // ===============================================================
 
@@ -986,6 +1005,52 @@ service cloud.firestore {
       allow create: if isNewDocInUserChurch() && (isChurchAdmin() || hasRole('Messaging'));
       allow update: if isDocInUserChurch() && churchIdNotModified() && (isChurchAdmin() || hasRole('Messaging'));
       allow delete: if isDocInUserChurch() && (isChurchAdmin() || hasRole('Messaging'));
+    }
+
+    // ===============================================================
+    // AI Church Website Builder & Multi-Tenant Publishing (Admin SDK)
+    // ===============================================================
+    match /church_sites/{churchId} {
+      // Managed exclusively by Express backend via Firebase Admin SDK
+      allow read, write: if false;
+
+      match /pages/{pageId} {
+        allow read, write: if false;
+      }
+
+      match /sermons/{sermonId} {
+        allow read, write: if false;
+      }
+
+      match /snapshots/{snapshotId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /published_sites/{churchId} {
+      // Immutable compiled snapshots served exclusively via Express / church-sites Admin SDK + Cloudflare edge cache
+      allow read, write: if false;
+    }
+
+    match /site_domains/{hostname} {
+      // Multi-tenant hostname routing & Cloudflare custom hostname records managed via Admin SDK
+      allow read, write: if false;
+    }
+
+    match /site_scan_jobs/{jobId} {
+      // AI website scan pipeline jobs created and polled exclusively via Express Admin SDK
+      allow read, write: if false;
+    }
+
+    match /site_preview_tokens/{token} {
+      // Shareable draft preview token lookups managed exclusively via Express Admin SDK
+      allow read, write: if false;
+    }
+
+    match /site_inquiries/{inquiryId} {
+      // Visitor Plan-a-Visit & contact submissions written via Admin SDK; readable by owning church staff
+      allow read: if isSameChurch(resource.data.churchId);
+      allow create, update, delete: if false;
     }
 
     // ===============================================================

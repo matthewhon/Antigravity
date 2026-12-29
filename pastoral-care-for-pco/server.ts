@@ -124,6 +124,7 @@ import {
   handleBackfillPhotoIndex,
   handleSearchPhotos,
 } from './backend/photoSearch';
+import { registerSiteBuilderRoutes } from './backend/siteBuilderApi';
 
 // Fix for bundled CJS environment
 const __dirname = process.cwd();
@@ -683,6 +684,9 @@ async function startServer() {
     app.post('/api/files/index-photo', express.json(), requireChurchMember, handleIndexPhoto);
     app.post('/api/files/index-backfill', express.json(), requireChurchMember, handleBackfillPhotoIndex);
     app.post('/api/files/search', express.json(), requireChurchMember, handleSearchPhotos);
+
+    // ─── AI Church Website Scanner, WYSIWYG Builder & Custom Domain APIs ─────
+    registerSiteBuilderRoutes(app);
 
     app.post('/api/files/process-video', express.json(), async (req: any, res: any) => {
         const { fileId, churchId, gcsPath } = req.body || {};

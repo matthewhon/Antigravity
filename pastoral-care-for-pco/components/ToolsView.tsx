@@ -13,6 +13,7 @@ const EmailPreview = lazy(() => import('./EmailPreview').then(m => ({ default: m
 const DataChartSelector = lazy(() => import('./DataChartSelector').then(m => ({ default: m.DataChartSelector })));
 const PollsManager = lazy(() => import('./PollsManager').then(m => ({ default: m.PollsManager })));
 const WebsiteWidgetsManager = lazy(() => import('./WebsiteWidgetsManager').then(m => ({ default: m.WebsiteWidgetsManager })));
+const SiteBuilderView = lazy(() => import('./site-builder/SiteBuilderView').then(m => ({ default: m.SiteBuilderView })));
 const NotesManager = lazy(() => import('./NotesManager').then(m => ({ default: m.NotesManager })));
 const PcoImportModal = lazy(() => import('./PcoImportModal').then(m => ({ default: m.PcoImportModal })));
 const MessagingModule = lazy(() => import('./MessagingModule'));
@@ -2085,6 +2086,7 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
   const [activeTab, setActiveTab] = useState<'website' | 'emails' | 'polls' | 'unsubscribers' | 'messaging' | 'voice' | 'qrcodes' | 'notes' | 'files' | 'forms' | 'bulletin' | 'church-helper'>('emails');
   const effectiveTab = activePage ?? activeTab;
   const [emailSection, setEmailSection] = useState<'campaigns' | 'newsletter'>('campaigns');
+  const [websiteSection, setWebsiteSection] = useState<'studio' | 'widgets'>('studio');
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
   const [savedTemplates, setSavedTemplates] = useState<SavedEmailTemplate[]>([]);
   const [showTemplateGallery, setShowTemplateGallery] = useState(false);
@@ -2581,8 +2583,48 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
 
       {/* ─── Website Tab ───────────────────────────────────────────────── */}
       {effectiveTab === 'website' && (
-        <div className="flex-1 overflow-hidden px-6 lg:px-8 py-6 max-w-6xl mx-auto w-full h-full">
-           <WebsiteWidgetsManager churchId={churchId} />
+        <div className="flex-1 flex flex-col overflow-hidden w-full h-full">
+          <div className="shrink-0 px-6 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setWebsiteSection('studio')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  websiteSection === 'studio'
+                    ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <Sparkles size={13} /> AI Website Studio
+              </button>
+              <button
+                type="button"
+                onClick={() => setWebsiteSection('widgets')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  websiteSection === 'widgets'
+                    ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <LayoutTemplate size={13} /> Embeddable Widgets
+              </button>
+            </div>
+            <span className="hidden sm:inline text-xs text-slate-500">
+              {websiteSection === 'studio'
+                ? 'AI Scanner, WYSIWYG Builder, Live Barnabas Tools & Custom Domains'
+                : 'Generate standalone embed snippets for external websites'}
+            </span>
+          </div>
+
+          {websiteSection === 'studio' ? (
+            <div className="flex-1 overflow-hidden p-3 sm:p-4">
+              <SiteBuilderView churchId={churchId} churchName={church?.name} />
+            </div>
+          ) : (
+            <div className="flex-1 overflow-hidden px-6 lg:px-8 py-6 max-w-6xl mx-auto w-full h-full">
+              <WebsiteWidgetsManager churchId={churchId} />
+            </div>
+          )}
         </div>
       )}
 
