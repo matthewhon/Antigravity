@@ -18,7 +18,7 @@ steps:
     - '${_REGION}'
     - '--platform'
     - 'managed'
-    - '--no-allow-unauthenticated'
+    - '--allow-unauthenticated'
     - '--port'
     - '8080'
     - '--memory'

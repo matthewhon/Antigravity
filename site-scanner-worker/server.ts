@@ -82,14 +82,15 @@ app.get('/healthz', (_req: Request, res: Response) => {
 });
 
 app.post('/crawl', async (req: Request, res: Response) => {
-  // Optional constant-time shared secret verification
-  if (WORKER_SECRET) {
-    const provided = String(req.headers['x-scanner-secret'] || '');
-    const valid =
-      provided.length === WORKER_SECRET.length &&
-      crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(WORKER_SECRET));
-    if (!valid) return res.status(401).json({ error: 'Unauthorized worker call' });
+  // Fail-closed shared secret verification in production
+  if (!WORKER_SECRET) {
+    return res.status(503).json({ error: 'Worker secret is not configured' });
   }
+  const provided = String(req.headers['x-scanner-secret'] || '');
+  const valid =
+    provided.length === WORKER_SECRET.length &&
+    crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(WORKER_SECRET));
+  if (!valid) return res.status(401).json({ error: 'Unauthorized worker call' });
 
   const rawUrl = String(req.body?.url || '').trim();
   const maxPages = Math.min(MAX_PAGES_HARD_CAP, Math.max(1, Number(req.body?.maxPages || 12)));
