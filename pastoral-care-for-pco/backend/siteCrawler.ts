@@ -8,6 +8,7 @@
  *   prioritized church page discovery, and full metadata/image/social link extraction.
  */
 import dns from 'dns/promises';
+import { getSitePlatformConfig } from './sitePlatformConfig';
 import { isPrivateOrReservedIp, validateExternalCrawlUrl } from '../shared/siteValidation';
 
 export interface CrawledPage {
@@ -329,19 +330,20 @@ function scoreCandidatePath(urlPath: string, anchorText: string): number {
 async function tryRemoteWorkerCrawl(
   sourceUrl: string
 ): Promise<SiteCrawlResult | null> {
-  const workerUrl = process.env.SITE_SCANNER_WORKER_URL?.trim();
+  const cfg = await getSitePlatformConfig();
+  const workerUrl = cfg.scannerWorkerUrl;
   if (!workerUrl) return null;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 90_000);
     try {
-      const resp = await fetch(`${workerUrl.replace(/\/$/, '')}/crawl`, {
+      const resp = await fetch(`${workerUrl}/crawl`, {
         method: 'POST',
         signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
-          ...(process.env.SITE_SCANNER_WORKER_SECRET
-            ? { 'X-Scanner-Secret': process.env.SITE_SCANNER_WORKER_SECRET }
+          ...(cfg.scannerWorkerSecret
+            ? { 'X-Scanner-Secret': cfg.scannerWorkerSecret }
             : {}),
         },
         body: JSON.stringify({ url: sourceUrl, maxPages: MAX_PAGES }),

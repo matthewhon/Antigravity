@@ -67,6 +67,31 @@ function safeUrl(raw?: string, basePrefix = ''): string {
   return '#';
 }
 
+let subdomainBaseCache: CacheEntry<string> | null = null;
+
+async function getSubdomainBaseDomain(): Promise<string> {
+  const now = Date.now();
+  if (subdomainBaseCache && subdomainBaseCache.expiresAt > now) {
+    return subdomainBaseCache.value;
+  }
+  const fallback = (process.env.SITE_SUBDOMAIN_BASE || 'barnabassites.com').toLowerCase();
+  let resolved = fallback;
+  try {
+    const snap = await db.doc('system/settings').get();
+    const raw = String(snap.data()?.siteSubdomainBase || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '')
+      .replace(/^\.+|\.+$/g, '');
+    if (raw) resolved = raw;
+  } catch {
+    // Fallback to env/default
+  }
+  subdomainBaseCache = { value: resolved, expiresAt: now + CACHE_TTL_MS };
+  return resolved;
+}
+
 async function resolveChurchIdBySubdomain(subdomain: string): Promise<string | null> {
   const clean = subdomain.trim().toLowerCase();
   if (!clean) return null;
@@ -76,7 +101,7 @@ async function resolveChurchIdBySubdomain(subdomain: string): Promise<string | n
   if (hit && hit.expiresAt > now) return hit.value;
 
   // Check default subdomain domain entry first, then query published_sites by subdomain
-  const baseDomain = (process.env.SITE_SUBDOMAIN_BASE || 'barnabassites.com').toLowerCase();
+  const baseDomain = await getSubdomainBaseDomain();
   const domSnap = await db.collection('site_domains').doc(`${clean}.${baseDomain}`).get();
   let churchId = domSnap.exists ? String(domSnap.data()?.churchId || '') || null : null;
   if (!churchId) {

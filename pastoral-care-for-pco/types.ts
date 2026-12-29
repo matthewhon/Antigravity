@@ -1407,6 +1407,21 @@ export interface SystemSettings {
     quickbooksEnvironment?: 'sandbox' | 'production';
     /** Custom OAuth Redirect URI (defaults to /api/quickbooks/callback) */
     quickbooksRedirectUri?: string;
+    // -- AI Church Website Builder (Website Studio) -----------------------------
+    /** Cloudflare API Token (Zone -> SSL & Certificates: Edit, Cache Purge: Purge, Zone: Read) */
+    cloudflareApiToken?: string;
+    /** Cloudflare Zone ID for the SaaS base domain (e.g. barnabassites.com) */
+    cloudflareZoneId?: string;
+    /** Base domain for instant tenant subdomains (default: barnabassites.com) */
+    siteSubdomainBase?: string;
+    /** Fallback Origin CNAME target shown to churches (default: sites.<siteSubdomainBase>) */
+    siteCnameTarget?: string;
+    /** Cloud Run base URL for the dedicated multi-tenant public website renderer (church-sites) */
+    churchSitesRendererUrl?: string;
+    /** Cloud Run base URL for the isolated Playwright Chromium crawler worker (site-scanner-worker) */
+    siteScannerWorkerUrl?: string;
+    /** Shared secret sent as X-Scanner-Secret header when calling site-scanner-worker */
+    siteScannerWorkerSecret?: string;
 }
 
 export interface TemplateSettings {

@@ -5,8 +5,8 @@
 import crypto from 'crypto';
 import express, { Express, Request, Response } from 'express';
 import { getDb } from './firebase';
-import { requireChurchMember } from './authMiddleware';
-import { crawlChurchWebsite } from './siteCrawler';
+import { requireChurchMember, requireSystemAdmin } from './authMiddleware';
+import { assertPublicDns, crawlChurchWebsite } from './siteCrawler';
 import { importDiscoveredMedia } from './siteMediaImporter';
 import { extractStructuredChurchSite, fetchYoutubeSermons } from './siteExtractor';
 import { assembleChurchSiteDraft, discoverChurchBarnabasTools } from './siteAssembler';
@@ -16,9 +16,9 @@ import {
   verifyTenantCustomDomain,
   removeTenantCustomDomain,
   claimTenantSubdomain,
-  SITE_CNAME_TARGET,
-  SITE_SUBDOMAIN_BASE,
+  testCloudflareConfig,
 } from './siteDomainService';
+import { getSitePlatformConfig, normalizeServiceUrl } from './sitePlatformConfig';
 import { generateGeminiContent } from './geminiProxy';
 import {
   isValidThemeId,
@@ -348,10 +348,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
             }
           : rawConfig;
 
-      const rendererBaseUrl = (
-        process.env.CHURCH_SITES_RENDERER_URL ||
-        'https://church-sites-420611303326.us-central1.run.app'
-      ).replace(/\/$/, '');
+      const platformCfg = await getSitePlatformConfig();
 
       return res.json({
         exists: siteSnap.exists,
@@ -361,12 +358,10 @@ export function registerSiteBuilderRoutes(app: Express): void {
         tools,
         snapshots,
         platformMeta: {
-          subdomainBase: SITE_SUBDOMAIN_BASE,
-          cnameTarget: SITE_CNAME_TARGET,
-          rendererBaseUrl,
-          cloudflareConfigured: Boolean(
-            process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ZONE_ID
-          ),
+          subdomainBase: platformCfg.subdomainBase,
+          cnameTarget: platformCfg.cnameTarget,
+          rendererBaseUrl: platformCfg.rendererBaseUrl,
+          cloudflareConfigured: platformCfg.cloudflareConfigured,
         },
       });
     } catch (e: any) {
@@ -751,6 +746,185 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
       return res.json({ success: true, id });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Failed to submit inquiry' });
+    }
+  });
+
+  // ══════════════════════════════════════════════════════════════════
+  // SYSTEM ADMIN INFRASTRUCTURE STATUS & CREDENTIAL TEST ENDPOINTS
+  // ══════════════════════════════════════════════════════════════════
+
+  app.get('/api/site-builder/admin/status', requireSystemAdmin, async (_req: Request, res: Response) => {
+    try {
+      const cfg = await getSitePlatformConfig();
+      return res.json({
+        cloudflareConfigured: cfg.cloudflareConfigured,
+        subdomainBase: cfg.subdomainBase,
+        cnameTarget: cfg.cnameTarget,
+        rendererBaseUrl: cfg.rendererBaseUrl,
+        scannerWorkerConfigured: Boolean(cfg.scannerWorkerUrl),
+        scannerSecretConfigured: Boolean(cfg.scannerWorkerSecret),
+        geminiConfigured: cfg.geminiConfigured,
+        youtubeConfigured: cfg.youtubeConfigured,
+        sources: cfg.sources,
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load website builder status' });
+    }
+  });
+
+  app.post('/api/site-builder/admin/test-cloudflare', json, requireSystemAdmin, async (req: Request, res: Response) => {
+    try {
+      const { apiToken, zoneId } = req.body || {};
+      const result = await testCloudflareConfig({ apiToken, zoneId });
+      return res.json(result);
+    } catch (e: any) {
+      return res.status(500).json({ success: false, message: e?.message || 'Cloudflare verification failed' });
+    }
+  });
+
+  app.post('/api/site-builder/admin/test-renderer', json, requireSystemAdmin, async (req: Request, res: Response) => {
+    try {
+      const cfg = await getSitePlatformConfig();
+      const rawUrl = String(req.body?.url || '').trim() || cfg.rendererBaseUrl;
+      const targetUrl = normalizeServiceUrl(rawUrl);
+      const validated = validateExternalCrawlUrl(targetUrl);
+      if (!validated.ok || !validated.url) {
+        return res.status(400).json({ success: false, message: validated.error || 'Invalid renderer URL' });
+      }
+      await assertPublicDns(validated.url.hostname);
+
+      const started = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const resp = await fetch(`${targetUrl}/healthz`, { method: 'GET', signal: controller.signal });
+        const latencyMs = Date.now() - started;
+        const data: any = await resp.json().catch(() => null);
+        if (resp.ok && data?.ok) {
+          return res.json({
+            success: true,
+            url: targetUrl,
+            service: data.service || 'church-sites-renderer',
+            latencyMs,
+            message: `Public renderer is online (${data.service || 'church-sites-renderer'}) — responded in ${latencyMs}ms.`,
+          });
+        }
+        return res.json({
+          success: false,
+          url: targetUrl,
+          status: resp.status,
+          message: `Renderer responded with HTTP ${resp.status}${data?.error ? `: ${data.error}` : ''}. Verify the church-sites Cloud Run URL.`,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (e: any) {
+      return res.json({
+        success: false,
+        message: `Could not reach public renderer: ${e?.message || 'Connection failed'}`,
+      });
+    }
+  });
+
+  app.post('/api/site-builder/admin/test-scanner', json, requireSystemAdmin, async (req: Request, res: Response) => {
+    try {
+      const cfg = await getSitePlatformConfig();
+      const rawUrl = String(req.body?.url || '').trim() || cfg.scannerWorkerUrl;
+      const secret = String(req.body?.secret || '').trim() || cfg.scannerWorkerSecret;
+      if (!rawUrl) {
+        return res.status(400).json({
+          success: false,
+          message: 'Enter a Playwright Scanner Worker URL before testing (or leave blank to use the built-in HTTP crawler).',
+        });
+      }
+
+      const targetUrl = normalizeServiceUrl(rawUrl);
+      const validated = validateExternalCrawlUrl(targetUrl);
+      if (!validated.ok || !validated.url) {
+        return res.status(400).json({ success: false, message: validated.error || 'Invalid scanner worker URL' });
+      }
+      await assertPublicDns(validated.url.hostname);
+
+      // 1. Check /healthz reachability
+      const started = Date.now();
+      const healthCtrl = new AbortController();
+      const healthTimer = setTimeout(() => healthCtrl.abort(), 8000);
+      let healthOk = false;
+      let serviceName = 'site-scanner-worker';
+      try {
+        const healthResp = await fetch(`${targetUrl}/healthz`, { method: 'GET', signal: healthCtrl.signal });
+        const healthJson: any = await healthResp.json().catch(() => null);
+        if (!healthResp.ok || !healthJson?.ok) {
+          return res.json({
+            success: false,
+            authStatus: 'unreachable',
+            message: `Scanner worker /healthz returned HTTP ${healthResp.status}. Verify the Cloud Run service URL.`,
+          });
+        }
+        healthOk = true;
+        serviceName = healthJson.service || serviceName;
+      } finally {
+        clearTimeout(healthTimer);
+      }
+
+      // 2. Verify X-Scanner-Secret handshake without launching Chromium (empty url triggers 400 after auth succeeds)
+      const authCtrl = new AbortController();
+      const authTimer = setTimeout(() => authCtrl.abort(), 8000);
+      try {
+        const authResp = await fetch(`${targetUrl}/crawl`, {
+          method: 'POST',
+          signal: authCtrl.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(secret ? { 'X-Scanner-Secret': secret } : {}),
+          },
+          body: JSON.stringify({ url: '' }),
+        });
+        const latencyMs = Date.now() - started;
+
+        if (authResp.status === 400) {
+          return res.json({
+            success: true,
+            authStatus: 'verified',
+            service: serviceName,
+            latencyMs,
+            message: `Scanner worker (${serviceName}) is online and X-Scanner-Secret authentication verified in ${latencyMs}ms.`,
+          });
+        }
+        if (authResp.status === 401) {
+          return res.json({
+            success: false,
+            authStatus: 'mismatch',
+            service: serviceName,
+            message: secret
+              ? `Scanner worker is online, but X-Scanner-Secret was rejected (HTTP 401). Ensure SITE_SCANNER_WORKER_SECRET on the Cloud Run service matches this exact secret.`
+              : `Scanner worker is online, but requires an X-Scanner-Secret. Enter the secret configured on site-scanner-worker.`,
+          });
+        }
+        if (authResp.status === 503) {
+          return res.json({
+            success: false,
+            authStatus: 'missing_on_worker',
+            service: serviceName,
+            message: `Scanner worker is online, but SITE_SCANNER_WORKER_SECRET is not set on the site-scanner-worker Cloud Run service (HTTP 503).`,
+          });
+        }
+
+        return res.json({
+          success: healthOk,
+          authStatus: 'unknown',
+          service: serviceName,
+          message: `Scanner worker /healthz succeeded, but /crawl auth probe returned unexpected HTTP ${authResp.status}.`,
+        });
+      } finally {
+        clearTimeout(authTimer);
+      }
+    } catch (e: any) {
+      return res.json({
+        success: false,
+        authStatus: 'unreachable',
+        message: `Could not reach Playwright scanner worker: ${e?.message || 'Connection failed'}`,
+      });
     }
   });
 }

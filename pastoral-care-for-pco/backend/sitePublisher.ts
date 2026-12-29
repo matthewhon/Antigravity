@@ -12,8 +12,8 @@ import { getDb } from './firebase';
 import {
   claimTenantSubdomain,
   purgeCloudflareSiteCache,
-  SITE_SUBDOMAIN_BASE,
 } from './siteDomainService';
+import { getSitePlatformConfig } from './sitePlatformConfig';
 import type {
   ChurchSiteConfig,
   SitePage,
@@ -137,20 +137,16 @@ export async function publishChurchSite(
     // Non-fatal
   }
 
-  const cachePurged = await purgeCloudflareSiteCache(churchId);
+  const [cachePurged, platformCfg] = await Promise.all([
+    purgeCloudflareSiteCache(churchId),
+    getSitePlatformConfig(),
+  ]);
   const activeCustom = (config.domains || []).find(d => d.status === 'active');
-  const rendererBaseUrl = (
-    process.env.CHURCH_SITES_RENDERER_URL ||
-    'https://church-sites-420611303326.us-central1.run.app'
-  ).replace(/\/$/, '');
-  const hasCloudflareWildcard = Boolean(
-    process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ZONE_ID
-  );
   const liveUrl = activeCustom
     ? `https://${activeCustom.hostname}`
-    : hasCloudflareWildcard
-    ? `https://${subdomain}.${SITE_SUBDOMAIN_BASE}`
-    : `${rendererBaseUrl}/s/${subdomain}`;
+    : platformCfg.cloudflareConfigured
+    ? `https://${subdomain}.${platformCfg.subdomainBase}`
+    : `${platformCfg.rendererBaseUrl}/s/${subdomain}`;
 
   return { snapshot, liveUrl, cachePurged };
 }

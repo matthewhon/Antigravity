@@ -1,24 +1,28 @@
 /**
  * Cloudflare for SaaS (Custom Hostnames) + Subdomain + Edge Cache Purge service.
  *
- * Environment variables (optional in dev; required for automated SSL in production):
- * - CLOUDFLARE_API_TOKEN      : API token with Zone -> SSL and Certificates:Edit + Cache Purge
+ * Reads configuration live from Firestore `system/settings` (via System Configuration -> Integrations)
+ * with fallback to environment variables:
+ * - CLOUDFLARE_API_TOKEN      : API token with Zone -> SSL and Certificates:Edit + Cache Purge + Zone:Read
  * - CLOUDFLARE_ZONE_ID        : Cloudflare Zone ID for your SaaS fallback domain (e.g. barnabassites.com)
  * - SITE_CNAME_TARGET         : Fallback origin CNAME target shown to churches (default: sites.barnabassites.com)
  * - SITE_SUBDOMAIN_BASE       : Base domain for instant tenant subdomains (default: barnabassites.com)
  */
 import { getDb } from './firebase';
+import {
+  DEFAULT_SITE_SUBDOMAIN_BASE,
+  getSitePlatformConfig,
+} from './sitePlatformConfig';
 import { isValidCustomHostname, isValidSubdomain, normalizeSubdomain } from '../shared/siteValidation';
 import type { DomainVerificationStatus, SiteDomainEntry } from '../types/siteBuilder';
 
-export const SITE_SUBDOMAIN_BASE = (process.env.SITE_SUBDOMAIN_BASE || 'barnabassites.com').toLowerCase();
+export const SITE_SUBDOMAIN_BASE = (process.env.SITE_SUBDOMAIN_BASE || DEFAULT_SITE_SUBDOMAIN_BASE).toLowerCase();
 export const SITE_CNAME_TARGET = (process.env.SITE_CNAME_TARGET || `sites.${SITE_SUBDOMAIN_BASE}`).toLowerCase();
 
-function getCloudflareCreds(): { token: string; zoneId: string } | null {
-  const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
-  const zoneId = process.env.CLOUDFLARE_ZONE_ID?.trim();
-  if (!token || !zoneId) return null;
-  return { token, zoneId };
+async function getCloudflareCreds(): Promise<{ token: string; zoneId: string } | null> {
+  const cfg = await getSitePlatformConfig();
+  if (!cfg.cloudflareApiToken || !cfg.cloudflareZoneId) return null;
+  return { token: cfg.cloudflareApiToken, zoneId: cfg.cloudflareZoneId };
 }
 
 function mapCloudflareStatus(cfData: any): {
@@ -59,8 +63,9 @@ export async function addTenantCustomDomain(
   if (!check.ok) throw new Error(check.error);
   const hostname = check.hostname;
 
-  if (hostname.endsWith(`.${SITE_SUBDOMAIN_BASE}`) || hostname === SITE_SUBDOMAIN_BASE) {
-    throw new Error(`Use the Subdomain setting instead of adding a ${SITE_SUBDOMAIN_BASE} custom domain.`);
+  const cfg = await getSitePlatformConfig();
+  if (hostname.endsWith(`.${cfg.subdomainBase}`) || hostname === cfg.subdomainBase) {
+    throw new Error(`Use the Subdomain setting instead of adding a ${cfg.subdomainBase} custom domain.`);
   }
 
   const db = getDb();
@@ -75,11 +80,13 @@ export async function addTenantCustomDomain(
     hostname,
     isPrimary: false,
     status: 'pending_dns',
-    cnameTarget: SITE_CNAME_TARGET,
+    cnameTarget: cfg.cnameTarget,
     lastCheckedAt: now,
   };
 
-  const cf = getCloudflareCreds();
+  const cf = cfg.cloudflareConfigured
+    ? { token: cfg.cloudflareApiToken, zoneId: cfg.cloudflareZoneId }
+    : null;
   if (cf) {
     const resp = await fetch(
       `https://api.cloudflare.com/client/v4/zones/${cf.zoneId}/custom_hostnames`,
@@ -177,7 +184,10 @@ export async function verifyTenantCustomDomain(
   const now = new Date().toISOString();
   let updated: SiteDomainEntry = { ...target, lastCheckedAt: now };
 
-  const cf = getCloudflareCreds();
+  const cfg = await getSitePlatformConfig();
+  const cf = cfg.cloudflareConfigured
+    ? { token: cfg.cloudflareApiToken, zoneId: cfg.cloudflareZoneId }
+    : null;
   if (cf && target.cfHostnameId) {
     const resp = await fetch(
       `https://api.cloudflare.com/client/v4/zones/${cf.zoneId}/custom_hostnames/${target.cfHostnameId}`,
@@ -204,7 +214,7 @@ export async function verifyTenantCustomDomain(
     try {
       const dns = await import('dns/promises');
       const cnames = await dns.resolveCname(hostname).catch(() => [] as string[]);
-      const matches = cnames.some(c => c.toLowerCase().replace(/\.$/, '') === SITE_CNAME_TARGET);
+      const matches = cnames.some(c => c.toLowerCase().replace(/\.$/, '') === cfg.cnameTarget);
       if (matches) {
         updated.status = 'active';
         updated.sslStatus = 'cname_verified';
@@ -212,7 +222,7 @@ export async function verifyTenantCustomDomain(
         updated.errorMessage = undefined;
       } else {
         updated.status = 'pending_dns';
-        updated.errorMessage = `CNAME not yet pointing to ${SITE_CNAME_TARGET}. Found: ${cnames.join(', ') || 'none'}`;
+        updated.errorMessage = `CNAME not yet pointing to ${cfg.cnameTarget}. Found: ${cnames.join(', ') || 'none'}`;
       }
     } catch {
       updated.status = 'pending_dns';
@@ -248,7 +258,7 @@ export async function removeTenantCustomDomain(churchId: string, rawHostname: st
     : [];
   const target = domains.find(d => d.hostname === hostname);
 
-  const cf = getCloudflareCreds();
+  const cf = await getCloudflareCreds();
   if (cf && target?.cfHostnameId) {
     await fetch(
       `https://api.cloudflare.com/client/v4/zones/${cf.zoneId}/custom_hostnames/${target.cfHostnameId}`,
@@ -276,7 +286,8 @@ export async function claimTenantSubdomain(churchId: string, rawSlug: string): P
   const check = isValidSubdomain(slug);
   if (!check.ok) throw new Error(check.error);
 
-  const fullHost = `${slug}.${SITE_SUBDOMAIN_BASE}`;
+  const cfg = await getSitePlatformConfig();
+  const fullHost = `${slug}.${cfg.subdomainBase}`;
   const db = getDb();
 
   await db.runTransaction(async tx => {
@@ -290,7 +301,7 @@ export async function claimTenantSubdomain(churchId: string, rawSlug: string): P
     const siteSnap = await tx.get(siteRef);
     const oldSlug = siteSnap.data()?.subdomain;
     if (oldSlug && oldSlug !== slug) {
-      const oldHost = `${oldSlug}.${SITE_SUBDOMAIN_BASE}`;
+      const oldHost = `${oldSlug}.${cfg.subdomainBase}`;
       tx.delete(db.collection('site_domains').doc(oldHost));
     }
 
@@ -316,7 +327,7 @@ export async function claimTenantSubdomain(churchId: string, rawSlug: string): P
  * Purges Cloudflare edge cache entries tagged with `site-{churchId}` after publishing.
  */
 export async function purgeCloudflareSiteCache(churchId: string): Promise<boolean> {
-  const cf = getCloudflareCreds();
+  const cf = await getCloudflareCreds();
   if (!cf) return false;
   try {
     const resp = await fetch(
@@ -334,5 +345,155 @@ export async function purgeCloudflareSiteCache(churchId: string): Promise<boolea
   } catch (err: any) {
     console.warn('[SiteDomainService] Cloudflare cache purge failed:', err?.message || err);
     return false;
+  }
+}
+
+export interface CloudflareTestResult {
+  success: boolean;
+  message: string;
+  zone?: { id: string; name: string; status: string; plan?: string };
+  customHostnames?: { accessible: boolean; totalCount?: number; error?: string };
+  fallbackOrigin?: { configured: boolean; origin?: string; status?: string; error?: string };
+}
+
+/**
+ * Verifies Cloudflare API Token, Zone access, Cloudflare for SaaS Custom Hostnames,
+ * and Fallback Origin configuration for System Administration diagnostics.
+ */
+export async function testCloudflareConfig(override?: {
+  apiToken?: string;
+  zoneId?: string;
+}): Promise<CloudflareTestResult> {
+  const cfg = await getSitePlatformConfig();
+  const token = String(override?.apiToken || '').trim() || cfg.cloudflareApiToken;
+  const zoneId = String(override?.zoneId || '').trim() || cfg.cloudflareZoneId;
+
+  if (!token || !zoneId) {
+    return {
+      success: false,
+      message: 'Please provide both a Cloudflare API Token and Zone ID before testing.',
+    };
+  }
+
+  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(zoneId)) {
+    return {
+      success: false,
+      message: 'Cloudflare Zone ID format looks invalid (expected a 32-character hexadecimal ID).',
+    };
+  }
+
+  const cfFetch = async (path: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const resp = await fetch(`https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zoneId)}${path}`, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      const json: any = await resp.json().catch(() => null);
+      return { status: resp.status, ok: resp.ok, json };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    let zone: CloudflareTestResult['zone'] | undefined;
+    const zoneRes = await cfFetch('');
+    if (zoneRes.status === 401) {
+      const errMsg = zoneRes.json?.errors?.[0]?.message || 'Invalid or expired Cloudflare API Token.';
+      return { success: false, message: `Authentication failed: ${errMsg}` };
+    }
+    if (zoneRes.ok && zoneRes.json?.success && zoneRes.json?.result) {
+      zone = {
+        id: zoneRes.json.result.id,
+        name: zoneRes.json.result.name,
+        status: zoneRes.json.result.status,
+        plan: zoneRes.json.result.plan?.name,
+      };
+    } else if (zoneRes.status === 404) {
+      return {
+        success: false,
+        message: 'Cloudflare Zone ID not found. Double-check the Zone ID in the Cloudflare Dashboard sidebar.',
+      };
+    }
+
+    const chRes = await cfFetch('/custom_hostnames?per_page=1');
+    if (chRes.status === 401) {
+      const errMsg = chRes.json?.errors?.[0]?.message || 'Invalid Cloudflare API Token.';
+      return { success: false, message: `Authentication failed: ${errMsg}` };
+    }
+
+    const customHostnames: CloudflareTestResult['customHostnames'] =
+      chRes.ok && chRes.json?.success
+        ? {
+            accessible: true,
+            totalCount: Number(chRes.json?.result_info?.total_count ?? 0),
+          }
+        : {
+            accessible: false,
+            error:
+              chRes.json?.errors?.[0]?.message ||
+              `HTTP ${chRes.status} — ensure Cloudflare for SaaS is enabled on this zone and token has "Zone → SSL and Certificates: Edit".`,
+          };
+
+    let fallbackOrigin: CloudflareTestResult['fallbackOrigin'] = { configured: false };
+    if (customHostnames.accessible) {
+      const fbRes = await cfFetch('/custom_hostnames/fallback_origin');
+      if (fbRes.ok && fbRes.json?.success && fbRes.json?.result?.origin) {
+        fallbackOrigin = {
+          configured: true,
+          origin: fbRes.json.result.origin,
+          status: fbRes.json.result.status,
+        };
+      } else {
+        fallbackOrigin = {
+          configured: false,
+          error:
+            fbRes.json?.errors?.[0]?.message ||
+            'No Fallback Origin set yet in Cloudflare → SSL/TLS → Custom Hostnames.',
+        };
+      }
+    }
+
+    if (!customHostnames.accessible) {
+      return {
+        success: false,
+        zone,
+        customHostnames,
+        fallbackOrigin,
+        message: zone
+          ? `Connected to zone "${zone.name}", but Custom Hostnames failed: ${customHostnames.error}`
+          : `Cloudflare Custom Hostnames check failed: ${customHostnames.error}`,
+      };
+    }
+
+    const zoneLabel = zone ? `"${zone.name}" (${zone.status})` : `zone ${zoneId.slice(0, 8)}…`;
+    if (fallbackOrigin.configured) {
+      return {
+        success: true,
+        zone,
+        customHostnames,
+        fallbackOrigin,
+        message: `Connected to Cloudflare ${zoneLabel}. Cloudflare for SaaS is active (${customHostnames.totalCount} custom hostnames) with Fallback Origin "${fallbackOrigin.origin}" (${fallbackOrigin.status}).`,
+      };
+    }
+
+    return {
+      success: true,
+      zone,
+      customHostnames,
+      fallbackOrigin,
+      message: `Connected to Cloudflare ${zoneLabel} and Custom Hostnames API is ready, but no Fallback Origin is configured yet. Set your Fallback Origin under SSL/TLS → Custom Hostnames in Cloudflare.`,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: `Could not reach Cloudflare API: ${err?.message || 'Network timeout'}`,
+    };
   }
 }

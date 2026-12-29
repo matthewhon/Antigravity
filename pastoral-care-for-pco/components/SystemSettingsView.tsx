@@ -7,6 +7,7 @@ import { initializeWebhooks } from '../services/pcoWebhookService';
 import { quickbooksClient } from '../services/quickbooksService';
 
 import { BillingReportsView } from './BillingReportsView';
+import { WebsiteBuilderIntegrationCard } from './WebsiteBuilderIntegrationCard';
 
 interface SystemSettingsViewProps {
   settings?: SystemSettings;
@@ -1963,6 +1964,16 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ settings
                     </button>
                 </div>
             </div>
+
+            {/* AI Church Website Builder (Cloudflare for SaaS, Public Renderer, Playwright Scanner) */}
+            <WebsiteBuilderIntegrationCard
+                settings={settings}
+                isSaving={isSaving}
+                onChange={handleChange}
+                onSave={handleSave}
+                onNotify={setMessage}
+                onNavigateToConfiguration={() => setActiveTab('Configuration')}
+            />
             </div>
         )}
         {activeTab === 'Logging' && (
