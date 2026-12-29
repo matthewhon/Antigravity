@@ -49,10 +49,13 @@ function escapeHtml(val: any): string {
     .replace(/'/g, '&#39;');
 }
 
-function safeUrl(raw?: string): string {
+function safeUrl(raw?: string, basePrefix = ''): string {
   if (!raw) return '#';
   const trimmed = raw.trim();
-  if (trimmed.startsWith('/')) return trimmed;
+  if (trimmed.startsWith('/')) {
+    if (!basePrefix) return trimmed;
+    return trimmed === '/' ? basePrefix : `${basePrefix}${trimmed}`;
+  }
   try {
     const u = new URL(trimmed);
     if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:' || u.protocol === 'tel:') {
@@ -62,6 +65,26 @@ function safeUrl(raw?: string): string {
     return '#';
   }
   return '#';
+}
+
+async function resolveChurchIdBySubdomain(subdomain: string): Promise<string | null> {
+  const clean = subdomain.trim().toLowerCase();
+  if (!clean) return null;
+  const cacheKey = `sub:${clean}`;
+  const now = Date.now();
+  const hit = hostCache.get(cacheKey);
+  if (hit && hit.expiresAt > now) return hit.value;
+
+  // Check default subdomain domain entry first, then query published_sites by subdomain
+  const baseDomain = (process.env.SITE_SUBDOMAIN_BASE || 'barnabassites.com').toLowerCase();
+  const domSnap = await db.collection('site_domains').doc(`${clean}.${baseDomain}`).get();
+  let churchId = domSnap.exists ? String(domSnap.data()?.churchId || '') || null : null;
+  if (!churchId) {
+    const q = await db.collection('published_sites').where('subdomain', '==', clean).limit(1).get();
+    if (!q.empty) churchId = q.docs[0].id;
+  }
+  hostCache.set(cacheKey, { value: churchId, expiresAt: now + CACHE_TTL_MS });
+  return churchId;
 }
 
 async function resolveChurchIdByHost(hostname: string): Promise<string | null> {
@@ -184,7 +207,7 @@ const THEME_TOKENS: Record<string, Record<string, string>> = {
   },
 };
 
-function renderBlockHtml(block: any, snapshot: any): string {
+function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
   const heading = block.heading ? `<h2 class="s-h2">${escapeHtml(block.heading)}</h2>` : '';
   const eyebrow = block.eyebrow ? `<p class="s-eyebrow">${escapeHtml(block.eyebrow)}</p>` : '';
   const sub = block.subheading ? `<p class="s-sub">${escapeHtml(block.subheading)}</p>` : '';
@@ -199,8 +222,8 @@ function renderBlockHtml(block: any, snapshot: any): string {
             <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
             ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
             <div class="s-cta-row">
-              ${block.data?.primaryCta?.label ? `<a class="s-btn s-btn-primary" href="${escapeHtml(safeUrl(block.data.primaryCta.href))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
-              ${block.data?.secondaryCta?.label ? `<a class="s-btn s-btn-outline-light" href="${escapeHtml(safeUrl(block.data.secondaryCta.href))}">${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
+              ${block.data?.primaryCta?.label ? `<a class="s-btn s-btn-primary" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
+              ${block.data?.secondaryCta?.label ? `<a class="s-btn s-btn-outline-light" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
             </div>
           </div>
         </div>`;
@@ -213,7 +236,7 @@ function renderBlockHtml(block: any, snapshot: any): string {
           <div>
             ${eyebrow}${heading}
             <p class="s-body">${escapeHtml(block.data?.body || '').replace(/\n/g, '<br/>')}</p>
-            ${block.data?.cta?.label ? `<p style="margin-top:24px"><a class="s-btn s-btn-outline" href="${escapeHtml(safeUrl(block.data.cta.href))}">${escapeHtml(block.data.cta.label)} &rarr;</a></p>` : ''}
+            ${block.data?.cta?.label ? `<p style="margin-top:24px"><a class="s-btn s-btn-outline" href="${escapeHtml(safeUrl(block.data.cta.href, basePrefix))}">${escapeHtml(block.data.cta.label)} &rarr;</a></p>` : ''}
           </div>
           <div class="${imgs.length >= 2 ? 's-collage' : ''}">
             ${imgs.map(u => `<img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(u))}" alt="${escapeHtml(block.heading || 'Church life')}" />`).join('')}
@@ -236,7 +259,7 @@ function renderBlockHtml(block: any, snapshot: any): string {
             ${addrLine ? `<p class="s-meta">&#128205; ${escapeHtml(addrLine)}</p>` : ''}
             ${snapshot.churchInfo?.phone ? `<p class="s-meta">&#128222; ${escapeHtml(snapshot.churchInfo.phone)}</p>` : ''}
             <div class="s-cta-row" style="justify-content:flex-start;margin-top:24px">
-              <a class="s-btn s-btn-primary" href="/visit">Plan Your Visit &rarr;</a>
+              <a class="s-btn s-btn-primary" href="${escapeHtml(safeUrl('/visit', basePrefix))}">Plan Your Visit &rarr;</a>
               ${mapQuery ? `<a class="s-btn s-btn-outline" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&query=${mapQuery}">Get Directions</a>` : ''}
             </div>
           </div>
@@ -370,7 +393,7 @@ function renderBlockHtml(block: any, snapshot: any): string {
   }
 }
 
-function renderSiteHtml(snapshot: any, page: any, hostname: string): string {
+function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix = ''): string {
   const t = THEME_TOKENS[snapshot.themeId] || THEME_TOKENS.beacon;
   const primary = snapshot.brand?.primaryColor || t.defaultPrimary;
   const headerBg = t.headerMode === 'primary' ? primary : t.headerMode === 'dark' ? t.footerBg : t.surface;
@@ -483,14 +506,14 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string): string {
 <body>
   <header class="s-header">
     <div class="s-wrap s-header-in">
-      <a class="s-logo" href="/">
+      <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">
         ${snapshot.brand?.logoUrl ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(snapshot.brand.churchName)}" />` : escapeHtml(snapshot.brand?.churchName)}
       </a>
       <nav class="s-nav" aria-label="Main navigation">
         ${navItems
           .map(
             n =>
-              `<a href="${escapeHtml(safeUrl(n.href))}"${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(n.label)}</a>`
+              `<a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(n.label)}</a>`
           )
           .join('')}
       </nav>
@@ -501,7 +524,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string): string {
     ${blocks
       .map(
         b =>
-          `<section class="s-sec ${b.type === 'hero' ? 's-sec-hero' : b.variant === 'alt' ? 's-sec-alt' : ''}"><div class="s-wrap">${renderBlockHtml(b, snapshot)}</div></section>`
+          `<section class="s-sec ${b.type === 'hero' ? 's-sec-hero' : b.variant === 'alt' ? 's-sec-alt' : ''}"><div class="s-wrap">${renderBlockHtml(b, snapshot, basePrefix)}</div></section>`
       )
       .join('')}
   </main>
@@ -522,7 +545,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string): string {
             ${(col.links || [])
               .map(
                 (l: any) =>
-                  `<a href="${escapeHtml(safeUrl(l.href))}"${l.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(l.label)}</a>`
+                  `<a href="${escapeHtml(safeUrl(l.href, basePrefix))}"${l.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(l.label)}</a>`
               )
               .join('')}
           </div>
@@ -536,7 +559,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string): string {
     </div>
   </footer>
 
-  ${snapshot.floatingWidget?.enabled ? `<a class="s-float" href="${escapeHtml(safeUrl(snapshot.floatingWidget.fallbackHref || '/visit'))}">${escapeHtml(snapshot.floatingWidget.icon || '👋')} ${escapeHtml(snapshot.floatingWidget.label || 'Plan a Visit')}</a>` : ''}
+  ${snapshot.floatingWidget?.enabled ? `<a class="s-float" href="${escapeHtml(safeUrl(snapshot.floatingWidget.fallbackHref || '/visit', basePrefix))}">${escapeHtml(snapshot.floatingWidget.icon || '👋')} ${escapeHtml(snapshot.floatingWidget.label || 'Plan a Visit')}</a>` : ''}
 
   <script>
     // Progressive hydration for live Barnabas Website Tools (Events, Groups, Forms, Newsletter, Pledges)
@@ -647,11 +670,25 @@ app.get('/sitemap.xml', async (req: Request, res: Response) => {
   }
 });
 
-// Catch-all multi-tenant public website router
+// Catch-all multi-tenant public website router (supports both custom domains/subdomains AND instant `/s/:subdomain/*` URLs)
 app.use(async (req: Request, res: Response) => {
   try {
+    const rawPath = req.path || '/';
+    const subMatch = rawPath.match(/^\/s\/([a-z0-9-]+)(\/.*)?$/i);
+    let churchId: string | null = null;
+    let basePrefix = '';
+    let reqPath = rawPath.replace(/\/$/, '') || '/';
     const host = normalizeHost(String(req.query.__host || req.headers['x-forwarded-host'] || req.hostname));
-    const churchId = await resolveChurchIdByHost(host);
+
+    if (subMatch) {
+      const slug = subMatch[1].toLowerCase();
+      churchId = await resolveChurchIdBySubdomain(slug);
+      basePrefix = `/s/${slug}`;
+      reqPath = (subMatch[2] || '/').replace(/\/$/, '') || '/';
+    } else {
+      churchId = await resolveChurchIdByHost(host);
+    }
+
     if (!churchId) {
       return res
         .status(404)
@@ -663,14 +700,15 @@ app.use(async (req: Request, res: Response) => {
       return res.status(404).send('<h1>Coming Soon</h1><p>This church website has not been published yet.</p>');
     }
 
-    const reqPath = (req.path || '/').replace(/\/$/, '') || '/';
-
     // 1. Check 301/302 Legacy Redirects first (SEO preservation)
     const redirectRule = (snapshot.redirects || []).find(
       (r: any) => String(r.fromPath || '').toLowerCase() === reqPath.toLowerCase()
     );
     if (redirectRule && redirectRule.toPath) {
-      return res.redirect(redirectRule.statusCode === 302 ? 302 : 301, redirectRule.toPath);
+      return res.redirect(
+        redirectRule.statusCode === 302 ? 302 : 301,
+        safeUrl(redirectRule.toPath, basePrefix)
+      );
     }
 
     // 2. Resolve page
@@ -679,14 +717,20 @@ app.use(async (req: Request, res: Response) => {
       (reqPath === '/' ? snapshot.pages?.[0] : null);
 
     if (!page) {
-      return res.status(404).send(`<h1>Page Not Found</h1><p><a href="/">Return to ${escapeHtml(snapshot.brand?.churchName)}</a></p>`);
+      return res
+        .status(404)
+        .send(
+          `<h1>Page Not Found</h1><p><a href="${escapeHtml(safeUrl('/', basePrefix))}">Return to ${escapeHtml(
+            snapshot.brand?.churchName
+          )}</a></p>`
+        );
     }
 
     // 3. Emit Cloudflare resilience headers (stale-while-revalidate + stale-if-error + per-tenant cache tag)
     res.set('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=86400, stale-if-error=86400');
     res.set('Cache-Tag', `site-${churchId}`);
     res.set('X-Content-Type-Options', 'nosniff');
-    return res.type('text/html').send(renderSiteHtml(snapshot, page, host));
+    return res.type('text/html').send(renderSiteHtml(snapshot, page, host, basePrefix));
   } catch (err: any) {
     console.error('[church-sites] Render error:', err?.message || err);
     return res.status(500).send('Temporary error rendering church website.');

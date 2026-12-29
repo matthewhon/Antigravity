@@ -220,7 +220,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     photoAlbums: [],
   });
   const [snapshots, setSnapshots] = useState<Array<{ version: number; publishedAt: string; themeId: string; pageCount: number }>>([]);
-  const [platformMeta, setPlatformMeta] = useState({ subdomainBase: 'barnabassites.com', cnameTarget: 'sites.barnabassites.com' });
+  const [platformMeta, setPlatformMeta] = useState({
+    subdomainBase: 'barnabassites.com',
+    cnameTarget: 'sites.barnabassites.com',
+    rendererBaseUrl: 'https://church-sites-420611303326.us-central1.run.app',
+    cloudflareConfigured: false,
+  });
 
   const [activePageId, setActivePageId] = useState<string>('home');
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
@@ -1111,6 +1116,9 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                 </div>
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
                   <label className="block text-[11px] font-bold">YouTube Channel (Auto-Sermon Sync)</label>
+                  <p className="text-[10px] text-slate-500">
+                    Automatically pulled from your Church Settings &rarr; YouTube Integration when configured.
+                  </p>
                   <input
                     type="text"
                     value={config.churchInfo.youtubeChannelUrl || ''}
@@ -1144,6 +1152,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                 snapshots={snapshots}
                 subdomainBase={platformMeta.subdomainBase}
                 cnameTarget={platformMeta.cnameTarget}
+                rendererBaseUrl={platformMeta.rendererBaseUrl}
+                cloudflareConfigured={platformMeta.cloudflareConfigured}
                 onConfigChange={setConfig}
                 onRefreshStudio={loadStudio}
               />

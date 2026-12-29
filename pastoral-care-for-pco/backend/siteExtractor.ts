@@ -5,6 +5,7 @@
  * and validates all structured output through `validateExtractedSitePayload`
  * (including strict street/city/state/zip validation).
  */
+import { getDb } from './firebase';
 import { generateGeminiContent } from './geminiProxy';
 import { safeFetchText, type SiteCrawlResult } from './siteCrawler';
 import { validateExtractedSitePayload } from '../shared/siteValidation';
@@ -174,17 +175,160 @@ function parseSermonMetadataFromText(title: string, description: string): {
   };
 }
 
+function parseIso8601DurationSeconds(iso?: string): number | undefined {
+  if (!iso) return undefined;
+  const m = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  if (!m) return undefined;
+  const h = Number(m[1] || 0);
+  const min = Number(m[2] || 0);
+  const s = Number(m[3] || 0);
+  return h * 3600 + min * 60 + s;
+}
+
 /**
- * Fetches recent sermons from a church's YouTube channel via YouTube's public XML Atom feed
- * (zero API quota cost!) and automatically flags `#shorts` so sermon pages stay clean.
+ * Fetches recent sermons from a church's YouTube channel.
+ * - Uses `system/settings.youtubeApiKey` (YouTube Data API v3) when configured to pull up to 45
+ *   full-length sermons with exact video duration filtering (excluding Shorts < 3 min).
+ * - Falls back cleanly to YouTube's public XML Atom feed when no API key is configured.
  */
 export async function fetchYoutubeSermons(
   channelUrlOrId: string,
   options: { excludeShorts?: boolean; maxItems?: number } = {}
 ): Promise<{ channelId: string | null; sermons: SiteSermon[] }> {
   const excludeShorts = options.excludeShorts !== false;
-  const maxItems = options.maxItems || 25;
+  const maxItems = options.maxItems || 40;
 
+  let apiKey = process.env.YOUTUBE_API_KEY?.trim() || '';
+  if (!apiKey) {
+    try {
+      const sysSnap = await getDb().doc('system/settings').get();
+      if (sysSnap.exists && sysSnap.data()?.youtubeApiKey) {
+        apiKey = String(sysSnap.data()!.youtubeApiKey).trim();
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // Path A: Official YouTube Data API v3 (supports handles, UC IDs, up to 50 videos, exact durations)
+  if (apiKey) {
+    try {
+      const clean = (channelUrlOrId || '').trim();
+      const idMatch = clean.match(/\b(UC[A-Za-z0-9_-]{22})\b/);
+      const handleMatch = clean.match(/(?:youtube\.com\/|youtu\.be\/)?@([A-Za-z0-9_.-]+)/);
+      const queryParam = idMatch
+        ? `id=${encodeURIComponent(idMatch[1])}`
+        : handleMatch
+        ? `forHandle=${encodeURIComponent(`@${handleMatch[1]}`)}`
+        : !clean.startsWith('http') && clean
+        ? `forHandle=${encodeURIComponent(clean.startsWith('@') ? clean : `@${clean}`)}`
+        : '';
+
+      let resolvedChannelId = idMatch ? idMatch[1] : null;
+      let uploadsPlaylistId = '';
+
+      if (queryParam) {
+        const chResp = await fetch(
+          `https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&${queryParam}&key=${encodeURIComponent(apiKey)}`
+        );
+        if (chResp.ok) {
+          const chJson: any = await chResp.json();
+          const chItem = chJson?.items?.[0];
+          if (chItem) {
+            resolvedChannelId = chItem.id || resolvedChannelId;
+            uploadsPlaylistId = chItem.contentDetails?.relatedPlaylists?.uploads || '';
+          }
+        }
+      }
+
+      if (!uploadsPlaylistId && !resolvedChannelId) {
+        resolvedChannelId = await resolveYoutubeChannelId(channelUrlOrId);
+      }
+      if (!uploadsPlaylistId && resolvedChannelId && resolvedChannelId.startsWith('UC')) {
+        uploadsPlaylistId = `UU${resolvedChannelId.slice(2)}`;
+      }
+
+      if (uploadsPlaylistId) {
+        const plResp = await fetch(
+          `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(
+            uploadsPlaylistId
+          )}&maxResults=50&key=${encodeURIComponent(apiKey)}`
+        );
+        if (plResp.ok) {
+          const plJson: any = await plResp.json();
+          const rawItems: any[] = Array.isArray(plJson?.items) ? plJson.items : [];
+          const videoIds = rawItems
+            .map(it => it.contentDetails?.videoId || it.snippet?.resourceId?.videoId)
+            .filter(Boolean) as string[];
+
+          const durationMap = new Map<string, number>();
+          if (videoIds.length > 0) {
+            const vidResp = await fetch(
+              `https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${encodeURIComponent(
+                videoIds.slice(0, 50).join(',')
+              )}&key=${encodeURIComponent(apiKey)}`
+            );
+            if (vidResp.ok) {
+              const vidJson: any = await vidResp.json();
+              for (const v of vidJson?.items || []) {
+                const sec = parseIso8601DurationSeconds(v.contentDetails?.duration);
+                if (typeof sec === 'number') durationMap.set(v.id, sec);
+              }
+            }
+          }
+
+          const sermons: SiteSermon[] = [];
+          for (const item of rawItems) {
+            const videoId = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
+            const title = String(item.snippet?.title || '').trim();
+            if (!videoId || !title || title === 'Deleted video' || title === 'Private video') continue;
+
+            const description = String(item.snippet?.description || '');
+            const publishedAt = String(item.snippet?.publishedAt || new Date().toISOString());
+            const durationSec = durationMap.get(videoId);
+            const isShort =
+              /#shorts?\b/i.test(`${title} ${description}`) ||
+              (typeof durationSec === 'number' && durationSec > 0 && durationSec < 180);
+
+            if (excludeShorts && isShort) continue;
+
+            const meta = parseSermonMetadataFromText(title, description);
+            const thumb =
+              item.snippet?.thumbnails?.maxres?.url ||
+              item.snippet?.thumbnails?.standard?.url ||
+              item.snippet?.thumbnails?.high?.url ||
+              `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+            sermons.push({
+              id: videoId,
+              videoId,
+              title,
+              slug: slugifySermon(title, publishedAt),
+              description: description.slice(0, 600),
+              thumbnailUrl: thumb,
+              publishedAt,
+              speaker: meta.speaker,
+              scripture: meta.scripture,
+              series: meta.series,
+              durationSec,
+              isShort,
+              youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+            });
+
+            if (sermons.length >= maxItems) break;
+          }
+
+          if (sermons.length > 0) {
+            return { channelId: resolvedChannelId, sermons };
+          }
+        }
+      }
+    } catch (err: any) {
+      console.warn('[SiteExtractor] YouTube Data API v3 fetch failed, falling back to RSS:', err?.message || err);
+    }
+  }
+
+  // Path B: Zero-quota YouTube XML Atom RSS fallback
   const channelId = await resolveYoutubeChannelId(channelUrlOrId);
   if (!channelId) return { channelId: null, sermons: [] };
 

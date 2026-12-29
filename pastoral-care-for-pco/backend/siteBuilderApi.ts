@@ -112,16 +112,16 @@ async function executeScanPipeline(
 
     const hostedMediaMap = await importDiscoveredMedia(churchId, mediaCandidates);
 
-    // Step 4: Auto-import YouTube sermons (excluding #shorts)
+    // Step 4: Auto-import YouTube sermons (prioritizing church's existing YouTube Integration setting)
     await updateScanJob(jobId, {
       status: 'importing_sermons',
       progress: 76,
-      currentStepMessage: 'Discovering YouTube channel and importing recent sermons...',
+      currentStepMessage: 'Importing sermons from your YouTube Integration channel...',
     });
 
-    const ytSource = extracted.youtubeChannelUrl || tools.churchYoutubeChannel || '';
+    const ytSource = tools.churchYoutubeChannel || extracted.youtubeChannelUrl || '';
     const { channelId: youtubeChannelId, sermons } = ytSource
-      ? await fetchYoutubeSermons(ytSource, { excludeShorts: true, maxItems: 25 })
+      ? await fetchYoutubeSermons(ytSource, { excludeShorts: true, maxItems: 45 })
       : { channelId: null, sermons: [] as SiteSermon[] };
 
     // Step 5: Assemble multi-page draft site + auto-bind live Barnabas website tools
@@ -336,9 +336,26 @@ export function registerSiteBuilderRoutes(app: Express): void {
         ...(d.data() as any),
       }));
 
+      const rawConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
+      const hydratedConfig =
+        rawConfig && !rawConfig.churchInfo?.youtubeChannelUrl && tools.churchYoutubeChannel
+          ? {
+              ...rawConfig,
+              churchInfo: {
+                ...rawConfig.churchInfo,
+                youtubeChannelUrl: tools.churchYoutubeChannel,
+              },
+            }
+          : rawConfig;
+
+      const rendererBaseUrl = (
+        process.env.CHURCH_SITES_RENDERER_URL ||
+        'https://church-sites-420611303326.us-central1.run.app'
+      ).replace(/\/$/, '');
+
       return res.json({
         exists: siteSnap.exists,
-        config: siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null,
+        config: hydratedConfig,
         pages,
         sermons,
         tools,
@@ -346,6 +363,10 @@ export function registerSiteBuilderRoutes(app: Express): void {
         platformMeta: {
           subdomainBase: SITE_SUBDOMAIN_BASE,
           cnameTarget: SITE_CNAME_TARGET,
+          rendererBaseUrl,
+          cloudflareConfigured: Boolean(
+            process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ZONE_ID
+          ),
         },
       });
     } catch (e: any) {
@@ -506,17 +527,25 @@ export function registerSiteBuilderRoutes(app: Express): void {
       const { churchId, youtubeChannelUrl, excludeShorts = true } = req.body || {};
       const db = getDb();
       const siteRef = db.collection('church_sites').doc(churchId);
-      const siteSnap = await siteRef.get();
+      const [siteSnap, tools] = await Promise.all([
+        siteRef.get(),
+        discoverChurchBarnabasTools(churchId),
+      ]);
       const channelSource =
-        youtubeChannelUrl || siteSnap.data()?.churchInfo?.youtubeChannelUrl || '';
+        youtubeChannelUrl ||
+        siteSnap.data()?.churchInfo?.youtubeChannelUrl ||
+        tools.churchYoutubeChannel ||
+        '';
 
       if (!channelSource) {
-        return res.status(400).json({ error: 'Please provide a YouTube channel URL or @handle first.' });
+        return res.status(400).json({
+          error: 'No YouTube channel found. Configure it in YouTube Integration settings or paste a channel URL here.',
+        });
       }
 
       const { channelId, sermons } = await fetchYoutubeSermons(channelSource, {
         excludeShorts: Boolean(excludeShorts),
-        maxItems: 30,
+        maxItems: 45,
       });
 
       const batch = db.batch();

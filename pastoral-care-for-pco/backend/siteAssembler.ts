@@ -90,6 +90,23 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
       publicGalleryToken: String(d.data()?.publicGalleryToken),
     }));
 
+  const rawYtChannel = String(
+    churchData?.metricsSettings?.youtubeChannelId ||
+      churchData?.youtubeChannel ||
+      churchData?.youtubeUrl ||
+      ''
+  ).trim();
+
+  const normalizedYtUrl = !rawYtChannel
+    ? undefined
+    : rawYtChannel.startsWith('http')
+    ? rawYtChannel
+    : /^UC[A-Za-z0-9_-]{22}$/.test(rawYtChannel)
+    ? `https://www.youtube.com/channel/${rawYtChannel}`
+    : rawYtChannel.startsWith('@')
+    ? `https://www.youtube.com/${rawYtChannel}`
+    : `https://www.youtube.com/@${rawYtChannel}`;
+
   return {
     planVisitFormId: planVisitForm?.id || forms[0]?.id,
     contactFormId: contactForm?.id || forms[0]?.id,
@@ -100,7 +117,7 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
     hasPcoEvents: Boolean(eventsSnap && !eventsSnap.empty),
     hasPcoGroups: Boolean(groupsSnap && !groupsSnap.empty),
     hasPcoRegistrations: Boolean(regsSnap && !regsSnap.empty),
-    churchYoutubeChannel: churchData?.youtubeChannel || churchData?.youtubeUrl || undefined,
+    churchYoutubeChannel: normalizedYtUrl,
     churchNameFromDb: churchData?.name || undefined,
   };
 }
@@ -680,7 +697,7 @@ export async function assembleChurchSiteDraft(params: {
       nurseryNote: extracted.nurseryNote,
       socialLinks: extracted.socialLinks,
       givingUrl: extracted.givingUrl,
-      youtubeChannelUrl: extracted.youtubeChannelUrl || tools.churchYoutubeChannel,
+      youtubeChannelUrl: tools.churchYoutubeChannel || extracted.youtubeChannelUrl,
       youtubeChannelId: youtubeChannelId || undefined,
     },
     navigation: [

@@ -27,6 +27,8 @@ interface SiteDomainsPanelProps {
   snapshots: Array<{ version: number; publishedAt: string; themeId: string; pageCount: number }>;
   subdomainBase: string;
   cnameTarget: string;
+  rendererBaseUrl?: string;
+  cloudflareConfigured?: boolean;
   onConfigChange: (updated: ChurchSiteConfig) => void;
   onRefreshStudio: () => Promise<void>;
 }
@@ -37,6 +39,8 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
   snapshots,
   subdomainBase,
   cnameTarget,
+  rendererBaseUrl = 'https://church-sites-420611303326.us-central1.run.app',
+  cloudflareConfigured = false,
   onConfigChange,
   onRefreshStudio,
 }) => {
@@ -254,15 +258,24 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
           </button>
           {config.subdomain && (
             <a
-              href={`https://${config.subdomain}.${subdomainBase}`}
+              href={
+                cloudflareConfigured
+                  ? `https://${config.subdomain}.${subdomainBase}`
+                  : `${rendererBaseUrl.replace(/\/$/, '')}/s/${config.subdomain}`
+              }
               target="_blank"
               rel="noopener noreferrer"
               className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1"
             >
-              Visit <ExternalLink size={11} />
+              Open Live Site <ExternalLink size={11} />
             </a>
           )}
         </div>
+        {!cloudflareConfigured && config.subdomain && (
+          <p className="text-[10px] text-slate-500 leading-snug">
+            Instant live URL: <span className="font-mono">{rendererBaseUrl}/s/{config.subdomain}</span>. Connect Cloudflare for SaaS to activate wildcard <code>.{subdomainBase}</code> &amp; custom domains.
+          </p>
+        )}
       </div>
 
       {/* 2. Custom Domains (Cloudflare for SaaS) */}
