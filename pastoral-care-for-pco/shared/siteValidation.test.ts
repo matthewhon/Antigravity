@@ -10,12 +10,23 @@ import {
   isValidBlockType,
   isValidCustomHostname,
   isValidSubdomain,
+  MAX_CUSTOM_HTML_LENGTH,
+  MAX_SITE_CUSTOM_CODE_LENGTH,
   normalizeAndValidateAddress,
+  normalizeAnnouncementBar,
+  normalizeCustomHtmlBlockData,
+  normalizeSiteCustomCode,
   normalizeYoutubeSettings,
+  sanitizeSiteBlocks,
   slugifyYoutubePlaylist,
   validateExternalCrawlUrl,
   validateExtractedSitePayload,
 } from './siteValidation';
+import {
+  computeNextServiceOccurrence,
+  isAnnouncementBarActive,
+  parsePodcastRssXml,
+} from './siteToolHelpers';
 
 // 1. SSRF Private IP & Hostname Protection
 assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
@@ -106,5 +117,109 @@ assert.equal(normalizedYt.enablePlaylistsHubPage, true);
 assert.deepEqual(normalizedYt.enabledPlaylistPageIds, ['PL1234567890abcdef']);
 assert.equal(normalizedYt.navGrouping, 'watch_dropdown');
 assert.equal(normalizedYt.autoSyncEnabled, true);
+
+// 6. Custom HTML / Embed Code Tool Block Validation & Clamping
+assert.equal(isValidBlockType('tool_custom_html'), true);
+const normalizedCustomHtml = normalizeCustomHtmlBlockData({
+  html: '<iframe src="https://example.com"></iframe>',
+  renderMode: 'inline',
+  containerWidth: 'full',
+  height: 99999,
+  autoHeight: false,
+  framed: true,
+  label: '  Giving Widget  ',
+});
+assert.equal(normalizedCustomHtml.renderMode, 'inline');
+assert.equal(normalizedCustomHtml.containerWidth, 'full');
+assert.equal(normalizedCustomHtml.height, 2400);
+assert.equal(normalizedCustomHtml.autoHeight, false);
+assert.equal(normalizedCustomHtml.framed, true);
+assert.equal(normalizedCustomHtml.label, 'Giving Widget');
+
+const oversizedHtml = 'x'.repeat(MAX_CUSTOM_HTML_LENGTH + 500);
+const sanitizedBlocks = sanitizeSiteBlocks([
+  {
+    id: 'html_1',
+    type: 'tool_custom_html',
+    visible: true,
+    data: { html: oversizedHtml, renderMode: 'evil', containerWidth: 'weird', height: 10 },
+  },
+]);
+assert.equal(sanitizedBlocks.length, 1);
+assert.equal(sanitizedBlocks[0].data.html.length, MAX_CUSTOM_HTML_LENGTH);
+assert.equal(sanitizedBlocks[0].data.renderMode, 'sandboxed');
+assert.equal(sanitizedBlocks[0].data.containerWidth, 'contained');
+assert.equal(sanitizedBlocks[0].data.height, 100);
+assert.equal(sanitizedBlocks[0].data.autoHeight, true);
+
+// 7. All Extended Barnabas Website Tools Block Types, Announcement Bar, Custom Code & Helpers
+for (const bt of [
+  'tool_featured_event',
+  'tool_bulletin',
+  'tool_poll',
+  'tool_assessment',
+  'tool_sermon_notes',
+  'tool_photo_upload',
+  'tool_forms_directory',
+  'tool_livestream_banner',
+  'tool_prayer_request',
+  'tool_podcast',
+]) {
+  assert.equal(isValidBlockType(bt), true, `Expected ${bt} to be valid`);
+}
+
+const bar = normalizeAnnouncementBar({
+  enabled: true,
+  message: '  Easter Services at 9 & 11 AM  ',
+  ctaLabel: 'Plan a Visit',
+  ctaHref: 'visit',
+  style: 'urgent',
+  expiresAt: '2099-12-31',
+});
+assert.equal(bar.enabled, true);
+assert.equal(bar.message, 'Easter Services at 9 & 11 AM');
+assert.equal(bar.ctaHref, '/visit');
+assert.equal(bar.style, 'urgent');
+assert.equal(isAnnouncementBarActive(bar, new Date('2026-12-29T12:00:00Z')), true);
+assert.equal(isAnnouncementBarActive({ ...bar, expiresAt: '2020-01-01' }, new Date('2026-12-29T12:00:00Z')), false);
+
+const customCode = normalizeSiteCustomCode({
+  headHtml: '<meta name="verify" content="123" />' + 'a'.repeat(MAX_SITE_CUSTOM_CODE_LENGTH + 100),
+  bodyEndHtml: '<script>console.log(1)</script>',
+});
+assert.equal(customCode.headHtml?.length, MAX_SITE_CUSTOM_CODE_LENGTH);
+assert.equal(customCode.bodyEndHtml, '<script>console.log(1)</script>');
+
+const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title><![CDATA[Grace Church Sermons]]></title>
+    <description>Weekly Sunday messages</description>
+    <itunes:image href="https://cdn.example.com/cover.jpg" />
+    <item>
+      <title>Walking in Faith</title>
+      <guid>ep-1</guid>
+      <pubDate>Sun, 27 Dec 2026 15:00:00 GMT</pubDate>
+      <itunes:duration>42:18</itunes:duration>
+      <enclosure url="https://cdn.example.com/ep1.mp3" type="audio/mpeg" length="12345" />
+    </item>
+  </channel>
+</rss>`;
+const parsedFeed = parsePodcastRssXml(sampleRss, 10);
+assert.equal(parsedFeed.title, 'Grace Church Sermons');
+assert.equal(parsedFeed.imageUrl, 'https://cdn.example.com/cover.jpg');
+assert.equal(parsedFeed.episodes.length, 1);
+assert.equal(parsedFeed.episodes[0].title, 'Walking in Faith');
+assert.equal(parsedFeed.episodes[0].audioUrl, 'https://cdn.example.com/ep1.mp3');
+assert.equal(parsedFeed.episodes[0].duration, '42:18');
+
+const nextSvc = computeNextServiceOccurrence(
+  [{ id: '1', day: 'Sundays', time: '9:00 & 11:00 AM', label: 'Worship Service' }],
+  new Date(2026, 11, 29, 10, 0, 0) // Tuesday Dec 29, 2026
+);
+assert.ok(nextSvc);
+assert.equal(nextSvc.targetDate.getDay(), 0); // Sunday
+assert.equal(nextSvc.targetDate.getHours(), 9);
+assert.equal(nextSvc.targetDate.getMinutes(), 0);
 
 console.log('✓ All siteValidation tests passed!');

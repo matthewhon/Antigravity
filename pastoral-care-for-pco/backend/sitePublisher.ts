@@ -106,6 +106,8 @@ export async function publishChurchSite(
     navigation: config.navigation,
     footerColumns: config.footerColumns,
     floatingWidget: config.floatingWidget,
+    ...(config.announcementBar ? { announcementBar: config.announcementBar } : {}),
+    ...(config.customCode ? { customCode: config.customCode } : {}),
     redirects: config.redirects || [],
     seo: config.seo,
     pages: enabledPages.map(p => ({

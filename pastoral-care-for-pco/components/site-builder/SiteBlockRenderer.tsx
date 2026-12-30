@@ -29,13 +29,24 @@ import type {
   SiteYoutubeSettings,
 } from '../../types/siteBuilder';
 import {
+  NativeAssessmentBlock,
+  NativeBulletinBlock,
+  NativeCustomHtmlBlock,
   NativeEventsBlock,
+  NativeFeaturedEventBlock,
   NativeFormBlock,
+  NativeFormsDirectoryBlock,
   NativeGivingBlock,
   NativeGroupsBlock,
+  NativeLivestreamBannerBlock,
   NativeNewsletterBlock,
   NativePhotoGalleryBlock,
+  NativePhotoUploadBlock,
   NativePledgeBlock,
+  NativePodcastBlock,
+  NativePollBlock,
+  NativePrayerRequestBlock,
+  NativeSermonNotesBlock,
   NativeSermonsBlock,
   NativeYoutubeFeaturedBlock,
   NativeYoutubePlaylistsBlock,
@@ -192,6 +203,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       case 'tool_events':
       case 'tool_registrations':
         return <NativeEventsBlock {...toolProps} />;
+      case 'tool_featured_event':
+        return <NativeFeaturedEventBlock {...toolProps} />;
       case 'tool_groups':
         return <NativeGroupsBlock {...toolProps} />;
       case 'tool_sermons':
@@ -202,16 +215,36 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         return <NativeYoutubeShortsBlock {...toolProps} />;
       case 'tool_youtube_playlists':
         return <NativeYoutubePlaylistsBlock {...toolProps} />;
+      case 'tool_livestream_banner':
+        return <NativeLivestreamBannerBlock {...toolProps} />;
+      case 'tool_podcast':
+        return <NativePodcastBlock {...toolProps} />;
+      case 'tool_bulletin':
+        return <NativeBulletinBlock {...toolProps} />;
+      case 'tool_poll':
+        return <NativePollBlock {...toolProps} />;
+      case 'tool_assessment':
+        return <NativeAssessmentBlock {...toolProps} />;
+      case 'tool_sermon_notes':
+        return <NativeSermonNotesBlock {...toolProps} />;
+      case 'tool_prayer_request':
+        return <NativePrayerRequestBlock {...toolProps} />;
       case 'tool_form':
         return <NativeFormBlock {...toolProps} />;
+      case 'tool_forms_directory':
+        return <NativeFormsDirectoryBlock {...toolProps} />;
       case 'tool_pledge_campaign':
         return <NativePledgeBlock {...toolProps} />;
       case 'tool_newsletter':
         return <NativeNewsletterBlock {...toolProps} />;
       case 'tool_photo_gallery':
         return <NativePhotoGalleryBlock {...toolProps} />;
+      case 'tool_photo_upload':
+        return <NativePhotoUploadBlock {...toolProps} />;
       case 'tool_giving':
         return <NativeGivingBlock {...toolProps} />;
+      case 'tool_custom_html':
+        return <NativeCustomHtmlBlock {...toolProps} />;
     }
   }
 

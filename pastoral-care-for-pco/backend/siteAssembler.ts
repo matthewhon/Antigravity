@@ -23,6 +23,10 @@ export interface BoundBarnabasToolsInventory {
   pledgeCampaigns: Array<{ id: string; title: string }>;
   newsletterWidgets: Array<{ id: string; title: string }>;
   photoAlbums: Array<{ id: string; title: string; publicGalleryToken: string }>;
+  uploadAlbums: Array<{ id: string; title: string; guestUploadToken: string }>;
+  bulletins: Array<{ id: string; title: string; status: string; publishedAt?: number }>;
+  polls: Array<{ id: string; title: string; status: string }>;
+  notes: Array<{ id: string; title: string; status: string; authorName?: string }>;
   hasPcoEvents: boolean;
   hasPcoGroups: boolean;
   hasPcoRegistrations: boolean;
@@ -43,21 +47,21 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
     pledgesSnap,
     newslettersSnap,
     albumsSnap,
+    bulletinsSnap,
+    pollsSnap,
+    notesSnap,
     eventsSnap,
     groupsSnap,
     regsSnap,
   ] = await Promise.all([
     db.collection('churches').doc(churchId).get().catch(() => null),
-    db.collection('pco_forms').where('churchId', '==', churchId).limit(20).get().catch(() => null),
-    db.collection('pledge_campaigns').where('churchId', '==', churchId).limit(10).get().catch(() => null),
-    db.collection('newsletter_widgets').where('churchId', '==', churchId).limit(10).get().catch(() => null),
-    db
-      .collection('photoAlbums')
-      .where('churchId', '==', churchId)
-      .where('publicGalleryEnabled', '==', true)
-      .limit(10)
-      .get()
-      .catch(() => null),
+    db.collection('pco_forms').where('churchId', '==', churchId).limit(30).get().catch(() => null),
+    db.collection('pledge_campaigns').where('churchId', '==', churchId).limit(15).get().catch(() => null),
+    db.collection('newsletter_widgets').where('churchId', '==', churchId).limit(15).get().catch(() => null),
+    db.collection('photoAlbums').where('churchId', '==', churchId).limit(30).get().catch(() => null),
+    db.collection('digital_bulletins').where('churchId', '==', churchId).limit(20).get().catch(() => null),
+    db.collection('polls').where('churchId', '==', churchId).limit(25).get().catch(() => null),
+    db.collection('church_notes').where('churchId', '==', churchId).limit(25).get().catch(() => null),
     db.collection('pco_events').where('churchId', '==', churchId).limit(1).get().catch(() => null),
     db.collection('pco_groups').where('churchId', '==', churchId).limit(1).get().catch(() => null),
     db.collection('pco_registrations').where('churchId', '==', churchId).limit(1).get().catch(() => null),
@@ -83,13 +87,59 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
     title: String(d.data()?.title || d.data()?.name || 'Newsletter'),
   }));
 
-  const photoAlbums = (albumsSnap?.docs || [])
-    .filter(d => Boolean(d.data()?.publicGalleryToken))
+  const allAlbumDocs = albumsSnap?.docs || [];
+  const photoAlbums = allAlbumDocs
+    .filter(d => Boolean(d.data()?.publicGalleryEnabled && d.data()?.publicGalleryToken))
     .map(d => ({
       id: d.id,
       title: String(d.data()?.title || 'Photo Gallery'),
       publicGalleryToken: String(d.data()?.publicGalleryToken),
     }));
+
+  const uploadAlbums = allAlbumDocs
+    .filter(d => Boolean(d.data()?.guestUploadEnabled && d.data()?.guestUploadToken))
+    .map(d => ({
+      id: d.id,
+      title: String(d.data()?.title || 'Event Photo Upload'),
+      guestUploadToken: String(d.data()?.guestUploadToken),
+    }));
+
+  const bulletins = (bulletinsSnap?.docs || [])
+    .map(d => {
+      const data = d.data() || {};
+      return {
+        id: d.id,
+        title: String(data.title || 'Digital Bulletin'),
+        status: String(data.status || 'draft'),
+        publishedAt: typeof data.publishedAt === 'number' ? data.publishedAt : Number(data.updatedAt || 0),
+      };
+    })
+    .sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0));
+
+  const polls = (pollsSnap?.docs || [])
+    .map(d => {
+      const data = d.data() || {};
+      return {
+        id: d.id,
+        title: String(data.title || 'Church Poll'),
+        status: String(data.status || 'draft'),
+      };
+    })
+    .filter(p => p.status !== 'closed');
+
+  const notes = (notesSnap?.docs || [])
+    .map(d => {
+      const data = d.data() || {};
+      return {
+        id: d.id,
+        title: String(data.title || 'Church Note'),
+        status: String(data.status || 'draft'),
+        authorName: data.authorName ? String(data.authorName) : undefined,
+        updatedAt: Number(data.updatedAt || data.createdAt || 0),
+      };
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map(({ updatedAt: _u, ...rest }) => rest);
 
   const rawYtChannel = String(
     churchData?.metricsSettings?.youtubeChannelId ||
@@ -115,6 +165,10 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
     pledgeCampaigns,
     newsletterWidgets,
     photoAlbums,
+    uploadAlbums,
+    bulletins,
+    polls,
+    notes,
     hasPcoEvents: Boolean(eventsSnap && !eventsSnap.empty),
     hasPcoGroups: Boolean(groupsSnap && !groupsSnap.empty),
     hasPcoRegistrations: Boolean(regsSnap && !regsSnap.empty),

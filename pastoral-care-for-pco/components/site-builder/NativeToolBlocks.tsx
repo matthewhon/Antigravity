@@ -5,7 +5,7 @@
  * All data is fetched exclusively from edge-cached server-side public APIs (Admin SDK),
  * eliminating client Firestore permission errors and iframe embed friction.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   Clock,
@@ -21,6 +21,10 @@ import {
   Images,
   ArrowRight,
   X,
+  Code2,
+  ShieldCheck,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
 import type {
@@ -37,6 +41,18 @@ export {
   NativeYoutubeShortsBlock,
   NativeYoutubePlaylistsBlock,
 } from './NativeYoutubeBlocks';
+export {
+  NativeFeaturedEventBlock,
+  NativeBulletinBlock,
+  NativePollBlock,
+  NativeAssessmentBlock,
+  NativeSermonNotesBlock,
+  NativePhotoUploadBlock,
+  NativeFormsDirectoryBlock,
+  NativeLivestreamBannerBlock,
+  NativePrayerRequestBlock,
+  NativePodcastBlock,
+} from './NativeExtendedToolBlocks';
 
 interface ToolBlockProps {
   churchId: string;
@@ -140,6 +156,11 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [monthCursor, setMonthCursor] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [selectedDayKey, setSelectedDayKey] = useState<string>('');
 
   useEffect(() => {
     let active = true;
@@ -173,7 +194,157 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
     .slice(0, maxItems);
 
   const themePrefersRows = theme.layout.eventsVariant === 'tabular_rows' || theme.layout.eventsVariant === 'sharp_list';
-  const layout = block.data?.layout === 'table' || themePrefersRows ? 'table' : (block.data?.layout || 'cards');
+  const layout =
+    block.data?.layout === 'month'
+      ? 'month'
+      : block.data?.layout === 'table' || themePrefersRows
+      ? 'table'
+      : block.data?.layout || 'cards';
+
+  const eventsByDay = (() => {
+    const map = new Map<string, any[]>();
+    for (const ev of items) {
+      const raw = ev.starts_at || ev.startTime || ev.date || ev.startsAt;
+      if (!raw) continue;
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const arr = map.get(key) || [];
+      arr.push(ev);
+      map.set(key, arr);
+    }
+    return map;
+  })();
+
+  const renderMonthCalendar = () => {
+    const year = monthCursor.getFullYear();
+    const month = monthCursor.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ day: number | null; key: string }> = [];
+    for (let i = 0; i < firstWeekday; i++) cells.push({ day: null, key: `pad_${i}` });
+    for (let day = 1; day <= daysInMonth; day++) {
+      const key = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      cells.push({ day, key });
+    }
+    const todayKey = (() => {
+      const t = new Date();
+      return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    })();
+    const activeDayEvents = selectedDayKey ? eventsByDay.get(selectedDayKey) || [] : [];
+
+    return (
+      <div className="space-y-5">
+        <div className="border overflow-hidden shadow-sm" style={cardStyle}>
+          <div
+            className="px-5 py-4 border-b flex items-center justify-between gap-3"
+            style={{ background: 'var(--site-surface-alt)', borderColor: 'var(--site-border)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setMonthCursor(new Date(year, month - 1, 1))}
+              className="p-2 rounded-lg border hover:opacity-80"
+              style={{ borderColor: 'var(--site-border)' }}
+              aria-label="Previous month"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <h3 className="text-lg font-bold" style={sectionTitleStyle}>
+              {monthCursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setMonthCursor(new Date(year, month + 1, 1))}
+              className="p-2 rounded-lg border hover:opacity-80"
+              style={{ borderColor: 'var(--site-border)' }}
+              aria-label="Next month"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+          <div className="grid grid-cols-7 border-b text-center text-[11px] font-bold uppercase tracking-wider py-2" style={{ borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+              <div key={d}>{d}</div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7">
+            {cells.map(cell => {
+              const dayEvs = cell.day ? eventsByDay.get(cell.key) || [] : [];
+              const isSelected = cell.day !== null && selectedDayKey === cell.key;
+              const isToday = cell.key === todayKey;
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  disabled={cell.day === null}
+                  onClick={() => cell.day && setSelectedDayKey(cell.key)}
+                  className="min-h-[82px] sm:min-h-[96px] p-1.5 sm:p-2 border-r border-b text-left align-top flex flex-col gap-1 transition disabled:opacity-40"
+                  style={{
+                    borderColor: 'var(--site-border)',
+                    background: isSelected ? 'var(--site-surface-alt)' : 'transparent',
+                  }}
+                >
+                  {cell.day && (
+                    <span
+                      className="inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold"
+                      style={isToday ? primaryBtnStyle : undefined}
+                    >
+                      {cell.day}
+                    </span>
+                  )}
+                  {dayEvs.slice(0, 2).map((ev: any, idx: number) => (
+                    <span
+                      key={ev.id || idx}
+                      className="block w-full truncate text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                      style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
+                    >
+                      {ev.name || ev.title}
+                    </span>
+                  ))}
+                  {dayEvs.length > 2 && (
+                    <span className="text-[10px] font-bold" style={{ color: 'var(--site-primary)' }}>
+                      +{dayEvs.length - 2} more
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {selectedDayKey && (
+          <div className="p-5 border space-y-3" style={cardStyle}>
+            <div className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
+              Events on {selectedDayKey}
+            </div>
+            {activeDayEvents.length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--site-muted)' }}>No events scheduled on this date.</p>
+            ) : (
+              activeDayEvents.map((ev: any, idx: number) => {
+                const dt = formatEventDate(ev.starts_at || ev.startTime || ev.date || ev.startsAt);
+                const href = ev.public_url || ev.publicUrl || ev.registration_url || ev.registrationUrl || ev.url || '';
+                return (
+                  <div key={ev.id || idx} className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t first:border-t-0 first:pt-0" style={{ borderColor: 'var(--site-border)' }}>
+                    <div>
+                      <div className="font-bold text-sm">{ev.name || ev.title}</div>
+                      <div className="text-xs" style={{ color: 'var(--site-muted)' }}>
+                        {dt.time}{ev.location ? ` · ${ev.location}` : ''}
+                      </div>
+                    </div>
+                    {href && (
+                      <a href={href} target="_blank" rel="noopener noreferrer" className="px-3.5 py-1.5 text-xs font-bold" style={primaryBtnStyle}>
+                        {block.data?.ctaText || 'Details'}
+                      </a>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div>
@@ -203,6 +374,8 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
             />
           ))}
         </div>
+      ) : layout === 'month' ? (
+        renderMonthCalendar()
       ) : filtered.length === 0 ? (
         <div className="p-8 border text-center" style={cardStyle}>
           <Calendar className="mx-auto mb-3 opacity-50" size={28} />
@@ -705,8 +878,18 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
     };
   }, [churchId, block.data?.campaignId, apiBaseUrl]);
 
-  const goal = Number(campaign?.goalAmount || campaign?.goal || 0);
-  const raised = Number(campaign?.totalPledged || campaign?.totalRaised || 0);
+  const goal = Number(
+    campaign?.goalAmount ||
+      campaign?.goal ||
+      (campaign?.goalCents ? Number(campaign.goalCents) / 100 : 0)
+  );
+  const raised = Number(
+    campaign?.totalReceivedCents
+      ? Number(campaign.totalReceivedCents) / 100
+      : campaign?.totalPledgedCents
+      ? Number(campaign.totalPledgedCents) / 100
+      : campaign?.totalPledged || campaign?.totalRaised || 0
+  );
   const pct = goal > 0 ? Math.min(100, Math.round((raised / goal) * 100)) : 0;
 
   return (
@@ -741,6 +924,19 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
               <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
                 {campaign.description}
               </p>
+            )}
+            {campaign.churchCenterUrl && (
+              <div className="pt-1">
+                <a
+                  href={campaign.churchCenterUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold hover:opacity-90 transition"
+                  style={primaryBtnStyle}
+                >
+                  Give Toward Campaign <ExternalLink size={12} />
+                </a>
+              </div>
             )}
           </div>
         )}
@@ -913,6 +1109,224 @@ export const NativeGivingBlock: React.FC<ToolBlockProps> = ({ block, churchInfo 
         <Heart size={16} /> {block.data?.ctaLabel || 'Give Online'}
       </a>
       {block.data?.secondaryNote && <p className="mt-4 text-xs opacity-80">{block.data.secondaryNote}</p>}
+    </div>
+  );
+};
+
+// ── 9. Custom HTML / Third-Party Embed Code Block ────────────────────────────
+function buildCustomHtmlSrcDoc(params: {
+  rawHtml: string;
+  embedId: string;
+  autoHeight: boolean;
+  textColor: string;
+  mutedColor: string;
+  primaryColor: string;
+  borderColor: string;
+  surfaceColor: string;
+  bodyFont: string;
+  headingFont: string;
+}): string {
+  const {
+    rawHtml,
+    embedId,
+    autoHeight,
+    textColor,
+    mutedColor,
+    primaryColor,
+    borderColor,
+    surfaceColor,
+    bodyFont,
+    headingFont,
+  } = params;
+
+  const safeIdJson = JSON.stringify(embedId);
+  const autoHeightScript = autoHeight
+    ? `<script>(function(){
+  var id=${safeIdJson};
+  var last=0;
+  function measure(){
+    var root=document.getElementById('barnabas-embed-root');
+    var rootH=root ? Math.ceil(root.getBoundingClientRect().height) : 0;
+    var bodyH=document.body ? document.body.scrollHeight : 0;
+    var h=Math.max(rootH,bodyH);
+    if(h>0 && Math.abs(h-last)>2){
+      last=h;
+      try{ window.parent.postMessage({type:'barnabas-custom-html-height',embedId:id,height:h},'*'); }catch(e){}
+    }
+  }
+  if(typeof ResizeObserver!=='undefined'){
+    var ro=new ResizeObserver(measure);
+    if(document.body) ro.observe(document.body);
+    var rootEl=document.getElementById('barnabas-embed-root');
+    if(rootEl) ro.observe(rootEl);
+  }
+  window.addEventListener('load',measure);
+  setTimeout(measure,120);
+  setTimeout(measure,500);
+  setTimeout(measure,1500);
+})();</script>`
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root{
+    --site-text:${textColor};
+    --site-muted:${mutedColor};
+    --site-primary:${primaryColor};
+    --site-border:${borderColor};
+    --site-surface:${surfaceColor};
+    --site-font-body:${bodyFont};
+    --site-font-heading:${headingFont};
+  }
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:transparent;color:var(--site-text);font-family:var(--site-font-body),system-ui,-apple-system,sans-serif;line-height:1.5}
+  img,video,svg{max-width:100%;height:auto}
+  iframe{max-width:100%}
+</style>
+</head>
+<body>
+<div id="barnabas-embed-root">${rawHtml}</div>
+${autoHeightScript}
+</body>
+</html>`;
+}
+
+export const NativeCustomHtmlBlock: React.FC<ToolBlockProps> = ({
+  block,
+  themeId,
+  editable,
+  onNavigate,
+}) => {
+  const theme = getSiteTheme(themeId);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const rawHtml = typeof block.data?.html === 'string' ? block.data.html : '';
+  const hasCode = rawHtml.trim().length > 0;
+  const renderMode: 'sandboxed' | 'inline' = block.data?.renderMode === 'inline' ? 'inline' : 'sandboxed';
+  const containerWidth: 'contained' | 'narrow' | 'full' =
+    block.data?.containerWidth === 'narrow' || block.data?.containerWidth === 'full'
+      ? block.data.containerWidth
+      : 'contained';
+  const autoHeight = block.data?.autoHeight !== false;
+  const configuredHeight = Math.max(100, Math.min(2400, Number(block.data?.height || 360)));
+  const framed = Boolean(block.data?.framed);
+  const frameLabel = String(block.data?.label || block.heading || 'Custom embedded content').trim();
+  const embedId = `embed_${block.id}`;
+
+  const [measuredHeight, setMeasuredHeight] = useState<number>(configuredHeight);
+
+  useEffect(() => {
+    setMeasuredHeight(configuredHeight);
+  }, [configuredHeight, rawHtml]);
+
+  useEffect(() => {
+    if (!autoHeight || !hasCode) return;
+    const onMessage = (event: MessageEvent) => {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      const payload = event.data;
+      if (
+        !payload ||
+        typeof payload !== 'object' ||
+        payload.type !== 'barnabas-custom-html-height' ||
+        payload.embedId !== embedId
+      ) {
+        return;
+      }
+      const nextH = Number(payload.height);
+      if (Number.isFinite(nextH) && nextH >= 40) {
+        setMeasuredHeight(Math.max(60, Math.min(4000, Math.ceil(nextH) + 8)));
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [autoHeight, embedId, hasCode]);
+
+  const hasHeading = Boolean(block.eyebrow || block.heading || block.subheading);
+  const widthClass =
+    containerWidth === 'narrow'
+      ? 'max-w-3xl mx-auto'
+      : containerWidth === 'full'
+      ? 'w-full'
+      : 'w-full';
+
+  if (!hasCode) {
+    if (!editable) return null;
+    return (
+      <div className={widthClass}>
+        {hasHeading && <SectionHeading block={block} onNavigate={onNavigate} />}
+        <div
+          className="p-8 border-2 border-dashed text-center"
+          style={{
+            borderColor: 'var(--site-border)',
+            borderRadius: 'var(--site-radius-card)',
+            background: 'var(--site-surface)',
+            color: 'var(--site-text)',
+          }}
+        >
+          <Code2 size={28} className="mx-auto mb-2.5 opacity-60" style={{ color: 'var(--site-primary)' }} />
+          <p className="font-bold text-sm">Custom HTML / Embed Code</p>
+          <p className="text-xs mt-1 max-w-md mx-auto" style={{ color: 'var(--site-muted)' }}>
+            Select this block and paste custom HTML, an &lt;iframe&gt;, CSS, or a third-party widget script in the right inspector panel.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Always isolate custom code inside a sandboxed iframe (without allow-same-origin) inside
+  // the Studio editor and /site-preview so pasted scripts cannot access the Barnabas app origin.
+  const srcDoc = buildCustomHtmlSrcDoc({
+    rawHtml,
+    embedId,
+    autoHeight,
+    textColor: block.variant === 'dark' ? theme.tokens.footerFg : theme.tokens.text,
+    mutedColor: theme.tokens.muted,
+    primaryColor: theme.tokens.defaultPrimary,
+    borderColor: theme.tokens.border,
+    surfaceColor: theme.tokens.surface,
+    bodyFont: theme.tokens.bodyFont,
+    headingFont: theme.tokens.headingFont,
+  });
+
+  return (
+    <div className={widthClass}>
+      {hasHeading && <SectionHeading block={block} onNavigate={onNavigate} />}
+      <div
+        className={framed ? 'border shadow-sm overflow-hidden p-4 sm:p-6' : 'overflow-hidden'}
+        style={framed ? cardStyle : undefined}
+      >
+        {editable && (
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 mb-2 rounded-lg bg-slate-900/5 dark:bg-white/10 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Code2 size={13} className="shrink-0 opacity-75" />
+              <span className="truncate">{frameLabel}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[10px] opacity-75 shrink-0">
+              <ShieldCheck size={12} />
+              {renderMode === 'inline'
+                ? 'Inline on live site · Sandboxed in Studio'
+                : 'Isolated Embed Frame'}
+            </span>
+          </div>
+        )}
+        <iframe
+          ref={iframeRef}
+          title={frameLabel}
+          srcDoc={srcDoc}
+          sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+          referrerPolicy="strict-origin-when-cross-origin"
+          allow="autoplay; fullscreen; picture-in-picture; clipboard-write; payment"
+          loading="lazy"
+          className="w-full border-0 block bg-transparent"
+          style={{
+            height: `${autoHeight ? measuredHeight : configuredHeight}px`,
+            minHeight: `${Math.min(configuredHeight, 120)}px`,
+          }}
+        />
+      </div>
     </div>
   );
 };

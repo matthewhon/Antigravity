@@ -33,17 +33,28 @@ export type ContentBlockType =
 
 export type NativeToolBlockType =
   | 'tool_events'
+  | 'tool_featured_event'
   | 'tool_registrations'
   | 'tool_groups'
   | 'tool_form'
+  | 'tool_forms_directory'
   | 'tool_sermons'
   | 'tool_youtube_featured'
   | 'tool_youtube_shorts'
   | 'tool_youtube_playlists'
+  | 'tool_livestream_banner'
+  | 'tool_podcast'
+  | 'tool_bulletin'
+  | 'tool_poll'
+  | 'tool_assessment'
+  | 'tool_sermon_notes'
+  | 'tool_prayer_request'
   | 'tool_pledge_campaign'
   | 'tool_newsletter'
   | 'tool_photo_gallery'
-  | 'tool_giving';
+  | 'tool_photo_upload'
+  | 'tool_giving'
+  | 'tool_custom_html';
 
 export type SiteBlockType = ContentBlockType | NativeToolBlockType;
 
@@ -235,6 +246,21 @@ export interface SiteSeoConfig {
   googleSiteVerification?: string;
 }
 
+export interface SiteAnnouncementBar {
+  enabled: boolean;
+  message: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+  style: 'brand' | 'info' | 'warm' | 'urgent';
+  dismissible?: boolean;
+  expiresAt?: string; // ISO date YYYY-MM-DD or timestamp
+}
+
+export interface SiteCustomCode {
+  headHtml?: string;
+  bodyEndHtml?: string;
+}
+
 export type SiteYoutubeHomepageMode = 'recent_single' | 'featured_grid' | 'custom';
 export type SiteYoutubeNavGrouping = 'watch_dropdown' | 'flat';
 
@@ -282,6 +308,8 @@ export interface ChurchSiteConfig {
     links: Array<{ label: string; href: string; isExternal?: boolean }>;
   }>;
   floatingWidget: SiteFloatingWidget;
+  announcementBar?: SiteAnnouncementBar;
+  customCode?: SiteCustomCode;
   redirects: SiteRedirectRule[];
   domains: SiteDomainEntry[];
   seo: SiteSeoConfig;
@@ -326,6 +354,8 @@ export interface SitePublishedSnapshot {
   navigation: SiteNavItem[];
   footerColumns?: ChurchSiteConfig['footerColumns'];
   floatingWidget: SiteFloatingWidget;
+  announcementBar?: SiteAnnouncementBar;
+  customCode?: SiteCustomCode;
   redirects: SiteRedirectRule[];
   seo: SiteSeoConfig;
   pages: Array<{

@@ -13,8 +13,10 @@ import {
   Loader2,
   RefreshCw,
   X,
+  Code2,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
+import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
 import type { SiteBlock, SiteSermon, SiteYoutubePlaylist } from '../../types/siteBuilder';
 
 export interface StudioToolsInventory {
@@ -22,6 +24,10 @@ export interface StudioToolsInventory {
   pledgeCampaigns: Array<{ id: string; title: string }>;
   newsletterWidgets: Array<{ id: string; title: string }>;
   photoAlbums: Array<{ id: string; title: string; publicGalleryToken: string }>;
+  uploadAlbums?: Array<{ id: string; title: string; guestUploadToken: string }>;
+  bulletins?: Array<{ id: string; title: string; status: string; publishedAt?: number }>;
+  polls?: Array<{ id: string; title: string; status: string }>;
+  notes?: Array<{ id: string; title: string; status: string; authorName?: string }>;
 }
 
 interface BlockInspectorPanelProps {
@@ -376,6 +382,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   >
                     <option value="cards">Event Cards Grid</option>
                     <option value="table">Upcoming Events List / Table</option>
+                    <option value="month">Interactive Month Calendar</option>
                   </select>
                 </div>
               </>
@@ -1008,6 +1015,567 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 type="text"
                 value={block.data?.ctaLabel || 'Give Online'}
                 onChange={e => updateData('ctaLabel', e.target.value)}
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+
+        {block.type === 'tool_custom_html' && (
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
+                  <Code2 size={12} /> Custom HTML / Embed Code
+                </label>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {(block.data?.html || '').length.toLocaleString()} / {MAX_CUSTOM_HTML_LENGTH.toLocaleString()}
+                </span>
+              </div>
+              <textarea
+                rows={10}
+                spellCheck={false}
+                maxLength={MAX_CUSTOM_HTML_LENGTH}
+                value={block.data?.html || ''}
+                onChange={e => updateData('html', e.target.value)}
+                placeholder={'<!-- Paste HTML, <iframe>, <style>, or <script> embed code -->\n<div style="text-align:center;padding:16px;">\n  ...\n</div>'}
+                className={`${inputCls} font-mono text-[11px] leading-relaxed`}
+              />
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateData(
+                      'html',
+                      `${block.data?.html ? `${block.data.html}\n` : ''}<div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:12px;">\n  <iframe src="https://example.com/embed" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;" loading="lazy" allowfullscreen></iframe>\n</div>`
+                    )
+                  }
+                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-400"
+                >
+                  + 16:9 Iframe
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateData(
+                      'html',
+                      `${block.data?.html ? `${block.data.html}\n` : ''}<div style="text-align:center;padding:24px;">\n  <a href="https://example.com" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 24px;border-radius:10px;background:var(--site-primary,#2F6FED);color:#fff;font-weight:700;text-decoration:none;">Open Resource</a>\n</div>`
+                    )
+                  }
+                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-400"
+                >
+                  + CTA Button
+                </button>
+                {Boolean(block.data?.html) && (
+                  <button
+                    type="button"
+                    onClick={() => updateData('html', '')}
+                    className="ml-auto px-2 py-1 rounded-md text-[10px] font-semibold text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls}>Render Mode</label>
+              <select
+                value={block.data?.renderMode || 'sandboxed'}
+                onChange={e => updateData('renderMode', e.target.value)}
+                className={inputCls}
+              >
+                <option value="sandboxed">Isolated Embed Frame (Recommended)</option>
+                <option value="inline">Inline HTML (Live Site Only)</option>
+              </select>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
+                {block.data?.renderMode === 'inline'
+                  ? 'Renders directly in your published church site DOM (use for popup modals like Church Center, Tithe.ly, or Barnabas widget.js). Always stays safely sandboxed inside Studio preview.'
+                  : 'Runs inside an isolated iframe so third-party CSS or scripts cannot break your church site layout.'}
+              </p>
+            </div>
+
+            <div>
+              <label className={labelCls}>Container Width</label>
+              <div className="grid grid-cols-3 gap-1">
+                {([
+                  { id: 'narrow', label: 'Narrow' },
+                  { id: 'contained', label: 'Standard' },
+                  { id: 'full', label: 'Full Width' },
+                ] as const).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateData('containerWidth', opt.id)}
+                    className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                      (block.data?.containerWidth || 'contained') === opt.id
+                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 items-end">
+              <div>
+                <label className={labelCls}>
+                  {block.data?.autoHeight !== false ? 'Initial Height (px)' : 'Fixed Height (px)'}
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  max={2400}
+                  step={20}
+                  value={block.data?.height || 360}
+                  onChange={e => updateData('height', Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs font-medium pb-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={block.data?.autoHeight !== false}
+                  onChange={e => updateData('autoHeight', e.target.checked)}
+                />
+                Auto-fit height
+              </label>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(block.data?.framed)}
+                onChange={e => updateData('framed', e.target.checked)}
+              />
+              Wrap inside theme card frame
+            </label>
+
+            <div>
+              <label className={labelCls}>Embed Title (Accessibility)</label>
+              <input
+                type="text"
+                maxLength={80}
+                value={block.data?.label || ''}
+                onChange={e => updateData('label', e.target.value)}
+                placeholder="e.g. Online Giving Form or Spotify Player"
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+
+        {block.type === 'tool_featured_event' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Event Source</label>
+              <select
+                value={block.data?.source || 'auto'}
+                onChange={e => updateData('source', e.target.value)}
+                className={inputCls}
+              >
+                <option value="auto">Auto (Featured Event / Next Upcoming)</option>
+                <option value="calendar">PCO Calendar Events</option>
+                <option value="registrations">PCO Registrations</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Pin Specific Event ID (Optional)</label>
+              <input
+                type="text"
+                value={block.data?.eventId || ''}
+                onChange={e => updateData('eventId', e.target.value)}
+                placeholder="Leave blank to auto-pick featured event"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Action Button Label</label>
+              <input
+                type="text"
+                value={block.data?.ctaText || 'Register Now'}
+                onChange={e => updateData('ctaText', e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.showCountdown !== false}
+                onChange={e => updateData('showCountdown', e.target.checked)}
+              />
+              Show live countdown timer
+            </label>
+          </div>
+        )}
+
+        {block.type === 'tool_bulletin' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Connected Digital Bulletin</label>
+              <select
+                value={block.data?.bulletinId || ''}
+                onChange={e => updateData('bulletinId', e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Auto — Latest Published Bulletin</option>
+                {(tools.bulletins || []).map(b => (
+                  <option key={b.id} value={b.id}>
+                    {b.title} ({b.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Display Style</label>
+              <select
+                value={block.data?.displayMode || 'inline'}
+                onChange={e => updateData('displayMode', e.target.value)}
+                className={inputCls}
+              >
+                <option value="inline">Inline Embedded Bulletin</option>
+                <option value="card_link">Summary Card + Open Button</option>
+              </select>
+            </div>
+            {block.data?.displayMode !== 'card_link' && (
+              <div>
+                <label className={labelCls}>Embed Height (px)</label>
+                <input
+                  type="number"
+                  min={360}
+                  max={1800}
+                  step={40}
+                  value={block.data?.height || 760}
+                  onChange={e => updateData('height', Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {block.type === 'tool_poll' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Connected Barnabas Poll</label>
+              <select
+                value={block.data?.pollId || ''}
+                onChange={e => updateData('pollId', e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Choose a church poll...</option>
+                {(tools.polls || []).map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.title} ({p.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-[10px] text-slate-500">
+              Create or activate polls under Tools &rarr; Polls. Only active polls accept public votes.
+            </p>
+          </div>
+        )}
+
+        {block.type === 'tool_assessment' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Assessment Type</label>
+              <select
+                value={block.data?.assessmentType || 'gifts'}
+                onChange={e => updateData('assessmentType', e.target.value)}
+                className={inputCls}
+              >
+                <option value="gifts">Spiritual Gifts Assessment</option>
+                <option value="disc">Faith-Based DISC Assessment</option>
+                <option value="mbti">Myers-Briggs (MBTI) Assessment</option>
+                <option value="life_check">Life Season &amp; Care Check-In</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Display Mode</label>
+              <select
+                value={block.data?.displayMode || 'card'}
+                onChange={e => updateData('displayMode', e.target.value)}
+                className={inputCls}
+              >
+                <option value="card">Invitation Card + Modal Launcher</option>
+                <option value="inline_embed">Embedded Directly on Page</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Button Label</label>
+              <input
+                type="text"
+                value={block.data?.ctaLabel || 'Start Assessment'}
+                onChange={e => updateData('ctaLabel', e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            {block.data?.displayMode === 'inline_embed' && (
+              <div>
+                <label className={labelCls}>Embed Height (px)</label>
+                <input
+                  type="number"
+                  min={480}
+                  max={1800}
+                  step={40}
+                  value={block.data?.height || 760}
+                  onChange={e => updateData('height', Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {block.type === 'tool_sermon_notes' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Published Church Note</label>
+              <select
+                value={block.data?.noteId || ''}
+                onChange={e => updateData('noteId', e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Auto — Latest Published Note</option>
+                {(tools.notes || []).map(n => (
+                  <option key={n.id} value={n.id}>
+                    {n.title} ({n.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.allowPersonalNotes !== false}
+                onChange={e => updateData('allowPersonalNotes', e.target.checked)}
+              />
+              Show personal takeaway scratchpad
+            </label>
+          </div>
+        )}
+
+        {block.type === 'tool_photo_upload' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Guest Upload Photo Album</label>
+              <select
+                value={block.data?.uploadToken || ''}
+                onChange={e => {
+                  const found = (tools.uploadAlbums || []).find(a => a.guestUploadToken === e.target.value);
+                  onChange({
+                    ...block,
+                    data: {
+                      ...(block.data || {}),
+                      uploadToken: e.target.value,
+                      albumId: found?.id || '',
+                    },
+                  });
+                }}
+                className={inputCls}
+              >
+                <option value="">Choose an album with Guest Upload enabled...</option>
+                {(tools.uploadAlbums || []).map(a => (
+                  <option key={a.id} value={a.guestUploadToken}>
+                    {a.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-[10px] text-slate-500">
+              Enable Guest Upload on any album in Barnabas File Manager to let members upload photos here.
+            </p>
+          </div>
+        )}
+
+        {block.type === 'tool_forms_directory' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Max Forms to Show</label>
+              <input
+                type="number"
+                min={2}
+                max={40}
+                value={block.data?.maxItems || 12}
+                onChange={e => updateData('maxItems', Number(e.target.value))}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Button Text</label>
+              <input
+                type="text"
+                value={block.data?.ctaLabel || 'Open Form'}
+                onChange={e => updateData('ctaLabel', e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.showSearch !== false}
+                onChange={e => updateData('showSearch', e.target.checked)}
+              />
+              Show search bar
+            </label>
+          </div>
+        )}
+
+        {block.type === 'tool_livestream_banner' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Custom Livestream URL (Optional)</label>
+              <input
+                type="url"
+                value={block.data?.streamUrl || ''}
+                onChange={e => updateData('streamUrl', e.target.value)}
+                placeholder="Auto-uses YouTube Live channel if blank"
+                className={inputCls}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Live Button</label>
+                <input
+                  type="text"
+                  value={block.data?.liveLabel || 'Watch Live Now'}
+                  onChange={e => updateData('liveLabel', e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Offline Button</label>
+                <input
+                  type="text"
+                  value={block.data?.offlineLabel || 'Watch Recent Sermons'}
+                  onChange={e => updateData('offlineLabel', e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>Offline Button Link</label>
+              <input
+                type="text"
+                value={block.data?.offlineHref || '/sermons'}
+                onChange={e => updateData('offlineHref', e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.showCountdown !== false}
+                onChange={e => updateData('showCountdown', e.target.checked)}
+              />
+              Show countdown to next service time
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(block.data?.forceLive)}
+                onChange={e => updateData('forceLive', e.target.checked)}
+              />
+              Force &ldquo;LIVE NOW&rdquo; mode manually
+            </label>
+          </div>
+        )}
+
+        {block.type === 'tool_prayer_request' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Submit Button Label</label>
+              <input
+                type="text"
+                value={block.data?.submitLabel || 'Submit Prayer Request'}
+                onChange={e => updateData('submitLabel', e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.showPrayerWall !== false}
+                onChange={e => updateData('showPrayerWall', e.target.checked)}
+              />
+              Display Public Church Prayer Wall
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.allowPublicOption !== false}
+                onChange={e => updateData('allowPublicOption', e.target.checked)}
+              />
+              Let visitors choose &ldquo;Share on Wall&rdquo; vs &ldquo;Pastors Only&rdquo;
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(block.data?.requireApproval)}
+                onChange={e => updateData('requireApproval', e.target.checked)}
+              />
+              Hold public prayer wall posts for staff approval
+            </label>
+            {block.data?.showPrayerWall !== false && (
+              <div>
+                <label className={labelCls}>Max Wall Requests Shown</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={30}
+                  value={block.data?.maxWallItems || 12}
+                  onChange={e => updateData('maxWallItems', Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {block.type === 'tool_podcast' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Podcast RSS Feed URL</label>
+              <input
+                type="url"
+                value={block.data?.rssFeedUrl || ''}
+                onChange={e => updateData('rssFeedUrl', e.target.value)}
+                placeholder="https://feeds.buzzsprout.com/..."
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Apple Podcasts Link (Optional)</label>
+              <input
+                type="url"
+                value={block.data?.applePodcastsUrl || ''}
+                onChange={e => updateData('applePodcastsUrl', e.target.value)}
+                placeholder="https://podcasts.apple.com/..."
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Spotify Podcast Link (Optional)</label>
+              <input
+                type="url"
+                value={block.data?.spotifyUrl || ''}
+                onChange={e => updateData('spotifyUrl', e.target.value)}
+                placeholder="https://open.spotify.com/show/..."
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Max Episodes to List</label>
+              <input
+                type="number"
+                min={1}
+                max={24}
+                value={block.data?.maxEpisodes || 8}
+                onChange={e => updateData('maxEpisodes', Number(e.target.value))}
                 className={inputCls}
               />
             </div>

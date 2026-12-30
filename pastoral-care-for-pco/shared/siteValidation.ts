@@ -5,8 +5,10 @@
 import type {
   ExtractedSitePayload,
   SiteAddress,
+  SiteAnnouncementBar,
   SiteBlock,
   SiteBlockType,
+  SiteCustomCode,
   SiteThemeId,
   SiteYoutubeSettings,
 } from '../types/siteBuilder';
@@ -40,18 +42,32 @@ const VALID_BLOCK_TYPES = new Set<SiteBlockType>([
   'cta_banner',
   'rich_text',
   'tool_events',
+  'tool_featured_event',
   'tool_registrations',
   'tool_groups',
   'tool_form',
+  'tool_forms_directory',
   'tool_sermons',
   'tool_youtube_featured',
   'tool_youtube_shorts',
   'tool_youtube_playlists',
+  'tool_livestream_banner',
+  'tool_podcast',
+  'tool_bulletin',
+  'tool_poll',
+  'tool_assessment',
+  'tool_sermon_notes',
+  'tool_prayer_request',
   'tool_pledge_campaign',
   'tool_newsletter',
   'tool_photo_gallery',
+  'tool_photo_upload',
   'tool_giving',
+  'tool_custom_html',
 ]);
+
+export const MAX_CUSTOM_HTML_LENGTH = 50000;
+export const MAX_SITE_CUSTOM_CODE_LENGTH = 50000;
 
 const RESERVED_SUBDOMAINS = new Set([
   'www',
@@ -588,6 +604,82 @@ export function validateExtractedSitePayload(
 }
 
 /**
+ * Normalizes data fields for `tool_custom_html` blocks to enforce safe bounds.
+ */
+export function normalizeCustomHtmlBlockData(raw: any): {
+  html: string;
+  renderMode: 'sandboxed' | 'inline';
+  containerWidth: 'contained' | 'narrow' | 'full';
+  height: number;
+  autoHeight: boolean;
+  framed: boolean;
+  label: string;
+} {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const rawHeight = Number(obj.height);
+  const height = Number.isFinite(rawHeight)
+    ? Math.max(100, Math.min(2400, Math.round(rawHeight)))
+    : 360;
+  const renderMode = obj.renderMode === 'inline' ? 'inline' : 'sandboxed';
+  const containerWidth =
+    obj.containerWidth === 'narrow' || obj.containerWidth === 'full'
+      ? obj.containerWidth
+      : 'contained';
+  const label =
+    typeof obj.label === 'string' && obj.label.trim()
+      ? obj.label.trim().slice(0, 80)
+      : 'Custom Embed';
+
+  return {
+    html: typeof obj.html === 'string' ? obj.html.slice(0, MAX_CUSTOM_HTML_LENGTH) : '',
+    renderMode,
+    containerWidth,
+    height,
+    autoHeight: obj.autoHeight !== false,
+    framed: Boolean(obj.framed),
+    label,
+  };
+}
+
+/**
+ * Normalizes site-wide alert/announcement banner settings.
+ */
+export function normalizeAnnouncementBar(raw: any): SiteAnnouncementBar {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const style: SiteAnnouncementBar['style'] =
+    obj.style === 'info' || obj.style === 'warm' || obj.style === 'urgent'
+      ? obj.style
+      : 'brand';
+  const rawHref = typeof obj.ctaHref === 'string' ? obj.ctaHref.trim().slice(0, 500) : '';
+  const safeHref =
+    rawHref && (/^(https?:\/\/|\/|#|mailto:|tel:)/i.test(rawHref) ? rawHref : `/${rawHref.replace(/^\/+/, '')}`);
+  const rawExpires = typeof obj.expiresAt === 'string' ? obj.expiresAt.trim().slice(0, 40) : '';
+
+  return {
+    enabled: Boolean(obj.enabled),
+    message: typeof obj.message === 'string' ? obj.message.trim().slice(0, 280) : '',
+    ...(typeof obj.ctaLabel === 'string' && obj.ctaLabel.trim()
+      ? { ctaLabel: obj.ctaLabel.trim().slice(0, 50) }
+      : {}),
+    ...(safeHref ? { ctaHref: safeHref } : {}),
+    style,
+    dismissible: obj.dismissible !== false,
+    ...(rawExpires ? { expiresAt: rawExpires } : {}),
+  };
+}
+
+/**
+ * Normalizes site-wide <head> and before-</body> custom code injections.
+ */
+export function normalizeSiteCustomCode(raw: any): SiteCustomCode {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  return {
+    headHtml: typeof obj.headHtml === 'string' ? obj.headHtml.slice(0, MAX_SITE_CUSTOM_CODE_LENGTH) : '',
+    bodyEndHtml: typeof obj.bodyEndHtml === 'string' ? obj.bodyEndHtml.slice(0, MAX_SITE_CUSTOM_CODE_LENGTH) : '',
+  };
+}
+
+/**
  * Ensures blocks saved by clients or AI conform to valid SiteBlock shapes.
  */
 export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
@@ -605,6 +697,11 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
       variant: ['default', 'alt', 'dark', 'accent'].includes(String(b.variant))
         ? b.variant
         : 'default',
-      data: b.data && typeof b.data === 'object' ? b.data : {},
+      data:
+        b.type === 'tool_custom_html'
+          ? normalizeCustomHtmlBlockData(b.data)
+          : b.data && typeof b.data === 'object'
+          ? b.data
+          : {},
     }));
 }

@@ -73,6 +73,26 @@ function safeYoutubeId(raw?: string): string {
   return /^[A-Za-z0-9_-]{11}$/.test(s) ? s : '';
 }
 
+function sanitizeRichTextHtml(raw?: string): string {
+  if (!raw) return '';
+  return String(raw)
+    .slice(0, 50000)
+    .replace(/<(script|iframe|object|embed|style|form|input|textarea|select|meta|link|base)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|iframe|object|embed|style|form|input|textarea|select|meta|link|base)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*(["'])\s*(?:javascript|vbscript|data):[^"']*\2/gi, '$1="#"');
+}
+
+function isAlertBarActive(bar: any): boolean {
+  if (!bar || !bar.enabled || !String(bar.message || '').trim()) return false;
+  if (bar.expiresAt) {
+    const raw = String(bar.expiresAt).trim();
+    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T23:59:59`) : new Date(raw);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getTime() < Date.now()) return false;
+  }
+  return true;
+}
+
 function formatDuration(sec?: number): string {
   if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
   const total = Math.floor(sec);
@@ -1173,21 +1193,205 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         </div>`;
     }
 
+    case 'tool_custom_html': {
+      const rawHtml = typeof block.data?.html === 'string' ? block.data.html.slice(0, 50000) : '';
+      if (!rawHtml.trim()) return '';
+      const renderMode = block.data?.renderMode === 'inline' ? 'inline' : 'sandboxed';
+      const containerWidth =
+        block.data?.containerWidth === 'narrow' || block.data?.containerWidth === 'full'
+          ? block.data.containerWidth
+          : 'contained';
+      const autoHeight = block.data?.autoHeight !== false;
+      const minH = Math.max(100, Math.min(2400, Number(block.data?.height || 360) || 360));
+      const framed = Boolean(block.data?.framed);
+      const label = String(block.data?.label || block.heading || 'Custom embedded content').slice(0, 80);
+      const widthStyle = containerWidth === 'narrow' ? 'max-width:760px;margin:0 auto' : 'width:100%';
+      const headerHtml = eyebrow || heading || sub ? `<div style="margin-bottom:24px">${eyebrow}${heading}${sub}</div>` : '';
+
+      if (renderMode === 'inline') {
+        return `
+          <div style="${widthStyle}">
+            ${headerHtml}
+            <div class="s-custom-html${framed ? ' s-card' : ''}">${rawHtml}</div>
+          </div>`;
+      }
+
+      const primary = snapshot.themeId === 'beacon' && snapshot.brand?.primaryColor ? snapshot.brand.primaryColor : theme.defaultPrimary;
+      const textColor = block.variant === 'dark' ? theme.footerFg : theme.text;
+      const safeBlockId = String(block.id || 'html').replace(/[^a-zA-Z0-9_-]/g, '');
+      const embedId = `embed_${safeBlockId}`;
+      const autoHeightScript = autoHeight
+        ? `<script>(function(){var id=${JSON.stringify(embedId)};var last=0;function m(){var r=document.getElementById('barnabas-embed-root');var h=Math.max(r?Math.ceil(r.getBoundingClientRect().height):0,document.body?document.body.scrollHeight:0);if(h>0&&Math.abs(h-last)>2){last=h;try{window.parent.postMessage({type:'barnabas-custom-html-height',embedId:id,height:h},'*');}catch(e){}}}if(typeof ResizeObserver!=='undefined'){var ro=new ResizeObserver(m);if(document.body)ro.observe(document.body);var r=document.getElementById('barnabas-embed-root');if(r)ro.observe(r);}window.addEventListener('load',m);setTimeout(m,120);setTimeout(m,500);setTimeout(m,1500);})();</script>`
+        : '';
+      const srcDoc = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><style>:root{--site-text:${textColor};--site-muted:${theme.muted};--site-primary:${primary};--site-border:${theme.border};--site-surface:${theme.surface};--site-font-body:${theme.bodyFont};--site-font-heading:${theme.headingFont}}*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;background:transparent;color:var(--site-text);font-family:var(--site-font-body),system-ui,-apple-system,sans-serif;line-height:1.5}img,video,svg{max-width:100%;height:auto}iframe{max-width:100%}</style></head><body><div id="barnabas-embed-root">${rawHtml}</div>${autoHeightScript}</body></html>`;
+
+      return `
+        <div style="${widthStyle}">
+          ${headerHtml}
+          <div class="${framed ? 's-card' : ''}" style="${framed ? 'padding:20px;overflow:hidden' : 'overflow:hidden'}">
+            <iframe
+              class="s-custom-html-frame"
+              data-embed-id="${escapeHtml(embedId)}"
+              title="${escapeHtml(label)}"
+              srcdoc="${escapeHtml(srcDoc)}"
+              sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+              referrerpolicy="strict-origin-when-cross-origin"
+              loading="lazy"
+              allow="autoplay; fullscreen; picture-in-picture; clipboard-write; payment"
+              style="width:100%;border:0;display:block;background:transparent;min-height:${Math.min(minH, 120)}px;height:${minH}px"
+            ></iframe>
+          </div>
+        </div>`;
+    }
+
+    case 'next_steps': {
+      const steps: any[] = Array.isArray(block.data?.steps) ? block.data.steps : [];
+      return `
+        ${eyebrow}${heading}${sub}
+        <div class="s-grid-3" style="margin-top:24px">
+          ${steps
+            .map(
+              (st: any, idx: number) => `
+            <article class="s-card" style="display:flex;flex-direction:column">
+              <span class="s-eyebrow" style="margin-bottom:8px">Step ${escapeHtml(st.stepNumber || `0${idx + 1}`)}</span>
+              <h3 class="s-h3" style="margin-top:0;font-size:1.2rem">${escapeHtml(st.title || '')}</h3>
+              <p class="s-muted" style="flex:1;margin:6px 0 18px">${escapeHtml(st.description || '')}</p>
+              ${st.ctaLabel ? `<a class="s-link-more" href="${escapeHtml(safeUrl(st.ctaHref || '/visit', basePrefix))}">${escapeHtml(st.ctaLabel)} &rarr;</a>` : ''}
+            </article>`
+            )
+            .join('')}
+        </div>`;
+    }
+
+    case 'cta_banner': {
+      const isAccent = block.variant === 'accent';
+      const cta = block.data?.primaryCta;
+      return `
+        <div class="${isAccent ? 's-banner' : 's-card'}" style="${isAccent ? '' : 'text-align:center;padding:48px 28px'}">
+          ${block.eyebrow ? `<p class="s-eyebrow" style="${isAccent ? 'color:#fff;opacity:.85' : ''}">${escapeHtml(block.eyebrow)}</p>` : ''}
+          ${block.heading ? `<h2 class="s-h2" style="${isAccent ? 'color:#fff' : ''}">${escapeHtml(block.heading)}</h2>` : ''}
+          ${block.subheading ? `<p style="${isAccent ? 'opacity:.92;' : 'color:var(--muted);'}max-width:600px;margin:12px auto 26px">${escapeHtml(block.subheading)}</p>` : ''}
+          ${cta?.label ? `<a class="s-btn ${isAccent ? '' : 's-btn-primary'}" style="${isAccent ? 'background:#fff;color:#0f172a' : ''}" href="${escapeHtml(safeUrl(cta.href || '/contact', basePrefix))}">${escapeHtml(cta.label)} &rarr;</a>` : ''}
+        </div>`;
+    }
+
+    case 'rich_text': {
+      const safeRich = sanitizeRichTextHtml(block.data?.html || '');
+      return `
+        <div style="max-width:780px;margin:0 auto">
+          ${eyebrow}${heading}
+          <div class="s-rich-text">${safeRich}</div>
+        </div>`;
+    }
+
+    case 'tool_assessment': {
+      const key = String(block.data?.assessmentType || 'gifts');
+      const catalog: Record<string, { title: string; badge: string; duration: string; summary: string; path: string }> = {
+        gifts: {
+          title: 'Spiritual Gifts Assessment',
+          badge: 'Ministry Discovery',
+          duration: '5–8 minutes',
+          summary: 'Identify your God-given spiritual gifts and find where you thrive serving our church and community.',
+          path: `/gifts-test/${encodeURIComponent(snapshot.churchId)}?embedded=true`,
+        },
+        disc: {
+          title: 'Faith-Based DISC Assessment',
+          badge: 'Leadership & Teamwork',
+          duration: '6–8 minutes',
+          summary: 'Understand your wiring, communication style, and strengths in ministry teams and small groups.',
+          path: `/disc-test/${encodeURIComponent(snapshot.churchId)}?embedded=true`,
+        },
+        mbti: {
+          title: 'Myers-Briggs Personality Assessment',
+          badge: 'Personal Growth',
+          duration: '8–10 minutes',
+          summary: 'Explore your personality temperament and receive tailored encouragement for spiritual growth.',
+          path: `/mbti-test/${encodeURIComponent(snapshot.churchId)}?embedded=true`,
+        },
+        life_check: {
+          title: 'Life Season & Care Check-In',
+          badge: 'Pastoral Care',
+          duration: '3–5 minutes',
+          summary: 'A confidential life-change check-in to help our pastoral team pray for you and offer practical care.',
+          path: `/life-check/${encodeURIComponent(snapshot.churchId)}?embedded=true`,
+        },
+      };
+      const meta = catalog[key] || catalog.gifts;
+      const embedUrl = `${BARNABAS_API_ORIGIN}${meta.path}`;
+      const fullUrl = embedUrl.replace('?embedded=true', '');
+      const displayMode = block.data?.displayMode === 'inline_embed' ? 'inline_embed' : 'card';
+      const height = Math.max(480, Math.min(1800, Number(block.data?.height || 760) || 760));
+
+      if (displayMode === 'inline_embed') {
+        return `
+          ${eyebrow}${heading}${sub}
+          <div class="s-card" style="padding:0;overflow:hidden;margin-top:20px">
+            <div style="padding:12px 18px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px">
+              <strong>${escapeHtml(meta.title)}</strong>
+              <a class="s-link-more" href="${escapeHtml(fullUrl)}" target="_blank" rel="noopener noreferrer">Open Full Screen &#8599;</a>
+            </div>
+            <iframe title="${escapeHtml(meta.title)}" src="${escapeHtml(embedUrl)}" loading="lazy" style="width:100%;height:${height}px;border:0;display:block;background:#fff"></iframe>
+          </div>`;
+      }
+
+      return `
+        ${eyebrow}${heading}${sub}
+        <div class="s-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;margin-top:20px">
+          <div style="max-width:600px">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+              <span class="s-badge">${escapeHtml(meta.badge)}</span>
+              <span class="s-muted" style="font-size:.82rem">&middot; ${escapeHtml(meta.duration)}</span>
+            </div>
+            <h3 class="s-h2" style="font-size:1.6rem;margin:0 0 8px">${escapeHtml(meta.title)}</h3>
+            <p class="s-muted" style="margin:0">${escapeHtml(meta.summary)}</p>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" class="s-btn s-btn-primary" data-embed-modal-url="${escapeHtml(embedUrl)}" data-embed-modal-title="${escapeHtml(meta.title)}">${escapeHtml(block.data?.ctaLabel || 'Start Assessment')} &rarr;</button>
+            <a class="s-btn s-btn-outline" href="${escapeHtml(fullUrl)}" target="_blank" rel="noopener noreferrer">New Tab &#8599;</a>
+          </div>
+        </div>`;
+    }
+
     case 'tool_events':
+    case 'tool_featured_event':
     case 'tool_registrations':
     case 'tool_groups':
     case 'tool_form':
+    case 'tool_forms_directory':
     case 'tool_pledge_campaign':
     case 'tool_newsletter':
-    case 'tool_photo_gallery': {
+    case 'tool_photo_gallery':
+    case 'tool_photo_upload':
+    case 'tool_bulletin':
+    case 'tool_poll':
+    case 'tool_sermon_notes':
+    case 'tool_livestream_banner':
+    case 'tool_prayer_request':
+    case 'tool_podcast': {
       // Progressive live hydration container powered by edge-cached BARNABAS_API_ORIGIN endpoints
+      const extraCfg =
+        block.type === 'tool_livestream_banner'
+          ? {
+              ...(block.data || {}),
+              _heading: block.heading || '',
+              _subheading: block.subheading || '',
+              _eyebrow: block.eyebrow || '',
+              _variant: block.variant || 'accent',
+              _serviceTimes: snapshot.churchInfo?.serviceTimes || [],
+              _youtubeUrl: snapshot.churchInfo?.youtubeChannelUrl || '',
+              _basePrefix: basePrefix,
+            }
+          : block.type === 'tool_podcast'
+          ? { ...(block.data || {}), _fallbackRss: snapshot.churchInfo?.socialLinks?.podcast || '' }
+          : block.data || {};
+      const showOuterHeading = block.type !== 'tool_livestream_banner';
       return `
-        ${eyebrow}${heading}${sub}
+        ${showOuterHeading ? `${eyebrow}${heading}${sub}` : ''}
         <div
           class="barnabas-live-tool"
           data-tool-type="${escapeHtml(block.type)}"
           data-church-id="${escapeHtml(snapshot.churchId)}"
-          data-config="${escapeHtml(JSON.stringify(block.data || {}))}"
+          data-config="${escapeHtml(JSON.stringify(extraCfg))}"
         >
           <div class="s-card" style="text-align:center;color:var(--muted)">Loading live church data...</div>
         </div>`;
@@ -1285,6 +1489,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     *{box-sizing:border-box}
     body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-b);line-height:1.6}
     .s-wrap{max-width:1160px;margin:0 auto;padding:0 20px}
+    .s-wrap-full{width:100%;padding:0 20px}
+    .s-custom-html img,.s-custom-html iframe,.s-custom-html video{max-width:100%}
     .s-header{position:sticky;top:0;z-index:30;background:var(--header-bg);color:var(--header-fg);border-bottom:1px solid rgba(255,255,255,.12)}
     .s-header-in{display:flex;align-items:center;justify-content:space-between;height:70px;gap:16px}
     .s-logo{color:inherit;text-decoration:none;font-family:var(--font-h);font-weight:700;font-size:1.25rem;display:flex;align-items:center;gap:10px}
@@ -1398,11 +1604,48 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-dialog-stage{aspect-ratio:16/9;background:#000;width:100%}
     .s-dialog-box.is-vertical .s-dialog-stage{aspect-ratio:9/16;max-height:76dvh}
     .s-dialog-stage iframe{width:100%;height:100%;border:0;display:block}
+    .s-site-alert{position:relative;padding:10px 42px;text-align:center;font-size:.86rem;font-weight:600;color:#fff;background:var(--primary);display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}
+    .s-site-alert.is-info{background:#1e293b}
+    .s-site-alert.is-warm{background:#b45309}
+    .s-site-alert.is-urgent{background:#b91c1c}
+    .s-site-alert a{color:#fff;font-weight:800;text-decoration:underline}
+    .s-site-alert-close{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:0;color:#fff;font-size:18px;cursor:pointer;padding:4px 8px;opacity:.85}
+    .s-rich-text{line-height:1.75;color:var(--muted)}
+    .s-rich-text h1,.s-rich-text h2,.s-rich-text h3,.s-rich-text strong{color:var(--text)}
+    .s-rich-text a{color:var(--primary)}
+    .s-progress-track{width:100%;height:14px;border-radius:999px;background:var(--surface-alt);overflow:hidden}
+    .s-progress-fill{height:100%;border-radius:999px;background:var(--primary);transition:width .6s ease}
+    .s-photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+    .s-photo-tile{aspect-ratio:1/1;border-radius:var(--r-card);overflow:hidden;border:0;padding:0;cursor:pointer;background:var(--surface-alt);display:block;width:100%}
+    .s-photo-tile img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s ease}
+    .s-photo-tile:hover img{transform:scale(1.05)}
+    .s-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--border);border-left:1px solid var(--border)}
+    .s-cal-cell{min-height:84px;padding:6px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface);text-align:left;vertical-align:top;cursor:pointer;display:flex;flex-direction:column;gap:3px;font-family:inherit;color:var(--text)}
+    .s-cal-cell.is-sel{background:var(--surface-alt)}
+    .s-cal-pill{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.66rem;font-weight:700;padding:2px 5px;border-radius:4px;background:var(--primary);color:#fff}
+    .s-countdown{display:grid;grid-template-columns:repeat(4,minmax(56px,1fr));gap:8px;max-width:300px}
+    .s-cd-box{padding:8px 6px;border-radius:10px;background:rgba(0,0,0,.18);text-align:center}
+    .s-cd-val{font-size:1.25rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+    .s-cd-lbl{font-size:.64rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;opacity:.8;margin-top:3px}
+    .s-live-pill{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:999px;background:#ef4444;color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    .s-live-dot{width:8px;height:8px;border-radius:999px;background:#fff;animation:s-pulse 1.2s infinite}
+    @keyframes s-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.75)}}
+    .s-input{width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:.9rem}
     @media (max-width:860px){.s-yt-split,.s-pl-theater{grid-template-columns:1fr}}
-    @media (max-width:720px){.s-nav{display:none}.s-menu-btn{display:inline-flex;align-items:center;gap:6px}}
+    @media (max-width:720px){.s-nav{display:none}.s-menu-btn{display:inline-flex;align-items:center;gap:6px}.s-cal-cell{min-height:60px}}
   </style>
+  ${snapshot.customCode?.headHtml ? String(snapshot.customCode.headHtml).slice(0, 50000) : ''}
 </head>
 <body>
+  ${
+    isAlertBarActive(snapshot.announcementBar)
+      ? `<div id="s-site-alert" class="s-site-alert is-${escapeHtml(snapshot.announcementBar.style || 'brand')}" data-alert-key="${escapeHtml(`barnabas_alert_${snapshot.churchId}_${String(snapshot.announcementBar.message || '').slice(0, 40)}`)}" role="region" aria-label="Church announcement">
+          <span>${escapeHtml(snapshot.announcementBar.message)}</span>
+          ${snapshot.announcementBar.ctaLabel && snapshot.announcementBar.ctaHref ? `<a href="${escapeHtml(safeUrl(snapshot.announcementBar.ctaHref, basePrefix))}"${String(snapshot.announcementBar.ctaHref).startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(snapshot.announcementBar.ctaLabel)} &rarr;</a>` : ''}
+          ${snapshot.announcementBar.dismissible !== false ? '<button type="button" id="s-site-alert-close" class="s-site-alert-close" aria-label="Dismiss announcement">&times;</button>' : ''}
+        </div>`
+      : ''
+  }
   ${t.annPos === 'top' ? `<div class="s-ann-bar">${escapeHtml([(snapshot.churchInfo?.serviceTimes?.[0] ? `${snapshot.churchInfo.serviceTimes[0].day} · ${snapshot.churchInfo.serviceTimes[0].time}` : ''), [addr.city, addr.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || snapshot.brand?.churchName)}</div>` : ''}
   <header class="s-header${t.headerVariant === 'floating_pill' ? ' is-floating' : ''}">
     <div class="s-wrap s-header-in">
@@ -1462,10 +1705,12 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
 
   <main>
     ${blocks
-      .map(
-        b =>
-          `<section class="s-sec ${b.type === 'hero' ? 's-sec-hero' : b.variant === 'alt' ? 's-sec-alt' : ''}"><div class="s-wrap">${renderBlockHtml(b, snapshot, basePrefix)}</div></section>`
-      )
+      .map(b => {
+        const inner = renderBlockHtml(b, snapshot, basePrefix);
+        if (!inner.trim()) return '';
+        const wrapCls = b.type === 'tool_custom_html' && b.data?.containerWidth === 'full' ? 's-wrap-full' : 's-wrap';
+        return `<section class="s-sec ${b.type === 'hero' ? 's-sec-hero' : b.variant === 'alt' ? 's-sec-alt' : ''}"><div class="${wrapCls}">${inner}</div></section>`;
+      })
       .join('')}
   </main>
 
@@ -1531,6 +1776,17 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         <button type="button" id="s-pl-close" class="s-dialog-btn" aria-label="Close playlist">&times;</button>
       </div>
       <div id="s-pl-dialog-body" style="overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px"></div>
+    </div>
+  </dialog>
+
+  <!-- Native light-dismiss Modal Dialog for Assessments, Forms & Photo Lightbox -->
+  <dialog id="s-embed-dialog" class="s-dialog" closedby="any" aria-labelledby="s-embed-dialog-title">
+    <div class="s-dialog-box" style="width:min(95vw,880px);max-height:88dvh;display:flex;flex-direction:column">
+      <div class="s-dialog-head">
+        <strong id="s-embed-dialog-title" style="font-size:.98rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></strong>
+        <button type="button" id="s-embed-close" class="s-dialog-btn" aria-label="Close modal">&times;</button>
+      </div>
+      <div id="s-embed-dialog-body" style="flex:1;overflow:auto;background:#fff"></div>
     </div>
   </dialog>
 
@@ -1782,65 +2038,379 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           });
         });
       });
+      // 5. Site-Wide Alert Bar dismiss + shared Embed/Lightbox Dialog + Custom HTML iframe auto-resize
+      var alertEl = document.getElementById('s-site-alert');
+      var alertClose = document.getElementById('s-site-alert-close');
+      if (alertEl) {
+        var alertKey = alertEl.getAttribute('data-alert-key');
+        try { if (alertKey && localStorage.getItem(alertKey) === '1') alertEl.remove(); } catch(e){}
+        if (alertClose) {
+          alertClose.addEventListener('click', function(){
+            try { if (alertKey) localStorage.setItem(alertKey, '1'); } catch(e){}
+            alertEl.remove();
+          });
+        }
+      }
+
+      var embedDlg = document.getElementById('s-embed-dialog');
+      var embedTitle = document.getElementById('s-embed-dialog-title');
+      var embedBody = document.getElementById('s-embed-dialog-body');
+      var embedClose = document.getElementById('s-embed-close');
+      attachBackdropFallback(embedDlg);
+      if (embedDlg) embedDlg.addEventListener('close', function(){ if (embedBody) embedBody.innerHTML = ''; });
+      if (embedClose && embedDlg) embedClose.addEventListener('click', function(){ embedDlg.close(); });
+
+      window.__barnabasOpenModal = function(title, url, isImage) {
+        if (!embedDlg || !embedBody) return;
+        embedTitle.textContent = title || '';
+        embedBody.innerHTML = '';
+        if (isImage) {
+          embedBody.style.background = '#0b0f19';
+          var img = document.createElement('img');
+          img.src = url;
+          img.alt = title || 'Photo';
+          img.style.cssText = 'display:block;max-width:100%;max-height:78dvh;margin:0 auto;object-fit:contain';
+          embedBody.appendChild(img);
+        } else {
+          embedBody.style.background = '#fff';
+          var ifr = document.createElement('iframe');
+          ifr.src = url;
+          ifr.title = title || 'Embedded content';
+          ifr.style.cssText = 'width:100%;height:78dvh;border:0;display:block';
+          embedBody.appendChild(ifr);
+        }
+        if (!embedDlg.open && embedDlg.showModal) embedDlg.showModal();
+      };
+
+      document.addEventListener('click', function(e){
+        var mBtn = e.target.closest('[data-embed-modal-url]');
+        if (mBtn && window.__barnabasOpenModal) {
+          window.__barnabasOpenModal(mBtn.getAttribute('data-embed-modal-title') || '', mBtn.getAttribute('data-embed-modal-url') || '', false);
+        }
+      });
+
+      var customFrames = Array.from(document.querySelectorAll('iframe.s-custom-html-frame[data-embed-id]'));
+      if (customFrames.length) {
+        window.addEventListener('message', function(ev){
+          var d = ev.data;
+          if (!d || typeof d !== 'object' || d.type !== 'barnabas-custom-html-height') return;
+          var h = Number(d.height);
+          if (!isFinite(h) || h < 40) return;
+          var clamped = Math.max(60, Math.min(4000, Math.ceil(h) + 8));
+          for (var i = 0; i < customFrames.length; i++) {
+            var f = customFrames[i];
+            if (f.contentWindow === ev.source && f.getAttribute('data-embed-id') === d.embedId) {
+              f.style.height = clamped + 'px';
+              break;
+            }
+          }
+        });
+      }
     })();
   </script>
 
   <script>
-    // Progressive hydration for live Barnabas Website Tools (Events, Groups, Forms, Newsletter, Pledges)
+    // Progressive hydration for ALL live Barnabas Website Tools
     (function(){
       var API = ${JSON.stringify(BARNABAS_API_ORIGIN)};
+      function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+      function safeHref(u){ var s=String(u||'').trim(); return /^(https?:\\/\\/|\\/|#|mailto:|tel:)/i.test(s)?s:'#'; }
+      function fmtDt(raw){
+        if(!raw) return {m:'SOON',d:'•',full:'Upcoming',t:''};
+        var dt=new Date(raw); if(isNaN(dt.getTime())) return {m:'EVENT',d:'•',full:String(raw),t:''};
+        return {
+          m: dt.toLocaleDateString('en-US',{month:'short'}).toUpperCase(),
+          d: String(dt.getDate()),
+          full: dt.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),
+          t: dt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
+        };
+      }
+      function fmtCountdown(ms){
+        if(ms<=0) return null;
+        var s=Math.floor(ms/1000);
+        return {d:Math.floor(s/86400),h:Math.floor((s%86400)/3600),m:Math.floor((s%3600)/60),s:s%60};
+      }
+      function countdownHtml(cd){
+        if(!cd) return '';
+        return '<div class="s-countdown">' +
+          [['Days',cd.d],['Hrs',cd.h],['Min',cd.m],['Sec',cd.s]].map(function(u){
+            return '<div class="s-cd-box"><div class="s-cd-val">'+String(u[1]).padStart(2,'0')+'</div><div class="s-cd-lbl">'+u[0]+'</div></div>';
+          }).join('') + '</div>';
+      }
+      function nextServiceFromTimes(times){
+        if(!Array.isArray(times)||!times.length) return null;
+        var days=[[/\\bsun/i,0],[/\\bmon/i,1],[/\\btue/i,2],[/\\bwed/i,3],[/\\bthu/i,4],[/\\bfri/i,5],[/\\bsat/i,6]];
+        var now=new Date(), cands=[];
+        times.forEach(function(svc){
+          var dm=days.find(function(x){return x[0].test(String(svc.day||''));});
+          if(!dm) return;
+          var re=/(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?/gi, m, matches=[];
+          while((m=re.exec(String(svc.time||'')))!==null) matches.push(m);
+          var fb='';
+          for(var i=matches.length-1;i>=0;i--){
+            var mer=(matches[i][3]||'').toLowerCase(); if(mer) fb=mer;
+            var hr=Number(matches[i][1]), min=Number(matches[i][2]||0);
+            var eff=mer||fb||(hr>=7&&hr<=11?'am':'pm');
+            if(eff==='pm'&&hr<12) hr+=12; if(eff==='am'&&hr===12) hr=0;
+            var tgt=new Date(now.getTime());
+            tgt.setDate(now.getDate()+((dm[1]-now.getDay()+7)%7));
+            tgt.setHours(hr,min,0,0);
+            if(tgt.getTime()<=now.getTime()) tgt.setDate(tgt.getDate()+7);
+            cands.push({label:svc.label||'Worship Service',day:svc.day,timeText:matches[i][0].trim(),target:tgt});
+          }
+        });
+        cands.sort(function(a,b){return a.target.getTime()-b.target.getTime();});
+        return cands[0]||null;
+      }
+
       document.querySelectorAll('.barnabas-live-tool').forEach(function(el){
         var type = el.getAttribute('data-tool-type');
         var churchId = el.getAttribute('data-church-id');
         var cfg = {};
         try { cfg = JSON.parse(el.getAttribute('data-config') || '{}'); } catch(e){}
+
+        // 1. Live Events & Registrations (Cards, Table, OR Interactive Month Calendar)
         if (type === 'tool_events' || type === 'tool_registrations') {
           var ep = (type === 'tool_registrations' || cfg.source === 'registrations') ? 'registrations' : 'events';
           fetch(API + '/api/public/' + ep + '/' + encodeURIComponent(churchId))
             .then(function(r){ return r.ok ? r.json() : []; })
             .then(function(list){
-              var items = (Array.isArray(list) ? list : []).slice(0, cfg.maxItems || 6);
+              var all = Array.isArray(list) ? list : [];
+              if (cfg.layout === 'month') {
+                var cur = new Date(); cur = new Date(cur.getFullYear(), cur.getMonth(), 1);
+                var selKey = '';
+                var byDay = {};
+                all.forEach(function(ev){
+                  var dt = new Date(ev.startsAt || ev.starts_at || ev.date || '');
+                  if (isNaN(dt.getTime())) return;
+                  var k = dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
+                  (byDay[k] = byDay[k] || []).push(ev);
+                });
+                function drawCal(){
+                  var y=cur.getFullYear(), mo=cur.getMonth();
+                  var first=new Date(y,mo,1).getDay(), dim=new Date(y,mo+1,0).getDate();
+                  var label=cur.toLocaleDateString('en-US',{month:'long',year:'numeric'});
+                  var cells='';
+                  for(var p=0;p<first;p++) cells+='<div class="s-cal-cell" style="opacity:.4;cursor:default"></div>';
+                  for(var d=1;d<=dim;d++){
+                    var k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+                    var evs=byDay[k]||[];
+                    cells+='<button type="button" class="s-cal-cell'+(selKey===k?' is-sel':'')+'" data-cal-day="'+k+'">'+
+                      '<strong style="font-size:.78rem">'+d+'</strong>'+
+                      evs.slice(0,2).map(function(e){return '<span class="s-cal-pill">'+esc(e.name||e.title)+'</span>';}).join('')+
+                      (evs.length>2?'<small style="color:var(--primary);font-weight:700">+'+(evs.length-2)+' more</small>':'')+
+                    '</button>';
+                  }
+                  var det='';
+                  if(selKey){
+                    var listDay=byDay[selKey]||[];
+                    det='<div class="s-card" style="margin-top:16px"><div class="s-eyebrow">Events on '+esc(selKey)+'</div>'+
+                      (listDay.length ? listDay.map(function(ev){
+                        var f=fmtDt(ev.startsAt||ev.starts_at||ev.date);
+                        var lnk=safeHref(ev.publicUrl||ev.public_url||ev.registrationUrl||ev.registration_url||ev.url);
+                        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border)"><div><strong>'+esc(ev.name||ev.title)+'</strong><div class="s-muted" style="font-size:.82rem">'+esc(f.t)+(ev.location?' · '+esc(ev.location):'')+'</div></div>'+(lnk!=='#'?'<a class="s-btn s-btn-primary" style="padding:8px 14px;font-size:.8rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+'</a>':'')+'</div>';
+                      }).join('') : '<p class="s-muted" style="margin:0">No events scheduled on this date.</p>')+'</div>';
+                  }
+                  el.innerHTML='<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:14px 18px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center"><button type="button" class="s-dialog-btn" data-cal-nav="-1">&lsaquo;</button><strong>'+esc(label)+'</strong><button type="button" class="s-dialog-btn" data-cal-nav="1">&rsaquo;</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:.7rem;font-weight:700;padding:8px 0;color:var(--muted)"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div><div class="s-cal-grid">'+cells+'</div></div>'+det;
+                  el.querySelectorAll('[data-cal-nav]').forEach(function(b){ b.onclick=function(){ cur=new Date(cur.getFullYear(),cur.getMonth()+Number(b.getAttribute('data-cal-nav')),1); drawCal(); }; });
+                  el.querySelectorAll('[data-cal-day]').forEach(function(b){ b.onclick=function(){ selKey=b.getAttribute('data-cal-day'); drawCal(); }; });
+                }
+                drawCal();
+                return;
+              }
+              var items = all.slice(0, cfg.maxItems || 6);
               if (!items.length) { el.innerHTML = '<div class="s-card">No upcoming events posted right now.</div>'; return; }
+              if (cfg.layout === 'table') {
+                el.innerHTML = '<div class="s-card" style="padding:0;overflow:hidden">' + items.map(function(ev){
+                  var f = fmtDt(ev.startsAt || ev.starts_at || ev.date);
+                  var link = safeHref(ev.publicUrl || ev.public_url || ev.registrationUrl || ev.registration_url || ev.url);
+                  return '<div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px">' +
+                    '<div style="display:flex;align-items:center;gap:14px"><div style="min-width:52px;padding:6px;border-radius:10px;background:var(--surface-alt);color:var(--primary);text-align:center;font-weight:800"><div style="font-size:.65rem">'+esc(f.m)+'</div><div style="font-size:1.15rem;line-height:1">'+esc(f.d)+'</div></div>' +
+                    '<div><strong>'+esc(ev.name||ev.title||'Event')+'</strong><div class="s-muted" style="font-size:.82rem">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+(ev.location?' · '+esc(ev.location):'')+'</div></div></div>' +
+                    (link!=='#' ? '<a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Details')+'</a>' : '') + '</div>';
+                }).join('') + '</div>';
+                return;
+              }
               el.innerHTML = '<div class="s-grid-3">' + items.map(function(ev){
-                var link = ev.public_url || ev.registration_url || ev.url || '';
-                return '<article class="s-card"><h3 class="s-h3" style="margin-top:0">' + (ev.name || ev.title || 'Event') + '</h3>' +
-                  (ev.location ? '<p class="s-muted">' + ev.location + '</p>' : '') +
-                  (link ? '<a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="' + link + '">' + (cfg.ctaText || 'Details') + '</a>' : '') +
-                  '</article>';
+                var f = fmtDt(ev.startsAt || ev.starts_at || ev.date);
+                var link = safeHref(ev.publicUrl || ev.public_url || ev.registrationUrl || ev.registration_url || ev.url);
+                var img = ev.imageUrl || ev.image_url || ev.logoUrl || ev.logo_url || '';
+                return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
+                  (img ? '<img class="s-card-img" loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Event')+'" />' : '') +
+                  '<div style="padding:20px;flex:1;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div>' +
+                  '<h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title||'Event')+'</h3>' +
+                  (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:4px 0 12px">'+esc(ev.location)+'</p>' : '') +
+                  (link!=='#' ? '<div style="margin-top:auto;padding-top:8px"><a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Details')+'</a></div>' : '') +
+                  '</div></article>';
               }).join('') + '</div>';
             }).catch(function(){ el.innerHTML = ''; });
-        } else if (type === 'tool_groups') {
+        }
+
+        // 2. Featured Single Event Spotlight
+        else if (type === 'tool_featured_event') {
+          var src = cfg.source || 'auto';
+          var pinned = cfg.eventId || '';
+          Promise.resolve(src === 'auto' && !pinned
+            ? fetch(API + '/api/public/featured-event/' + encodeURIComponent(churchId)).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
+            : null
+          ).then(function(feat){
+            var effId = pinned || (feat && feat.eventId) || '';
+            var ep = (src === 'registrations' || (feat && feat.eventSource === 'registrations')) ? 'registrations' : 'events';
+            return fetch(API + '/api/public/' + ep + '/' + encodeURIComponent(churchId)).then(function(r){return r.ok?r.json():[];}).then(function(list){
+              var arr = Array.isArray(list) ? list : [];
+              return (effId && arr.find(function(x){return String(x.id)===String(effId);})) || arr.find(function(x){return x.featured;}) || arr[0] || null;
+            });
+          }).then(function(ev){
+            if (!ev) { el.innerHTML = '<div class="s-card">No featured event posted right now.</div>'; return; }
+            var dtRaw = ev.startsAt || ev.starts_at || ev.date;
+            var dt = dtRaw ? new Date(dtRaw) : null;
+            var validDt = dt && !isNaN(dt.getTime()) ? dt : null;
+            var img = ev.imageUrl || ev.image_url || ev.logoUrl || ev.logo_url || '';
+            var link = safeHref(ev.publicUrl || ev.public_url || ev.registrationUrl || ev.registration_url || ev.url);
+            el.innerHTML = '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;align-items:stretch">' +
+              '<div style="min-height:240px;background:linear-gradient(135deg,var(--primary),#0f172a);color:#fff;display:flex;align-items:center;justify-content:center">' +
+                (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Featured Event')+'" style="width:100%;height:100%;object-fit:cover;display:block" />'
+                  : (validDt ? '<div style="text-align:center;padding:24px"><div style="font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.18em">'+esc(validDt.toLocaleDateString('en-US',{month:'long'}))+'</div><div style="font-size:3.5rem;font-weight:800;line-height:1">'+validDt.getDate()+'</div></div>' : '')) +
+              '</div>' +
+              '<div style="padding:28px"><span class="s-badge">Featured Event</span><h3 class="s-h2" style="font-size:1.8rem;margin:10px 0">'+esc(ev.name||ev.title)+'</h3>' +
+                (validDt ? '<p class="s-muted" style="font-size:.9rem;margin:0 0 8px">'+esc(validDt.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}))+' · '+esc(validDt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}))+'</p>' : '') +
+                (ev.location ? '<p class="s-muted" style="font-size:.88rem;margin:0 0 12px">&#128205; '+esc(ev.location)+'</p>' : '') +
+                (ev.description ? '<p class="s-muted" style="font-size:.9rem;margin:0 0 18px">'+esc(String(ev.description).replace(/<[^>]+>/g,'').slice(0,220))+'</p>' : '') +
+                '<div class="s-feat-cd" style="margin-bottom:18px"></div>' +
+                (link!=='#' ? '<a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') +
+              '</div></article>';
+            if (validDt && cfg.showCountdown !== false) {
+              var cdEl = el.querySelector('.s-feat-cd');
+              function tick(){ if(cdEl) cdEl.innerHTML = countdownHtml(fmtCountdown(validDt.getTime()-Date.now())); }
+              tick(); setInterval(tick, 1000);
+            }
+          }).catch(function(){ el.innerHTML = ''; });
+        }
+
+        // 3. Groups Directory
+        else if (type === 'tool_groups') {
           fetch(API + '/api/public/groups/' + encodeURIComponent(churchId))
             .then(function(r){ return r.ok ? r.json() : []; })
             .then(function(list){
               var items = (Array.isArray(list) && list.length ? list : (cfg.fallbackGroups || [])).slice(0, cfg.maxItems || 12);
               if (!items.length) { el.innerHTML = '<div class="s-card">Groups coming soon.</div>'; return; }
               el.innerHTML = '<div class="s-grid-3">' + items.map(function(g){
-                return '<article class="s-card"><h3 class="s-h3" style="margin-top:0">' + (g.name || 'Group') + '</h3>' +
-                  (g.schedule ? '<p class="s-role">' + g.schedule + '</p>' : '') +
-                  (g.description ? '<p class="s-muted">' + String(g.description).replace(/<[^>]+>/g,'') + '</p>' : '') +
+                var link = safeHref(g.publicUrl || g.churchCenterUrl);
+                return '<article class="s-card" style="display:flex;flex-direction:column"><h3 class="s-h3" style="margin-top:0">'+esc(g.name||'Group')+'</h3>' +
+                  (g.schedule ? '<p class="s-role">'+esc(g.schedule)+'</p>' : '') +
+                  (g.description ? '<p class="s-muted" style="flex:1">'+esc(String(g.description).replace(/<[^>]+>/g,'').slice(0,180))+'</p>' : '') +
+                  (link!=='#' ? '<div style="margin-top:12px"><a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">Join Group &#8599;</a></div>' : '') +
                   '</article>';
               }).join('') + '</div>';
             }).catch(function(){ el.innerHTML = ''; });
-        } else if (type === 'tool_form') {
-          el.innerHTML = '<form class="s-card" style="max-width:640px;margin:0 auto;display:grid;gap:14px">' +
-            '<input required name="name" placeholder="Your full name" style="padding:12px;border-radius:10px;border:1px solid var(--border)" />' +
-            '<input required type="email" name="email" placeholder="Email address" style="padding:12px;border-radius:10px;border:1px solid var(--border)" />' +
-            '<input name="phone" placeholder="Phone number (optional)" style="padding:12px;border-radius:10px;border:1px solid var(--border)" />' +
-            '<textarea name="notes" rows="3" placeholder="Anything we should know?" style="padding:12px;border-radius:10px;border:1px solid var(--border)"></textarea>' +
-            '<button class="s-btn s-btn-primary" type="submit">' + (cfg.submitLabel || 'Submit') + '</button></form>';
-          el.querySelector('form').addEventListener('submit', function(ev){
-            ev.preventDefault();
-            var fd = new FormData(ev.target);
-            fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/inquiry', {
-              method: 'POST', headers: {'Content-Type':'application/json'},
-              body: JSON.stringify({ purpose: cfg.formPurpose || 'visit', name: fd.get('name'), email: fd.get('email'), phone: fd.get('phone'), notes: fd.get('notes') })
-            }).then(function(){ el.innerHTML = '<div class="s-card" style="text-align:center"><strong>Thank you!</strong> We received your note and will be in touch soon.</div>'; });
-          });
-        } else if (type === 'tool_newsletter') {
+        }
+
+        // 4. Barnabas Form (Custom pco_forms schema OR Built-in Plan a Visit / Contact Inquiry)
+        else if (type === 'tool_form') {
+          function renderDefaultInquiry(){
+            el.innerHTML = '<form class="s-card" style="max-width:640px;margin:0 auto;display:grid;gap:14px">' +
+              '<input required name="name" placeholder="Your full name" class="s-input" />' +
+              '<input required type="email" name="email" placeholder="Email address" class="s-input" />' +
+              '<input name="phone" placeholder="Phone number (optional)" class="s-input" />' +
+              '<textarea name="notes" rows="3" placeholder="Anything we should know?" class="s-input"></textarea>' +
+              '<button class="s-btn s-btn-primary" type="submit">'+esc(cfg.submitLabel||'Submit')+'</button></form>';
+            el.querySelector('form').addEventListener('submit', function(ev){
+              ev.preventDefault();
+              var fd = new FormData(ev.target);
+              fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/inquiry', {
+                method: 'POST', headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ purpose: cfg.formPurpose || 'visit', name: fd.get('name'), email: fd.get('email'), phone: fd.get('phone'), notes: fd.get('notes') })
+              }).then(function(){ el.innerHTML = '<div class="s-card" style="text-align:center"><strong>Thank you!</strong> We received your note and will be in touch soon.</div>'; });
+            });
+          }
+          if (cfg.formId) {
+            fetch(API + '/api/public/form/' + encodeURIComponent(churchId) + '/' + encodeURIComponent(cfg.formId))
+              .then(function(r){ return r.ok ? r.json() : null; })
+              .then(function(form){
+                if (!form || !Array.isArray(form.fields) || !form.fields.length) { renderDefaultInquiry(); return; }
+                var fieldsHtml = form.fields.map(function(f){
+                  var req = f.required ? ' required' : '';
+                  var lbl = '<label style="display:block;font-size:.86rem;font-weight:700;margin-bottom:6px">'+esc(f.label)+(f.required?' <span style="color:#ef4444">*</span>':'')+'</label>';
+                  if (f.type === 'textarea') return '<div>'+lbl+'<textarea class="s-input" rows="3" name="'+esc(f.id)+'" placeholder="'+esc(f.placeholder||'')+'"'+req+'></textarea></div>';
+                  if (f.type === 'select') return '<div>'+lbl+'<select class="s-input" name="'+esc(f.id)+'"'+req+'><option value="">Select an option...</option>'+(f.options||[]).map(function(o){return '<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select></div>';
+                  if (f.type === 'checkbox') return '<label style="display:flex;align-items:center;gap:8px;font-size:.9rem"><input type="checkbox" name="'+esc(f.id)+'" value="Yes"'+req+' /> '+esc(f.label)+'</label>';
+                  var t = f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : f.type === 'date' ? 'date' : 'text';
+                  return '<div>'+lbl+'<input class="s-input" type="'+t+'" name="'+esc(f.id)+'" placeholder="'+esc(f.placeholder||'')+'"'+req+' /></div>';
+                }).join('');
+                el.innerHTML = '<form class="s-card" style="max-width:640px;margin:0 auto;display:grid;gap:14px">'+fieldsHtml+'<button class="s-btn s-btn-primary" type="submit">'+esc(cfg.submitLabel||'Submit')+'</button></form>';
+                el.querySelector('form').addEventListener('submit', function(ev){
+                  ev.preventDefault();
+                  var fd = new FormData(ev.target);
+                  var responses = {};
+                  form.fields.forEach(function(f){ responses[f.id] = fd.get(f.id) || ''; });
+                  fetch(API + '/api/public/form/' + encodeURIComponent(churchId) + '/' + encodeURIComponent(cfg.formId) + '/submit', {
+                    method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({ responses: responses, submittedAt: new Date().toISOString() })
+                  }).then(function(r){ if(!r.ok) throw new Error(); el.innerHTML = '<div class="s-card" style="text-align:center"><strong>Thank you!</strong> Your form submission has been received.</div>'; })
+                    .catch(function(){ alert('Unable to submit right now. Please try again.'); });
+                });
+              }).catch(renderDefaultInquiry);
+          } else {
+            renderDefaultInquiry();
+          }
+        }
+
+        // 5. Church Forms Directory Hub
+        else if (type === 'tool_forms_directory') {
+          fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/forms-hub')
+            .then(function(r){ return r.ok ? r.json() : { forms: [] }; })
+            .then(function(data){
+              var list = Array.isArray(data.forms) ? data.forms : [];
+              if (!list.length) { el.innerHTML = '<div class="s-card">No active church forms posted right now.</div>'; return; }
+              function drawForms(q){
+                var filtered = list.filter(function(f){ return !q || (String(f.name)+' '+String(f.description||'')).toLowerCase().indexOf(q)!==-1; }).slice(0, cfg.maxItems || 12);
+                var grid = el.querySelector('.s-forms-grid');
+                if(!grid) return;
+                grid.innerHTML = filtered.map(function(f){
+                  var btn = f.embedUrl
+                    ? '<button type="button" class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" data-embed-modal-url="'+esc(f.embedUrl)+'" data-embed-modal-title="'+esc(f.name)+'">'+esc(cfg.ctaLabel||'Open Form')+' &rarr;</button>'
+                    : '<a class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(f.publicUrl))+'">'+esc(cfg.ctaLabel||'Open Form')+' &#8599;</a>';
+                  return '<article class="s-card" style="display:flex;flex-direction:column"><h3 class="s-h3" style="margin-top:0">'+esc(f.name)+'</h3>' +
+                    (f.description ? '<p class="s-muted" style="flex:1;font-size:.88rem">'+esc(f.description)+'</p>' : '<div style="flex:1"></div>') +
+                    '<div style="margin-top:14px">'+btn+'</div></article>';
+                }).join('');
+              }
+              el.innerHTML = (cfg.showSearch !== false && list.length > 4 ? '<div style="max-width:420px;margin-bottom:18px"><input type="search" class="s-input s-forms-q" placeholder="Search church forms..." /></div>' : '') + '<div class="s-grid-3 s-forms-grid"></div>';
+              drawForms('');
+              var qi = el.querySelector('.s-forms-q');
+              if (qi) qi.addEventListener('input', function(){ drawForms(qi.value.trim().toLowerCase()); });
+            }).catch(function(){ el.innerHTML = ''; });
+        }
+
+        // 6. Live Pledge Campaign Thermometer (Fixed SSR Parity!)
+        else if (type === 'tool_pledge_campaign') {
+          var pUrl = cfg.campaignId
+            ? API + '/api/public/pledge-campaign/' + encodeURIComponent(churchId) + '/' + encodeURIComponent(cfg.campaignId)
+            : API + '/api/public/pledge-campaigns/' + encodeURIComponent(churchId);
+          fetch(pUrl)
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(data){
+              var c = Array.isArray(data) ? data[0] : data;
+              if (!c) { el.innerHTML = '<div class="s-card">Campaign details coming soon.</div>'; return; }
+              var goal = Number(c.goalAmount || c.goal || (c.goalCents ? Number(c.goalCents)/100 : 0));
+              var raised = Number(c.totalReceivedCents ? Number(c.totalReceivedCents)/100 : c.totalPledgedCents ? Number(c.totalPledgedCents)/100 : c.totalPledged || c.totalRaised || 0);
+              var pct = goal > 0 ? Math.min(100, Math.round((raised / goal) * 100)) : 0;
+              var giveHref = safeHref(c.churchCenterUrl);
+              el.innerHTML = '<div class="s-card" style="display:grid;gap:16px">' +
+                '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h3 class="s-h3" style="margin:0;font-size:1.35rem">'+esc(c.title||c.name||'Campaign')+'</h3>' +
+                (goal > 0 ? '<strong style="color:var(--primary)">$'+raised.toLocaleString()+' raised of $'+goal.toLocaleString()+' ('+pct+'%)</strong>' : '') + '</div>' +
+                (goal > 0 ? '<div class="s-progress-track"><div class="s-progress-fill" style="width:'+pct+'%"></div></div>' : '') +
+                (c.description ? '<p class="s-muted" style="margin:0">'+esc(c.description)+'</p>' : '') +
+                (giveHref !== '#' ? '<div><a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(giveHref)+'">Give Toward Campaign &#8599;</a></div>' : '') +
+                '</div>';
+            }).catch(function(){ el.innerHTML = ''; });
+        }
+
+        // 7. Newsletter Signup
+        else if (type === 'tool_newsletter') {
           el.innerHTML = '<form class="s-card" style="max-width:560px;margin:0 auto;display:flex;gap:10px;flex-wrap:wrap">' +
-            '<input required type="email" name="email" placeholder="Enter your email address" style="flex:1;min-width:200px;padding:12px;border-radius:10px;border:1px solid var(--border)" />' +
-            '<button class="s-btn s-btn-primary" type="submit">' + (cfg.buttonLabel || 'Subscribe') + '</button></form>';
+            '<input required type="email" name="email" placeholder="Enter your email address" class="s-input" style="flex:1;min-width:200px" />' +
+            '<button class="s-btn s-btn-primary" type="submit">'+esc(cfg.buttonLabel||'Subscribe')+'</button></form>';
           el.querySelector('form').addEventListener('submit', function(ev){
             ev.preventDefault();
             var fd = new FormData(ev.target);
@@ -1850,9 +2420,287 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             }).then(function(){ el.innerHTML = '<div class="s-card" style="text-align:center"><strong>Subscribed!</strong> Watch your inbox for updates.</div>'; });
           });
         }
+
+        // 8. Live Photo Gallery (Fixed SSR Parity + Native Lightbox!)
+        else if (type === 'tool_photo_gallery') {
+          if (!cfg.galleryToken) { el.innerHTML = '<div class="s-card">Photo gallery coming soon.</div>'; return; }
+          fetch(API + '/api/public/gallery/' + encodeURIComponent(cfg.galleryToken))
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(data){
+              var photos = (Array.isArray(data && data.photos) ? data.photos : Array.isArray(data && data.files) ? data.files : []).slice(0, cfg.maxPhotos || 12);
+              if (!photos.length) { el.innerHTML = '<div class="s-card">No photos published yet.</div>'; return; }
+              el.innerHTML = '<div class="s-photo-grid">' + photos.map(function(p){
+                return '<button type="button" class="s-photo-tile" data-photo-src="'+esc(safeHref(p.url))+'" data-photo-cap="'+esc(p.caption||'Church photo')+'"><img loading="lazy" src="'+esc(safeHref(p.url))+'" alt="'+esc(p.caption||'Church photo')+'" /></button>';
+              }).join('') + '</div>';
+              el.querySelectorAll('[data-photo-src]').forEach(function(b){
+                b.onclick = function(){ if(window.__barnabasOpenModal) window.__barnabasOpenModal(b.getAttribute('data-photo-cap'), b.getAttribute('data-photo-src'), true); };
+              });
+            }).catch(function(){ el.innerHTML = ''; });
+        }
+
+        // 9. Guest Photo Uploader
+        else if (type === 'tool_photo_upload') {
+          if (!cfg.uploadToken) { el.innerHTML = '<div class="s-card">Photo upload album not connected yet.</div>'; return; }
+          fetch(API + '/api/public/album-upload/' + encodeURIComponent(cfg.uploadToken))
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(info){
+              el.innerHTML = '<form class="s-card" style="max-width:640px;margin:0 auto;display:grid;gap:14px">' +
+                (info && info.title ? '<h3 class="s-h3" style="margin:0">'+esc(info.title)+'</h3>' : '') +
+                (info && (info.prompt||info.description) ? '<p class="s-muted" style="margin:0;font-size:.9rem">'+esc(info.prompt||info.description)+'</p>' : '') +
+                '<input type="file" accept="image/*" multiple required name="photos" class="s-input" />' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="guestName" placeholder="Your name (optional)" class="s-input" /><input name="caption" placeholder="Caption (optional)" class="s-input" /></div>' +
+                '<div class="s-up-status" style="font-size:.86rem;font-weight:700"></div>' +
+                '<button class="s-btn s-btn-primary" type="submit">Upload Photos</button></form>';
+              el.querySelector('form').addEventListener('submit', function(ev){
+                ev.preventDefault();
+                var formEl = ev.target;
+                var files = Array.from(formEl.querySelector('input[type="file"]').files || []).slice(0, 10);
+                var gName = formEl.querySelector('[name="guestName"]').value.trim();
+                var cap = formEl.querySelector('[name="caption"]').value.trim();
+                var status = el.querySelector('.s-up-status');
+                var btn = formEl.querySelector('button[type="submit"]');
+                if (!files.length) return;
+                btn.disabled = true; status.textContent = 'Uploading ' + files.length + ' photo(s)...';
+                Promise.all(files.map(function(file){
+                  return new Promise(function(resolve, reject){
+                    var rd = new FileReader();
+                    rd.onload = function(){
+                      fetch(API + '/api/public/album-upload/' + encodeURIComponent(cfg.uploadToken) + '/upload', {
+                        method: 'POST', headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({ fileName: file.name, mimeType: file.type || 'image/jpeg', dataUrl: rd.result, guestName: gName || undefined, caption: cap || undefined })
+                      }).then(function(r){ return r.ok ? resolve(true) : reject(new Error('Upload failed')); }).catch(reject);
+                    };
+                    rd.onerror = reject;
+                    rd.readAsDataURL(file);
+                  });
+                })).then(function(){
+                  status.style.color = '#059669';
+                  status.textContent = 'Thank you! Your photos have been submitted.';
+                  formEl.reset();
+                }).catch(function(){
+                  status.style.color = '#dc2626';
+                  status.textContent = 'Unable to upload one or more photos. Please try smaller image files.';
+                }).finally(function(){ btn.disabled = false; });
+              });
+            }).catch(function(){ el.innerHTML = ''; });
+        }
+
+        // 10. Live Digital Bulletin
+        else if (type === 'tool_bulletin') {
+          var bQs = cfg.bulletinId ? ('?bulletinId=' + encodeURIComponent(cfg.bulletinId)) : '';
+          fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/bulletin' + bQs)
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(b){
+              if (!b) { el.innerHTML = '<div class="s-card">Weekly bulletin coming soon.</div>'; return; }
+              if (cfg.displayMode === 'card_link') {
+                el.innerHTML = '<div class="s-card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px"><div><div class="s-eyebrow" style="margin-bottom:4px">Current Issue</div><h3 class="s-h3" style="margin:0">'+esc(b.title)+'</h3></div><a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(b.fullUrl))+'">Open Bulletin &#8599;</a></div>';
+              } else {
+                var h = Math.max(360, Math.min(1800, Number(cfg.height || 760) || 760));
+                el.innerHTML = '<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:12px 18px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px"><strong>'+esc(b.title)+'</strong><a class="s-link-more" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(b.fullUrl))+'">Open Full Screen &#8599;</a></div><iframe title="'+esc(b.title)+'" src="'+esc(safeHref(b.publicUrl))+'" loading="lazy" style="width:100%;height:'+h+'px;border:0;display:block;background:#fff"></iframe></div>';
+              }
+            }).catch(function(){ el.innerHTML = ''; });
+        }
+
+        // 11. Live Poll / Survey
+        else if (type === 'tool_poll') {
+          if (!cfg.pollId) { el.innerHTML = '<div class="s-card">Poll coming soon.</div>'; return; }
+          fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/poll/' + encodeURIComponent(cfg.pollId))
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(poll){
+              if (!poll) { el.innerHTML = '<div class="s-card">Poll unavailable.</div>'; return; }
+              if (poll.status !== 'active') { el.innerHTML = '<div class="s-card"><strong>'+esc(poll.title)+'</strong><p class="s-muted">This poll is currently '+esc(poll.status)+'.</p></div>'; return; }
+              var qsHtml = (poll.questions || []).map(function(q, qi){
+                var opts = q.type === 'yes_no' ? ['Yes','No'] : q.type === 'thumbs_up_down' ? ['Thumbs Up','Thumbs Down'] : (q.options || []);
+                var inputHtml = '';
+                if (q.type === 'text') inputHtml = '<textarea class="s-input" rows="2" name="q_'+esc(q.id)+'"'+(q.required?' required':'')+'></textarea>';
+                else if (q.type === 'rating') {
+                  inputHtml = '<div style="display:flex;gap:8px;flex-wrap:wrap">' + Array.from({length:Number(q.ratingMax||5)},function(_,i){return i+1;}).map(function(n){
+                    return '<label style="display:inline-flex;align-items:center;gap:4px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer"><input type="radio" name="q_'+esc(q.id)+'" value="'+n+'"'+(q.required?' required':'')+' /> '+n+'</label>';
+                  }).join('') + '</div>';
+                } else {
+                  var inpType = q.type === 'multiple_choice' ? 'checkbox' : 'radio';
+                  inputHtml = '<div style="display:grid;gap:8px">' + opts.map(function(o){
+                    return '<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer"><input type="'+inpType+'" name="q_'+esc(q.id)+'" value="'+esc(o)+'"'+(inpType==='radio'&&q.required?' required':'')+' /> <span>'+esc(o)+'</span></label>';
+                  }).join('') + '</div>';
+                }
+                return '<div style="display:grid;gap:8px"><strong style="font-size:.95rem">'+(qi+1)+'. '+esc(q.text||q.question)+'</strong>'+inputHtml+'</div>';
+              }).join('');
+              el.innerHTML = '<form class="s-card" style="max-width:640px;margin:0 auto;display:grid;gap:18px"><div><h3 class="s-h3" style="margin:0">'+esc(poll.title)+'</h3>'+(poll.description?'<p class="s-muted" style="margin:4px 0 0;font-size:.9rem">'+esc(poll.description)+'</p>':'')+'</div>'+qsHtml+
+                (poll.requireName?'<input required name="_name" placeholder="Your name" class="s-input" />':'')+
+                (poll.requireEmail?'<input required type="email" name="_email" placeholder="Your email" class="s-input" />':'')+
+                '<button class="s-btn s-btn-primary" type="submit" style="justify-self:start">Submit Response</button></form>';
+              el.querySelector('form').addEventListener('submit', function(ev){
+                ev.preventDefault();
+                var fd = new FormData(ev.target);
+                var answers = {};
+                (poll.questions || []).forEach(function(q){
+                  answers[q.id] = q.type === 'multiple_choice' ? fd.getAll('q_' + q.id) : (fd.get('q_' + q.id) || '');
+                });
+                fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/poll/' + encodeURIComponent(cfg.pollId) + '/respond', {
+                  method: 'POST', headers: {'Content-Type':'application/json'},
+                  body: JSON.stringify({ answers: answers, respondentName: fd.get('_name') || undefined, respondentEmail: fd.get('_email') || undefined, sessionToken: 'site_' + Date.now() })
+                }).then(function(r){ return r.json(); }).then(function(res){
+                  var resultsHtml = '';
+                  if (res && res.summary) {
+                    resultsHtml = (poll.questions || []).map(function(q){
+                      var c = res.summary[q.id] || {};
+                      var keys = Object.keys(c);
+                      var tot = keys.reduce(function(s,k){return s+Number(c[k]||0);}, 0) || 1;
+                      return '<div style="margin-top:14px"><strong>'+esc(q.text||q.question)+'</strong>' + keys.map(function(k){
+                        var pct = Math.round((Number(c[k]||0)/tot)*100);
+                        return '<div style="margin-top:6px"><div style="display:flex;justify-content:space-between;font-size:.82rem"><span>'+esc(k)+'</span><span>'+pct+'% ('+c[k]+')</span></div><div class="s-progress-track" style="height:10px;margin-top:3px"><div class="s-progress-fill" style="width:'+pct+'%"></div></div></div>';
+                      }).join('') + '</div>';
+                    }).join('');
+                  }
+                  el.innerHTML = '<div class="s-card" style="max-width:640px;margin:0 auto"><strong>Thank you for voting!</strong>'+resultsHtml+'</div>';
+                });
+              });
+            }).catch(function(){ el.innerHTML = ''; });
+        }
+
+        // 12. Sermon Notes & Study Guide
+        else if (type === 'tool_sermon_notes') {
+          var nQs = cfg.noteId ? ('?noteId=' + encodeURIComponent(cfg.noteId)) : '';
+          fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/note' + nQs)
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(note){
+              if (!note) { el.innerHTML = '<div class="s-card">Sermon notes will be posted soon.</div>'; return; }
+              var safeNote = String(note.content || '').replace(/<(script|iframe|object|embed|style)\\b[^>]*>[\\s\\S]*?<\\/\\1>/gi, '').replace(/\\son[a-z]+\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/gi, '').replace(/\\n/g, '<br/>');
+              var storeKey = 'barnabas_notes_' + churchId + '_' + note.id;
+              var saved = ''; try { saved = localStorage.getItem(storeKey) || ''; } catch(e){}
+              el.innerHTML = '<article class="s-card" style="max-width:780px;margin:0 auto;padding:0;overflow:hidden">' +
+                '<div style="padding:18px 24px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px"><div><h3 class="s-h3" style="margin:0">'+esc(note.title)+'</h3><small class="s-muted">'+esc(note.authorName||'Church Staff')+'</small></div><button type="button" class="s-dialog-btn" onclick="window.print()">Print Notes</button></div>' +
+                '<div class="s-rich-text" style="padding:24px">'+safeNote+'</div>' +
+                (cfg.allowPersonalNotes !== false ? '<div style="padding:18px 24px;border-top:1px solid var(--border)"><label style="display:block;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.1em;color:var(--primary);margin-bottom:8px">My Personal Takeaways (Saved on this device)</label><textarea rows="4" class="s-input s-my-notes" placeholder="Write your reflections or action steps...">'+esc(saved)+'</textarea></div>' : '') +
+                '</article>';
+              var ta = el.querySelector('.s-my-notes');
+              if (ta) ta.addEventListener('input', function(){ try { localStorage.setItem(storeKey, ta.value); } catch(e){} });
+            }).catch(function(){ el.innerHTML = ''; });
+        }
+
+        // 13. Livestream Status & Service Countdown Banner
+        else if (type === 'tool_livestream_banner') {
+          fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/live-status')
+            .then(function(r){ return r.ok ? r.json() : {}; })
+            .catch(function(){ return {}; })
+            .then(function(st){
+              var isLive = Boolean(cfg.forceLive || (st && st.isLive));
+              var nextSvc = nextServiceFromTimes(cfg._serviceTimes || []);
+              var watchUrl = safeHref(cfg.streamUrl || (st && st.watchUrl) || cfg._youtubeUrl || '/sermons');
+              var offHref = safeHref(cfg.offlineHref || '/sermons');
+              if (offHref.startsWith('/') && cfg._basePrefix) offHref = cfg._basePrefix + offHref;
+              var boxStyle = isLive ? 'background:#991b1b;color:#fff;border-color:#dc2626' : (cfg._variant === 'accent' ? 'background:var(--primary);color:#fff;border-color:transparent' : '');
+              el.innerHTML = '<div class="s-card" style="'+boxStyle+';display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;padding:32px">' +
+                '<div style="max-width:600px">' +
+                  (isLive ? '<span class="s-live-pill"><span class="s-live-dot"></span> LIVE NOW</span>' : '<div class="s-eyebrow" style="'+(cfg._variant==='accent'?'color:#fff;opacity:.85':'')+'">'+esc(cfg._eyebrow||'Worship Online')+'</div>') +
+                  '<h2 class="s-h2" style="margin:8px 0;'+(isLive||cfg._variant==='accent'?'color:#fff':'')+'">'+esc((isLive && st && st.liveTitle) || cfg._heading || 'Join Us Live This Sunday')+'</h2>' +
+                  (cfg._subheading ? '<p style="margin:0;opacity:.9">'+esc(cfg._subheading)+'</p>' : '') +
+                  (!isLive && nextSvc ? '<p style="margin:10px 0 0;font-size:.82rem;font-weight:700;opacity:.88">Next Gathering: '+esc(nextSvc.day)+' at '+esc(nextSvc.timeText)+' — '+esc(nextSvc.label)+'</p>' : '') +
+                '</div>' +
+                '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:14px">' +
+                  (!isLive && nextSvc && cfg.showCountdown !== false ? '<div class="s-live-cd"></div>' : '') +
+                  (isLive && st && st.liveVideoId
+                    ? '<button type="button" class="s-btn" style="background:#fff;color:#0f172a" data-yt-play="'+esc(st.liveVideoId)+'" data-yt-title="'+esc(st.liveTitle||'Live Service')+'" data-yt-url="'+esc(watchUrl)+'">&#9654; '+esc(cfg.liveLabel||'Watch Live Now')+'</button>'
+                    : '<a class="s-btn '+(isLive||cfg._variant==='accent'?'':'s-btn-primary')+'" style="'+(isLive||cfg._variant==='accent'?'background:#fff;color:#0f172a':'')+'" href="'+esc(isLive?watchUrl:offHref)+'"'+((isLive?watchUrl:offHref).startsWith('http')?' target="_blank" rel="noopener noreferrer"':'')+'>&#9654; '+esc(isLive?(cfg.liveLabel||'Watch Live Now'):(cfg.offlineLabel||'Watch Recent Sermons'))+'</a>') +
+                '</div></div>';
+              if (!isLive && nextSvc && cfg.showCountdown !== false) {
+                var cdBox = el.querySelector('.s-live-cd');
+                function tickLive(){ if(cdBox) cdBox.innerHTML = countdownHtml(fmtCountdown(nextSvc.target.getTime()-Date.now())); }
+                tickLive(); setInterval(tickLive, 1000);
+              }
+            });
+        }
+
+        // 14. Prayer Request Intake & Optional Interactive Public Prayer Wall
+        else if (type === 'tool_prayer_request') {
+          var showWall = cfg.showPrayerWall !== false;
+          var allowPub = cfg.allowPublicOption !== false;
+          el.innerHTML = '<div class="'+(showWall?'s-grid-2':'')+'" style="'+(showWall?'align-items:start':'max-width:640px;margin:0 auto')+'">' +
+            '<form class="s-card s-prayer-form" style="display:grid;gap:12px">' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="name" placeholder="Your name" class="s-input" /><input type="email" name="email" placeholder="Email (optional)" class="s-input" /></div>' +
+              '<textarea required name="request" rows="4" placeholder="How can we pray for you?" class="s-input"></textarea>' +
+              (allowPub ? '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:.86rem"><label><input type="radio" name="vis" value="private" checked /> Pastors Only (Confidential)</label><label><input type="radio" name="vis" value="public" /> Share on Church Prayer Wall</label></div><label style="font-size:.82rem"><input type="checkbox" name="anon" /> Post anonymously if shared on wall</label>' : '') +
+              '<div class="s-prayer-msg" style="font-size:.84rem;font-weight:700"></div>' +
+              '<button class="s-btn s-btn-primary" type="submit">'+esc(cfg.submitLabel||'Submit Prayer Request')+'</button>' +
+            '</form>' +
+            (showWall ? '<div><h3 class="s-h3" style="margin-top:0">Church Prayer Wall</h3><div class="s-prayer-wall s-stack"></div></div>' : '') +
+          '</div>';
+          function renderWall(list){
+            var wall = el.querySelector('.s-prayer-wall'); if(!wall) return;
+            if (!list.length) { wall.innerHTML = '<div class="s-card s-muted">Be the first to share a prayer request or praise report.</div>'; return; }
+            wall.innerHTML = list.map(function(p){
+              return '<article class="s-card" style="padding:18px"><div style="display:flex;justify-content:space-between;margin-bottom:6px"><strong style="font-size:.85rem;color:var(--primary)">'+esc(p.displayName)+'</strong><small class="s-muted">'+esc(p.createdAt?new Date(p.createdAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'')+'</small></div><p style="margin:0 0 12px;font-size:.92rem;white-space:pre-line">'+esc(p.request)+'</p><button type="button" class="s-dialog-btn" data-pray-id="'+esc(p.id)+'">&#10084; I Prayed ('+Number(p.prayedCount||0)+')</button></article>';
+            }).join('');
+            wall.querySelectorAll('[data-pray-id]').forEach(function(btn){
+              btn.onclick = function(){
+                if (btn.disabled) return; btn.disabled = true;
+                var pid = btn.getAttribute('data-pray-id');
+                fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/prayer/' + encodeURIComponent(pid) + '/pray', { method: 'POST' })
+                  .then(function(r){ return r.json(); })
+                  .then(function(d){ btn.textContent = '❤ Prayed (' + (d.prayedCount || 1) + ')'; btn.style.background='var(--primary)'; btn.style.color='#fff'; });
+              };
+            });
+          }
+          var wallItems = [];
+          if (showWall) {
+            fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/prayers?limit=' + (cfg.maxWallItems || 12))
+              .then(function(r){ return r.ok ? r.json() : { prayers: [] }; })
+              .then(function(d){ wallItems = Array.isArray(d.prayers) ? d.prayers : []; renderWall(wallItems); });
+          }
+          el.querySelector('.s-prayer-form').addEventListener('submit', function(ev){
+            ev.preventDefault();
+            var f = ev.target, fd = new FormData(f);
+            var isPriv = allowPub ? (fd.get('vis') !== 'public') : true;
+            var msg = el.querySelector('.s-prayer-msg');
+            fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/prayer', {
+              method: 'POST', headers: {'Content-Type':'application/json'},
+              body: JSON.stringify({ name: fd.get('name'), email: fd.get('email'), request: fd.get('request'), isPrivate: isPriv, isAnonymous: Boolean(fd.get('anon')), requireApproval: Boolean(cfg.requireApproval) })
+            }).then(function(r){ return r.json(); }).then(function(res){
+              if (res && res.postedToWall && res.prayer) { wallItems.unshift(res.prayer); renderWall(wallItems); }
+              msg.style.color = '#059669';
+              msg.textContent = res && res.postedToWall ? 'Shared on the church prayer wall!' : 'Sent confidentially to our pastoral team.';
+              f.reset();
+            });
+          });
+        }
+
+        // 15. Sermon Podcast Audio Feed Player
+        else if (type === 'tool_podcast') {
+          var rss = String(cfg.rssFeedUrl || cfg._fallbackRss || '').trim();
+          var badges = [
+            cfg.applePodcastsUrl ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(cfg.applePodcastsUrl))+'">Apple Podcasts &#8599;</a>' : '',
+            cfg.spotifyUrl ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(cfg.spotifyUrl))+'">Spotify &#8599;</a>' : '',
+            rss ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(rss))+'">RSS Feed &#8599;</a>' : ''
+          ].filter(Boolean).join('');
+          if (!rss) { el.innerHTML = (badges?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">'+badges+'</div>':'') + '<div class="s-card">Podcast RSS feed coming soon.</div>'; return; }
+          fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/podcast?feedUrl=' + encodeURIComponent(rss) + '&limit=' + (cfg.maxEpisodes || 8))
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(feed){
+              if (!feed || !Array.isArray(feed.episodes) || !feed.episodes.length) { el.innerHTML = '<div class="s-card">No podcast episodes available yet.</div>'; return; }
+              var first = feed.episodes[0];
+              el.innerHTML = (badges ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">'+badges+'</div>' : '') +
+                '<div class="s-card" style="padding:0;overflow:hidden">' +
+                  '<div style="padding:22px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:18px;align-items:center">' +
+                    (feed.imageUrl ? '<img src="'+esc(safeHref(feed.imageUrl))+'" alt="'+esc(feed.title)+'" style="width:88px;height:88px;border-radius:14px;object-fit:cover" />' : '') +
+                    '<div style="flex:1;min-width:220px"><div class="s-eyebrow" style="margin-bottom:4px">'+esc(feed.title)+'</div><strong class="s-pod-now" style="display:block;font-size:1.05rem;margin-bottom:10px">'+esc(first.title)+'</strong><audio controls preload="metadata" class="s-pod-audio" src="'+esc(safeHref(first.audioUrl))+'" style="width:100%"></audio></div>' +
+                  '</div>' +
+                  '<div>' + feed.episodes.map(function(ep, idx){
+                    return '<button type="button" data-pod-url="'+esc(safeHref(ep.audioUrl))+'" data-pod-title="'+esc(ep.title)+'" style="width:100%;text-align:left;padding:14px 20px;border:0;border-bottom:1px solid var(--border);background:'+(idx===0?'var(--surface-alt)':'transparent')+';color:var(--text);cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;font-family:inherit"><span><strong style="display:block;font-size:.92rem">'+esc(ep.title)+'</strong><small class="s-muted">'+esc(ep.publishedAt?new Date(ep.publishedAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'')+(ep.duration?' · '+esc(ep.duration):'')+'</small></span><span style="color:var(--primary);font-weight:700;font-size:.82rem">&#9654; Play</span></button>';
+                  }).join('') + '</div></div>';
+              var audio = el.querySelector('.s-pod-audio');
+              var nowTitle = el.querySelector('.s-pod-now');
+              el.querySelectorAll('[data-pod-url]').forEach(function(b){
+                b.onclick = function(){
+                  if (audio) { audio.src = b.getAttribute('data-pod-url'); audio.play().catch(function(){}); }
+                  if (nowTitle) nowTitle.textContent = b.getAttribute('data-pod-title') || '';
+                };
+              });
+            }).catch(function(){ el.innerHTML = ''; });
+        }
       });
     })();
   </script>
+  ${snapshot.customCode?.bodyEndHtml ? String(snapshot.customCode.bodyEndHtml).slice(0, 50000) : ''}
 </body>
 </html>`;
 }

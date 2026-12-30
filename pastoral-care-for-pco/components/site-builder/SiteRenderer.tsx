@@ -8,6 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Phone, MapPin, ArrowRight } from 'lucide-react';
 import { getSiteThemeCssVars, getThemeGoogleFontsUrl, resolveSiteThemeId } from '../../constants/siteThemes';
+import { isAnnouncementBarActive } from '../../shared/siteToolHelpers';
 import type { SitePublishedSnapshot, SiteThemeId } from '../../types/siteBuilder';
 import { SiteBlockRenderer } from './SiteBlockRenderer';
 import { SiteHeader } from './SiteHeader';
@@ -31,6 +32,21 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
   embeddedPreview = false,
 }) => {
   const [welcomeMatOpen, setWelcomeMatOpen] = useState(false);
+  const [alertDismissed, setAlertDismissed] = useState(false);
+
+  const alertActive = isAnnouncementBarActive(snapshot.announcementBar);
+  const alertKey = snapshot.announcementBar?.message
+    ? `barnabas_alert_dismissed_${snapshot.churchId}_${snapshot.announcementBar.message.slice(0, 40)}`
+    : '';
+
+  useEffect(() => {
+    if (!alertKey) return;
+    try {
+      setAlertDismissed(localStorage.getItem(alertKey) === '1');
+    } catch {
+      setAlertDismissed(false);
+    }
+  }, [alertKey]);
 
   const effectiveTheme = resolveSiteThemeId(themeOverride || snapshot.themeId || 'beacon');
   const cssVars = getSiteThemeCssVars(effectiveTheme, snapshot.brand);
@@ -85,6 +101,64 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
         fontFamily: 'var(--site-font-body)',
       }}
     >
+      {/* ── Site-Wide Alert / Announcement Bar ──────────────────────── */}
+      {alertActive && !alertDismissed && snapshot.announcementBar && (
+        <div
+          role="region"
+          aria-label="Church announcement"
+          className="px-4 py-2.5 text-xs sm:text-sm font-semibold flex items-center justify-center gap-3 relative"
+          style={{
+            background:
+              snapshot.announcementBar.style === 'urgent'
+                ? '#b91c1c'
+                : snapshot.announcementBar.style === 'warm'
+                ? '#b45309'
+                : snapshot.announcementBar.style === 'info'
+                ? '#1e293b'
+                : 'var(--site-primary)',
+            color: '#ffffff',
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center pr-6">
+            <span>{snapshot.announcementBar.message}</span>
+            {snapshot.announcementBar.ctaLabel && snapshot.announcementBar.ctaHref && (
+              <a
+                href={snapshot.announcementBar.ctaHref}
+                onClick={e => {
+                  const href = snapshot.announcementBar!.ctaHref!;
+                  if (!href.startsWith('http')) {
+                    e.preventDefault();
+                    handleNav(href, false);
+                  }
+                }}
+                target={snapshot.announcementBar.ctaHref.startsWith('http') ? '_blank' : undefined}
+                rel={snapshot.announcementBar.ctaHref.startsWith('http') ? 'noopener noreferrer' : undefined}
+                className="underline font-bold hover:opacity-90"
+              >
+                {snapshot.announcementBar.ctaLabel} &rarr;
+              </a>
+            )}
+          </div>
+          {snapshot.announcementBar.dismissible !== false && (
+            <button
+              type="button"
+              aria-label="Dismiss announcement"
+              onClick={() => {
+                setAlertDismissed(true);
+                try {
+                  if (alertKey) localStorage.setItem(alertKey, '1');
+                } catch {
+                  // ignore
+                }
+              }}
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-white/15"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* ── Layout-Adaptive Header (10 Distinct Architectures) ──────── */}
       <SiteHeader
         themeId={effectiveTheme}
@@ -116,7 +190,13 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                   color: block.variant === 'dark' ? 'var(--site-footer-fg)' : undefined,
                 }}
               >
-                <div className="max-w-6xl mx-auto">
+                <div
+                  className={
+                    block.type === 'tool_custom_html' && block.data?.containerWidth === 'full'
+                      ? 'w-full'
+                      : 'max-w-6xl mx-auto'
+                  }
+                >
                   <SiteBlockRenderer
                     churchId={snapshot.churchId}
                     block={block}

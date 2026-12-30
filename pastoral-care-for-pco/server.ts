@@ -178,7 +178,12 @@ async function startServer() {
     app.options('/pco/webhook', cors());
 
     // Security headers middleware
-    const EMBEDDABLE_PATH_PREFIXES = ['/embed', '/widget', '/form/', '/poll/', '/calendar/', '/newsletter/', '/bulletin/', '/note/', '/contact/', '/stress-check/', '/disc/', '/mbti/', '/gifts/'];
+    const EMBEDDABLE_PATH_PREFIXES = [
+      '/embed', '/widget', '/form/', '/poll/', '/calendar/', '/newsletter/',
+      '/bulletin/', '/note/', '/contact/', '/stress-check/', '/life-check/',
+      '/disc/', '/disc-test/', '/mbti/', '/mbti-test/', '/gifts/', '/gifts-test/',
+      '/album-upload/', '/gallery/',
+    ];
     app.use((req, res, next) => {
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');

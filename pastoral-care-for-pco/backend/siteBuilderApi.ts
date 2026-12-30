@@ -4,6 +4,7 @@
  */
 import crypto from 'crypto';
 import express, { Express, Request, Response } from 'express';
+import { FieldValue } from 'firebase-admin/firestore';
 import { getDb } from './firebase';
 import { requireChurchMember, requireSystemAdmin } from './authMiddleware';
 import { assertPublicDns, crawlChurchWebsite } from './siteCrawler';
@@ -32,12 +33,16 @@ import { getSitePlatformConfig, normalizeServiceUrl } from './sitePlatformConfig
 import { generateGeminiContent } from './geminiProxy';
 import {
   isValidThemeId,
+  normalizeAnnouncementBar,
   normalizeCustomHostname,
   normalizePageSlug,
+  normalizeSiteCustomCode,
   normalizeYoutubeSettings,
   sanitizeSiteBlocks,
   validateExternalCrawlUrl,
 } from '../shared/siteValidation';
+import { parsePodcastRssXml } from '../shared/siteToolHelpers';
+import { fetchFromPco } from './publicApi';
 import type {
   ChurchSiteConfig,
   SitePage,
@@ -434,6 +439,12 @@ export function registerSiteBuilderRoutes(app: Express): void {
       if (Array.isArray(patch.footerColumns)) safePatch.footerColumns = patch.footerColumns;
       if (patch.floatingWidget && typeof patch.floatingWidget === 'object') {
         safePatch.floatingWidget = patch.floatingWidget;
+      }
+      if (patch.announcementBar && typeof patch.announcementBar === 'object') {
+        safePatch.announcementBar = normalizeAnnouncementBar(patch.announcementBar);
+      }
+      if (patch.customCode && typeof patch.customCode === 'object') {
+        safePatch.customCode = normalizeSiteCustomCode(patch.customCode);
       }
       if (Array.isArray(patch.redirects)) safePatch.redirects = patch.redirects;
       if (patch.seo && typeof patch.seo === 'object') safePatch.seo = patch.seo;
@@ -873,6 +884,8 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
         navigation: config.navigation,
         footerColumns: config.footerColumns,
         floatingWidget: config.floatingWidget,
+        ...(config.announcementBar ? { announcementBar: config.announcementBar } : {}),
+        ...(config.customCode ? { customCode: config.customCode } : {}),
         redirects: config.redirects || [],
         seo: config.seo,
         pages,
@@ -941,6 +954,455 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
       return res.json({ success: true, id });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Failed to submit inquiry' });
+    }
+  });
+
+  // ── Live Digital Bulletin Lookup (latest published or specific bulletinId) ──
+  app.get('/api/public/site/:churchId/bulletin', async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      const bulletinId = String(req.query.bulletinId || '').trim();
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+
+      const db = getDb();
+      let docData: any = null;
+      if (bulletinId) {
+        const snap = await db.collection('digital_bulletins').doc(bulletinId).get();
+        if (snap.exists && snap.data()?.churchId === churchId) {
+          docData = { id: snap.id, ...snap.data() };
+        }
+      } else {
+        const snap = await db.collection('digital_bulletins').where('churchId', '==', churchId).limit(20).get();
+        const published = snap.docs
+          .map(d => ({ id: d.id, ...(d.data() as any) }))
+          .filter(b => b.status === 'published')
+          .sort((a, b) => Number(b.publishedAt || b.updatedAt || 0) - Number(a.publishedAt || a.updatedAt || 0));
+        docData = published[0] || null;
+      }
+
+      if (!docData) return res.status(404).json({ error: 'No published bulletin found' });
+
+      const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+      const host = req.headers['x-forwarded-host'] || req.get('host') || 'pastoralcare.barnabassoftware.com';
+      const origin = `${proto}://${host}`;
+
+      res.set('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=600');
+      return res.json({
+        id: docData.id,
+        title: docData.title || 'Digital Bulletin',
+        status: docData.status || 'published',
+        publishedAt: docData.publishedAt || docData.updatedAt || null,
+        blockCount: Array.isArray(docData.blocks) ? docData.blocks.length : 0,
+        publicUrl: `${origin}/bulletin/${encodeURIComponent(docData.id)}?embedded=true`,
+        fullUrl: `${origin}/bulletin/${encodeURIComponent(docData.id)}`,
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load bulletin' });
+    }
+  });
+
+  // ── Public Church Note / Sermon Notes Lookup ──
+  app.get('/api/public/site/:churchId/note', async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      const noteId = String(req.query.noteId || '').trim();
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+
+      const db = getDb();
+      let noteData: any = null;
+      if (noteId) {
+        const snap = await db.collection('church_notes').doc(noteId).get();
+        if (snap.exists && snap.data()?.churchId === churchId) {
+          noteData = { id: snap.id, ...snap.data() };
+        }
+      } else {
+        const snap = await db.collection('church_notes').where('churchId', '==', churchId).limit(20).get();
+        const published = snap.docs
+          .map(d => ({ id: d.id, ...(d.data() as any) }))
+          .filter(n => n.status === 'published')
+          .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+        noteData = published[0] || null;
+      }
+
+      if (!noteData) return res.status(404).json({ error: 'No published note found' });
+
+      const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+      const host = req.headers['x-forwarded-host'] || req.get('host') || 'pastoralcare.barnabassoftware.com';
+      const origin = `${proto}://${host}`;
+
+      res.set('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=600');
+      return res.json({
+        id: noteData.id,
+        title: noteData.title || 'Sermon Notes',
+        content: String(noteData.content || ''),
+        authorName: noteData.authorName || 'Church Staff',
+        updatedAt: noteData.updatedAt || noteData.createdAt || null,
+        publicUrl: `${origin}/note/${encodeURIComponent(noteData.id)}`,
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load church note' });
+    }
+  });
+
+  // ── Public Poll Read & Vote (CORS-enabled under /api/public/ for custom domains) ──
+  app.get('/api/public/site/:churchId/poll/:pollId', async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      const pollId = String(req.params.pollId || '').trim();
+      const db = getDb();
+      const doc = await db.collection('polls').doc(pollId).get();
+      if (!doc.exists || doc.data()?.churchId !== churchId) {
+        return res.status(404).json({ error: 'Poll not found' });
+      }
+      const poll = doc.data()!;
+      if (poll.closesAt && Number(poll.closesAt) < Date.now() && poll.status === 'active') {
+        await db.collection('polls').doc(pollId).update({ status: 'closed', updatedAt: Date.now() }).catch(() => {});
+        poll.status = 'closed';
+      }
+      return res.json({
+        id: doc.id,
+        title: poll.title || 'Church Poll',
+        description: poll.description || '',
+        status: poll.status || 'draft',
+        questions: Array.isArray(poll.questions) ? poll.questions : [],
+        allowMultipleSubmissions: Boolean(poll.allowMultipleSubmissions),
+        requireName: Boolean(poll.requireName),
+        requireEmail: Boolean(poll.requireEmail),
+        showResultsToRespondents: Boolean(poll.showResultsToRespondents),
+        totalResponses: Number(poll.totalResponses || 0),
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load poll' });
+    }
+  });
+
+  app.post('/api/public/site/:churchId/poll/:pollId/respond', json, async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      const pollId = String(req.params.pollId || '').trim();
+      const { answers, respondentName, respondentEmail, sessionToken } = req.body || {};
+      if (!answers || typeof answers !== 'object') {
+        return res.status(400).json({ error: 'Missing answers' });
+      }
+      const db = getDb();
+      const doc = await db.collection('polls').doc(pollId).get();
+      if (!doc.exists || doc.data()?.churchId !== churchId) {
+        return res.status(404).json({ error: 'Poll not found' });
+      }
+      const poll = doc.data()!;
+      if (poll.status !== 'active') {
+        return res.status(403).json({ error: 'This poll is not currently accepting responses.' });
+      }
+      if (poll.closesAt && Number(poll.closesAt) < Date.now()) {
+        await db.collection('polls').doc(pollId).update({ status: 'closed', updatedAt: Date.now() }).catch(() => {});
+        return res.status(403).json({ error: 'This poll has closed.' });
+      }
+
+      const responseId = `resp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      await db.collection('poll_responses').doc(responseId).set({
+        id: responseId,
+        pollId,
+        churchId,
+        respondentName: respondentName ? String(respondentName).trim().slice(0, 120) : null,
+        respondentEmail: respondentEmail ? String(respondentEmail).trim().slice(0, 160) : null,
+        answers,
+        submittedAt: Date.now(),
+        sessionToken: sessionToken ? String(sessionToken).slice(0, 80) : null,
+      });
+      await db.collection('polls').doc(pollId).update({
+        totalResponses: FieldValue.increment(1),
+        updatedAt: Date.now(),
+      });
+
+      const nextTotal = Number(poll.totalResponses || 0) + 1;
+      if (poll.showResultsToRespondents) {
+        const responsesSnap = await db.collection('poll_responses').where('pollId', '==', pollId).limit(500).get();
+        const responses = responsesSnap.docs.map(d => d.data());
+        const summary: Record<string, Record<string, number>> = {};
+        for (const q of Array.isArray(poll.questions) ? poll.questions : []) {
+          const counts: Record<string, number> = {};
+          for (const r of responses) {
+            const val = r.answers?.[q.id];
+            if (Array.isArray(val)) {
+              for (const item of val) counts[String(item)] = (counts[String(item)] || 0) + 1;
+            } else if (val !== undefined && val !== null && String(val).trim()) {
+              counts[String(val)] = (counts[String(val)] || 0) + 1;
+            }
+          }
+          summary[q.id] = counts;
+        }
+        return res.json({ success: true, totalResponses: nextTotal, summary });
+      }
+      return res.json({ success: true, totalResponses: nextTotal });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to submit poll response' });
+    }
+  });
+
+  // ── Public Prayer Request Intake, Prayer Wall & "I Prayed" Counter ──
+  app.get('/api/public/site/:churchId/prayers', async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      const limitNum = Math.max(1, Math.min(40, Number(req.query.limit || 12) || 12));
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+
+      const db = getDb();
+      const snap = await db.collection('site_prayer_requests').where('churchId', '==', churchId).limit(80).get();
+      const items = snap.docs
+        .map(d => d.data())
+        .filter((p: any) => !p.isPrivate && p.approved !== false)
+        .sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, limitNum)
+        .map((p: any) => ({
+          id: p.id,
+          displayName: p.isAnonymous ? 'Church Member' : p.name || 'Church Member',
+          request: p.request,
+          prayedCount: Number(p.prayedCount || 0),
+          createdAt: p.createdAt,
+        }));
+
+      res.set('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120');
+      return res.json({ prayers: items });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load prayer wall' });
+    }
+  });
+
+  app.post('/api/public/site/:churchId/prayer', json, async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      const { name, email, request: prayerText, isPrivate = true, isAnonymous = false, requireApproval = false } = req.body || {};
+      const cleanRequest = String(prayerText || '').trim().slice(0, 2000);
+      if (!churchId || !cleanRequest) {
+        return res.status(400).json({ error: 'Please write your prayer request before submitting.' });
+      }
+      const db = getDb();
+      const id = `pray_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const createdAt = new Date().toISOString();
+      const cleanName = String(name || '').trim().slice(0, 120);
+      const cleanEmail = String(email || '').trim().slice(0, 160);
+      const privateFlag = Boolean(isPrivate);
+      const approved = privateFlag ? false : !Boolean(requireApproval);
+
+      await db.collection('site_prayer_requests').doc(id).set({
+        id,
+        churchId,
+        name: cleanName || 'Anonymous',
+        email: cleanEmail,
+        request: cleanRequest,
+        isPrivate: privateFlag,
+        isAnonymous: Boolean(isAnonymous),
+        approved,
+        prayedCount: 0,
+        status: 'new',
+        createdAt,
+      });
+
+      return res.json({
+        success: true,
+        id,
+        postedToWall: !privateFlag && approved,
+        prayer: !privateFlag && approved
+          ? {
+              id,
+              displayName: isAnonymous ? 'Church Member' : cleanName || 'Church Member',
+              request: cleanRequest,
+              prayedCount: 0,
+              createdAt,
+            }
+          : null,
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to submit prayer request' });
+    }
+  });
+
+  app.post('/api/public/site/:churchId/prayer/:prayerId/pray', async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      const prayerId = String(req.params.prayerId || '').trim();
+      const db = getDb();
+      const ref = db.collection('site_prayer_requests').doc(prayerId);
+      const snap = await ref.get();
+      if (!snap.exists || snap.data()?.churchId !== churchId || snap.data()?.isPrivate) {
+        return res.status(404).json({ error: 'Prayer request not found' });
+      }
+      await ref.update({ prayedCount: FieldValue.increment(1) });
+      const nextCount = Number(snap.data()?.prayedCount || 0) + 1;
+      return res.json({ success: true, prayedCount: nextCount });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to record prayer' });
+    }
+  });
+
+  // ── SSRF-Safe Cached Podcast RSS Feed Parser ──
+  const podcastFeedCache = new Map<string, { data: any; expiresAt: number }>();
+  app.get('/api/public/site/:churchId/podcast', async (req: Request, res: Response) => {
+    try {
+      const feedUrlRaw = String(req.query.feedUrl || '').trim();
+      const maxEpisodes = Math.max(1, Math.min(30, Number(req.query.limit || 12) || 12));
+      if (!feedUrlRaw) return res.status(400).json({ error: 'Missing feedUrl parameter' });
+
+      const validated = validateExternalCrawlUrl(feedUrlRaw);
+      if (!validated.ok || !validated.url) {
+        return res.status(400).json({ error: validated.error || 'Invalid podcast RSS URL' });
+      }
+      const cacheKey = `${validated.url.toString()}::${maxEpisodes}`;
+      const cached = podcastFeedCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.set('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=1800');
+        return res.json(cached.data);
+      }
+
+      await assertPublicDns(validated.url.hostname);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const resp = await fetch(validated.url.toString(), {
+          headers: { 'User-Agent': 'BarnabasChurchStudio/1.0 (+https://barnabassoftware.com)', Accept: 'application/rss+xml, application/xml, text/xml' },
+          signal: controller.signal,
+        });
+        if (!resp.ok) {
+          return res.status(502).json({ error: `Podcast feed returned HTTP ${resp.status}` });
+        }
+        const xml = (await resp.text()).slice(0, 1_500_000);
+        const parsed = parsePodcastRssXml(xml, maxEpisodes);
+        podcastFeedCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + 10 * 60 * 1000 });
+        res.set('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=1800');
+        return res.json(parsed);
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (e: any) {
+      return res.status(502).json({ error: e?.message || 'Unable to load podcast RSS feed' });
+    }
+  });
+
+  // ── Cached Livestream Status Check (YouTube Live API + Synced Sermons Fallback) ──
+  const liveStatusCache = new Map<string, { data: any; expiresAt: number }>();
+  app.get('/api/public/site/:churchId/live-status', async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+
+      const cached = liveStatusCache.get(churchId);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
+        return res.json(cached.data);
+      }
+
+      const db = getDb();
+      const [siteSnap, churchSnap, platformCfg] = await Promise.all([
+        db.collection('church_sites').doc(churchId).get().catch(() => null),
+        db.collection('churches').doc(churchId).get().catch(() => null),
+        getSitePlatformConfig().catch(() => null),
+      ]);
+      const siteData: any = siteSnap?.exists ? siteSnap.data() : {};
+      const churchData: any = churchSnap?.exists ? churchSnap.data() : {};
+      const channelId = String(
+        siteData?.churchInfo?.youtubeChannelId ||
+          churchData?.metricsSettings?.youtubeChannelId ||
+          ''
+      ).trim();
+
+      let isLive = false;
+      let liveVideoId: string | null = null;
+      let liveTitle: string | null = null;
+      let watchUrl: string | null = channelId
+        ? `https://www.youtube.com/channel/${channelId}/live`
+        : siteData?.churchInfo?.youtubeChannelUrl || null;
+
+      const ytKey = platformCfg?.youtubeApiKey;
+      if (ytKey && /^UC[A-Za-z0-9_-]{22}$/.test(channelId)) {
+        try {
+          const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(channelId)}&eventType=live&type=video&maxResults=1&key=${encodeURIComponent(ytKey)}`;
+          const r = await fetch(url);
+          if (r.ok) {
+            const j: any = await r.json();
+            const item = Array.isArray(j?.items) ? j.items[0] : null;
+            if (item?.id?.videoId) {
+              isLive = true;
+              liveVideoId = String(item.id.videoId);
+              liveTitle = String(item.snippet?.title || 'Live Worship Service');
+              watchUrl = `https://www.youtube.com/watch?v=${liveVideoId}`;
+            }
+          }
+        } catch {
+          // Non-fatal fallback
+        }
+      }
+
+      const result = {
+        isLive,
+        liveVideoId,
+        liveTitle,
+        watchUrl,
+        checkedAt: new Date().toISOString(),
+      };
+      liveStatusCache.set(churchId, { data: result, expiresAt: Date.now() + 2 * 60 * 1000 });
+      res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
+      return res.json(result);
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to check live status' });
+    }
+  });
+
+  // ── Unified Church Forms Directory Hub (Barnabas Custom Forms + PCO People Forms) ──
+  app.get('/api/public/site/:churchId/forms-hub', async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.params.churchId || '').trim();
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+
+      const db = getDb();
+      const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+      const host = req.headers['x-forwarded-host'] || req.get('host') || 'pastoralcare.barnabassoftware.com';
+      const origin = `${proto}://${host}`;
+
+      const [localSnap, pcoData] = await Promise.all([
+        db.collection('pco_forms').where('churchId', '==', churchId).limit(40).get().catch(() => null),
+        fetchFromPco(churchId, 'https://api.planningcenteronline.com/people/v2/forms?per_page=100').catch(() => null),
+      ]);
+
+      const combined: Array<{
+        id: string;
+        name: string;
+        description?: string;
+        source: 'barnabas' | 'pco';
+        publicUrl: string;
+        embedUrl?: string;
+      }> = [];
+
+      for (const doc of localSnap?.docs || []) {
+        const d: any = doc.data() || {};
+        if (d.active === false || d.archived) continue;
+        combined.push({
+          id: doc.id,
+          name: String(d.title || d.name || 'Church Form'),
+          description: d.description ? String(d.description).slice(0, 220) : undefined,
+          source: 'barnabas',
+          publicUrl: `${origin}/form/${encodeURIComponent(churchId)}/${encodeURIComponent(doc.id)}`,
+          embedUrl: `${origin}/form/${encodeURIComponent(churchId)}/${encodeURIComponent(doc.id)}?embedded=true`,
+        });
+      }
+
+      const rawPco = Array.isArray(pcoData?.data) ? pcoData.data : [];
+      for (const f of rawPco) {
+        if (f.attributes?.active === false || f.attributes?.archived_at) continue;
+        const url = f.attributes?.church_center_url || f.attributes?.public_url || '';
+        if (!url) continue;
+        combined.push({
+          id: `pco_${f.id}`,
+          name: String(f.attributes?.name || 'Planning Center Form'),
+          description: f.attributes?.description ? String(f.attributes.description).replace(/<[^>]+>/g, '').slice(0, 220) : undefined,
+          source: 'pco',
+          publicUrl: url,
+        });
+      }
+
+      res.set('Cache-Control', 'public, s-maxage=180, stale-while-revalidate=600');
+      return res.json({ forms: combined });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load forms hub' });
     }
   });
 

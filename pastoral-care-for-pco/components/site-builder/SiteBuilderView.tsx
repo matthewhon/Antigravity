@@ -56,11 +56,16 @@ import {
   EyeOff,
   ListVideo,
   Youtube,
+  Megaphone,
+  Code2,
+  Search,
 } from 'lucide-react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
 import { db, storage } from '../../services/firebase';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
+import { MAX_SITE_CUSTOM_CODE_LENGTH } from '../../shared/siteValidation';
+import { isAnnouncementBarActive } from '../../shared/siteToolHelpers';
 import {
   getSiteThemeCssVars,
   getThemeGoogleFontsUrl,
@@ -211,7 +216,15 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
         </button>
       </div>
 
-      <div className="max-w-6xl mx-auto">{children}</div>
+      <div
+        className={
+          block.type === 'tool_custom_html' && block.data?.containerWidth === 'full'
+            ? 'w-full'
+            : 'max-w-6xl mx-auto'
+        }
+      >
+        {children}
+      </div>
     </div>
   );
 };
@@ -230,7 +243,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     pledgeCampaigns: [],
     newsletterWidgets: [],
     photoAlbums: [],
+    uploadAlbums: [],
+    bulletins: [],
+    polls: [],
+    notes: [],
   });
+  const [blockSearch, setBlockSearch] = useState('');
   const [snapshots, setSnapshots] = useState<Array<{ version: number; publishedAt: string; themeId: string; pageCount: number }>>([]);
   const [platformMeta, setPlatformMeta] = useState({
     subdomainBase: 'barnabassites.com',
@@ -900,6 +918,16 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
             {leftTab === 'sections' && (
               <>
+                <div className="relative">
+                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={blockSearch}
+                    onChange={e => setBlockSearch(e.target.value)}
+                    placeholder="Filter tools & sections..."
+                    className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
@@ -907,7 +935,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     </span>
                   </div>
                   <div className="space-y-1.5">
-                    {SITE_BLOCK_CATALOG.filter(b => b.category === 'barnabas_tool').map(item => (
+                    {SITE_BLOCK_CATALOG.filter(
+                      b =>
+                        b.category === 'barnabas_tool' &&
+                        (!blockSearch.trim() ||
+                          `${b.label} ${b.description}`.toLowerCase().includes(blockSearch.trim().toLowerCase()))
+                    ).map(item => (
                       <button
                         key={item.type}
                         type="button"
@@ -933,7 +966,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     Content &amp; Layout Sections
                   </span>
                   <div className="space-y-1.5">
-                    {SITE_BLOCK_CATALOG.filter(b => b.category === 'content').map(item => (
+                    {SITE_BLOCK_CATALOG.filter(
+                      b =>
+                        b.category === 'content' &&
+                        (!blockSearch.trim() ||
+                          `${b.label} ${b.description}`.toLowerCase().includes(blockSearch.trim().toLowerCase()))
+                    ).map(item => (
                       <button
                         key={item.type}
                         type="button"
@@ -1356,6 +1394,124 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     ))}
                   </select>
                 </div>
+
+                {/* Site-Wide Alert / Announcement Bar */}
+                <div className="p-3.5 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/15 space-y-2.5">
+                  <label className="flex items-center justify-between text-xs font-bold cursor-pointer">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Megaphone size={13} className="text-amber-600 dark:text-amber-400" />
+                      Site-Wide Alert Bar
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(config.announcementBar?.enabled)}
+                      onChange={e => {
+                        const nextBar = {
+                          enabled: e.target.checked,
+                          message: config.announcementBar?.message || 'Easter Sunday Services at 9:00 & 11:00 AM!',
+                          ctaLabel: config.announcementBar?.ctaLabel || '',
+                          ctaHref: config.announcementBar?.ctaHref || '',
+                          style: config.announcementBar?.style || ('brand' as const),
+                          dismissible: config.announcementBar?.dismissible !== false,
+                          expiresAt: config.announcementBar?.expiresAt || '',
+                        };
+                        setConfig({ ...config, announcementBar: nextBar });
+                        persistConfigPatch({ announcementBar: nextBar });
+                      }}
+                    />
+                  </label>
+                  <p className="text-[10px] text-slate-500 leading-snug">
+                    Top-of-site banner for weather closures, holiday hours, or urgent updates.
+                  </p>
+                  {config.announcementBar?.enabled && (
+                    <div className="space-y-2 pt-1">
+                      <textarea
+                        rows={2}
+                        maxLength={280}
+                        value={config.announcementBar.message || ''}
+                        onChange={e =>
+                          setConfig({
+                            ...config,
+                            announcementBar: { ...config.announcementBar!, message: e.target.value },
+                          })
+                        }
+                        onBlur={() => persistConfigPatch({ announcementBar: config.announcementBar })}
+                        placeholder="Announcement message..."
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={config.announcementBar.ctaLabel || ''}
+                          onChange={e =>
+                            setConfig({
+                              ...config,
+                              announcementBar: { ...config.announcementBar!, ctaLabel: e.target.value },
+                            })
+                          }
+                          onBlur={() => persistConfigPatch({ announcementBar: config.announcementBar })}
+                          placeholder="Button (optional)"
+                          className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        />
+                        <input
+                          type="text"
+                          value={config.announcementBar.ctaHref || ''}
+                          onChange={e =>
+                            setConfig({
+                              ...config,
+                              announcementBar: { ...config.announcementBar!, ctaHref: e.target.value },
+                            })
+                          }
+                          onBlur={() => persistConfigPatch({ announcementBar: config.announcementBar })}
+                          placeholder="/events or https://..."
+                          className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          value={config.announcementBar.style || 'brand'}
+                          onChange={e => {
+                            const nextBar = {
+                              ...config.announcementBar!,
+                              style: e.target.value as 'brand' | 'info' | 'warm' | 'urgent',
+                            };
+                            setConfig({ ...config, announcementBar: nextBar });
+                            persistConfigPatch({ announcementBar: nextBar });
+                          }}
+                          className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        >
+                          <option value="brand">Brand Color</option>
+                          <option value="info">Slate / Info</option>
+                          <option value="warm">Amber / Notice</option>
+                          <option value="urgent">Red / Urgent Alert</option>
+                        </select>
+                        <input
+                          type="date"
+                          title="Auto-hide after date (optional)"
+                          value={config.announcementBar.expiresAt || ''}
+                          onChange={e => {
+                            const nextBar = { ...config.announcementBar!, expiresAt: e.target.value };
+                            setConfig({ ...config, announcementBar: nextBar });
+                            persistConfigPatch({ announcementBar: nextBar });
+                          }}
+                          className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        />
+                      </div>
+                      <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.announcementBar.dismissible !== false}
+                          onChange={e => {
+                            const nextBar = { ...config.announcementBar!, dismissible: e.target.checked };
+                            setConfig({ ...config, announcementBar: nextBar });
+                            persistConfigPatch({ announcementBar: nextBar });
+                          }}
+                        />
+                        Allow visitors to dismiss banner
+                      </label>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1507,6 +1663,67 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     Toggle Homepage Mode &amp; Playlist Pages &rarr;
                   </button>
                 </div>
+
+                {/* Site-Wide Custom Code (<head> & before </body>) */}
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <Code2 size={13} className="text-indigo-600 dark:text-indigo-400" />
+                    <label className="text-[11px] font-bold">Site-Wide Custom Code</label>
+                  </div>
+                  <p className="text-[10px] text-slate-500 leading-snug">
+                    Runs on every page of your published church site (Google Analytics/GTM, Meta Pixel, Church Center modal.js, custom CSS). Never runs inside the Studio editor.
+                  </p>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">
+                        Header Code (before &lt;/head&gt;)
+                      </span>
+                      <span className="text-[9px] font-mono text-slate-400">
+                        {(config.customCode?.headHtml || '').length.toLocaleString()} / {MAX_SITE_CUSTOM_CODE_LENGTH.toLocaleString()}
+                      </span>
+                    </div>
+                    <textarea
+                      rows={4}
+                      spellCheck={false}
+                      maxLength={MAX_SITE_CUSTOM_CODE_LENGTH}
+                      value={config.customCode?.headHtml || ''}
+                      onChange={e =>
+                        setConfig({
+                          ...config,
+                          customCode: { ...(config.customCode || {}), headHtml: e.target.value },
+                        })
+                      }
+                      onBlur={() => persistConfigPatch({ customCode: config.customCode || {} })}
+                      placeholder="<!-- Meta tags, Google Analytics, custom <style>, Church Center modal script -->"
+                      className="w-full px-2.5 py-1.5 text-[11px] font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">
+                        Footer Code (before &lt;/body&gt;)
+                      </span>
+                      <span className="text-[9px] font-mono text-slate-400">
+                        {(config.customCode?.bodyEndHtml || '').length.toLocaleString()} / {MAX_SITE_CUSTOM_CODE_LENGTH.toLocaleString()}
+                      </span>
+                    </div>
+                    <textarea
+                      rows={4}
+                      spellCheck={false}
+                      maxLength={MAX_SITE_CUSTOM_CODE_LENGTH}
+                      value={config.customCode?.bodyEndHtml || ''}
+                      onChange={e =>
+                        setConfig({
+                          ...config,
+                          customCode: { ...(config.customCode || {}), bodyEndHtml: e.target.value },
+                        })
+                      }
+                      onBlur={() => persistConfigPatch({ customCode: config.customCode || {} })}
+                      placeholder="<!-- Chat widgets, Tithe.ly / Pushpay modal scripts, conversion pixels -->"
+                      className="w-full px-2.5 py-1.5 text-[11px] font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                    />
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1543,6 +1760,29 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               fontFamily: 'var(--site-font-body)',
             }}
           >
+            {/* Site-Wide Alert / Announcement Bar Preview */}
+            {isAnnouncementBarActive(config.announcementBar) && (
+              <div
+                className="px-4 py-2.5 text-xs font-semibold flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center"
+                style={{
+                  background:
+                    config.announcementBar!.style === 'urgent'
+                      ? '#b91c1c'
+                      : config.announcementBar!.style === 'warm'
+                      ? '#b45309'
+                      : config.announcementBar!.style === 'info'
+                      ? '#1e293b'
+                      : 'var(--site-primary)',
+                  color: '#ffffff',
+                }}
+              >
+                <span>{config.announcementBar!.message}</span>
+                {config.announcementBar!.ctaLabel && (
+                  <span className="underline font-bold">{config.announcementBar!.ctaLabel} &rarr;</span>
+                )}
+              </div>
+            )}
+
             {/* Live Layout-Adaptive Header (matches all 10 template architectures) */}
             <SiteHeader
               themeId={config.themeId}
