@@ -19,7 +19,8 @@ import {
     ChevronRight, RotateCcw, Mail, Tag, Upload, GitBranch, Info, ListPlus,
     Play, Beaker, Hand, ClipboardList, Cake, Gem, Ticket, Lightbulb,
     User as UserIcon, CircleCheck, Ban, Megaphone, Bell, Target, CalendarDays,
-    MailOpen, StickyNote, Timer, CalendarClock, Cog, Globe2, LayoutTemplate
+    MailOpen, StickyNote, Timer, CalendarClock, Cog, Globe2, LayoutTemplate,
+    FileText, Copy, ExternalLink
 } from 'lucide-react';
 import { ToolPage, ToolHeader, ToolButton, ToolEmptyState } from '../tool-shell';
 import { RecipeLibraryModal } from '../RecipeLibraryModal';
@@ -2404,6 +2405,14 @@ const AiWorkflowBuilderPanel: React.FC<{
 
 // --- Workflow Editor ---------------------------------------------------------
 
+interface WorkflowFormOption {
+    id: string;
+    name: string;
+    isActive: boolean;
+    hasPhoneField: boolean;
+    hasEmailField: boolean;
+}
+
 const WorkflowEditor: React.FC<{
     initial: SmsWorkflow | null;
     churchId: string;
@@ -2412,12 +2421,13 @@ const WorkflowEditor: React.FC<{
     pcoGroups: { id: string; name: string }[];
     smsTags: SmsTag[];
     pcoRegistrationEvents: { id: string; pcoId: string; name: string; startsAt?: string | null }[];
+    forms: WorkflowFormOption[];
     twilioNumbers: TwilioPhoneNumber[];
     onSave: (wf: SmsWorkflow) => Promise<void>;
     onBack: () => void;
     onPushToRecipes?: (wf: SmsWorkflow) => void;
     isBusy: boolean;
-}> = ({ initial, churchId, keywords, pcoLists, pcoGroups, smsTags, pcoRegistrationEvents, twilioNumbers, onSave, onBack, onPushToRecipes, isBusy }) => {
+}> = ({ initial, churchId, keywords, pcoLists, pcoGroups, smsTags, pcoRegistrationEvents, forms, twilioNumbers, onSave, onBack, onPushToRecipes, isBusy }) => {
 
     const stepsToNodes = (steps: SmsWorkflowStep[]): WorkflowNode[] => {
         const nodes: WorkflowNode[] = [];
@@ -2526,6 +2536,8 @@ const WorkflowEditor: React.FC<{
         triggerListName: null,
         triggerEventId: null,
         triggerEventName: null,
+        triggerFormId: null,
+        triggerFormName: null,
         steps: [],
         nodes: [{ nodeType: 'action', id: uid(), order: 0, channelType: 'sms', message: '' }],
         isActive: true,
@@ -2541,6 +2553,13 @@ const WorkflowEditor: React.FC<{
     const [error, setError] = useState('');
     const [showAiBuilder, setShowAiBuilder] = useState(false);
     const [showTestDrawer, setShowTestDrawer] = useState(false);
+    const [copiedEmbedKey, setCopiedEmbedKey] = useState<string | null>(null);
+
+    const copyFormSnippet = (text: string, key: string) => {
+        navigator.clipboard?.writeText(text).catch(() => {});
+        setCopiedEmbedKey(key);
+        setTimeout(() => setCopiedEmbedKey(prev => (prev === key ? null : prev)), 2000);
+    };
 
     const handleApplyAiDraft = (draft: AiWorkflowDraft, ctx?: AiBuilderContext) => {
         const newNodes: WorkflowNode[] = [];
@@ -2712,6 +2731,7 @@ const WorkflowEditor: React.FC<{
         if (wf.trigger === 'keyword' && !wf.triggerKeywordId) { setError('Select a keyword trigger.'); return; }
         if (wf.trigger === 'list_add' && !wf.triggerListId) { setError('Select a PCO list trigger.'); return; }
         if (wf.trigger === 'event_registration' && !wf.triggerEventId) { setError('Select a PCO event trigger.'); return; }
+        if (wf.trigger === 'form_submission' && !wf.triggerFormId) { setError('Select a form trigger.'); return; }
         setError('');
         const flatSteps = nodesToSteps(nodes);
         await onSave({ ...wf, nodes, steps: flatSteps, updatedAt: Date.now() });
@@ -2724,6 +2744,7 @@ const WorkflowEditor: React.FC<{
         birthday: 'Fires each year on birthdays',
         anniversary: 'Fires each year on anniversaries',
         event_registration: 'Contact registers for a PCO event',
+        form_submission: 'Visitor submits a website or church form',
     };
 
     return (
@@ -2880,16 +2901,132 @@ const WorkflowEditor: React.FC<{
                             ))}
                         </div>
 
-                        <button
-                            onClick={() => patch({ trigger: 'event_registration' })}
-                            className={`w-full p-3 rounded-xl border-2 text-left transition ${wf.trigger === 'event_registration'
-                                    ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20'
-                                    : 'border-slate-200 dark:border-slate-700 hover:border-teal-300'
-                                }`}
-                        >
-                            <p className="flex items-center gap-1 text-xs font-black text-slate-900 dark:text-white mb-0.5"><Ticket size={12} aria-hidden="true" /> Event Registration</p>
-                            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">{triggerLabel.event_registration}</p>
-                        </button>
+                        <div className="grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={() => patch({ trigger: 'event_registration' })}
+                                className={`p-3 rounded-xl border-2 text-left transition ${wf.trigger === 'event_registration'
+                                        ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20'
+                                        : 'border-slate-200 dark:border-slate-700 hover:border-teal-300'
+                                    }`}
+                            >
+                                <p className="flex items-center gap-1 text-xs font-black text-slate-900 dark:text-white mb-0.5"><Ticket size={12} aria-hidden="true" /> Event Registration</p>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">{triggerLabel.event_registration}</p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => patch({ trigger: 'form_submission' })}
+                                className={`p-3 rounded-xl border-2 text-left transition ${wf.trigger === 'form_submission'
+                                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
+                                        : 'border-slate-200 dark:border-slate-700 hover:border-emerald-300'
+                                    }`}
+                            >
+                                <p className="flex items-center gap-1 text-xs font-black text-slate-900 dark:text-white mb-0.5"><FileText size={12} aria-hidden="true" /> Form Submission</p>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">{triggerLabel.form_submission}</p>
+                            </button>
+                        </div>
+
+                        {wf.trigger === 'form_submission' && (() => {
+                            const selectedForm = forms.find(f => f.id === wf.triggerFormId) || null;
+                            const allSteps = nodesToSteps(nodes);
+                            const needsPhone = allSteps.some(s => !s.channelType || s.channelType === 'sms' || s.channelType === 'mms');
+                            const needsEmail = allSteps.some(s => s.channelType === 'email');
+                            const formOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+                            const formDirectUrl = wf.triggerFormId ? `${formOrigin}/form/${churchId}/${wf.triggerFormId}` : '';
+                            const formEmbedHtml = wf.triggerFormId
+                                ? `<iframe src="${formDirectUrl}?embedded=true" width="100%" height="700" frameborder="0" style="border:none;border-radius:16px;"></iframe>`
+                                : '';
+                            return (
+                                <div className="space-y-3">
+                                    <div>
+                                        <label htmlFor="wf-trigger-form" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">Trigger Form</label>
+                                        {forms.length === 0 ? (
+                                            <p className="text-xs text-amber-600 dark:text-amber-400">
+                                                No forms found yet. Create a form in the <strong>Forms</strong> tool first, then link it here.
+                                            </p>
+                                        ) : (
+                                            <select
+                                                id="wf-trigger-form"
+                                                value={wf.triggerFormId || ''}
+                                                onChange={e => {
+                                                    const f = forms.find(x => x.id === e.target.value);
+                                                    patch({ triggerFormId: e.target.value || null, triggerFormName: f?.name || null });
+                                                }}
+                                                className="w-full text-sm border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                            >
+                                                <option value="">-- Select a form --</option>
+                                                {forms.map(f => (
+                                                    <option key={f.id} value={f.id}>
+                                                        {f.name}{!f.isActive ? ' (Inactive)' : ''}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        )}
+                                    </div>
+
+                                    {selectedForm && !selectedForm.isActive && (
+                                        <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-700 dark:text-amber-300">
+                                            <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+                                            <span>This form is currently <strong>inactive</strong>. Activate it in Forms so website visitors can submit it.</span>
+                                        </div>
+                                    )}
+
+                                    {selectedForm && ((needsPhone && !selectedForm.hasPhoneField) || (needsEmail && !selectedForm.hasEmailField)) && (
+                                        <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-700 dark:text-amber-300">
+                                            <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+                                            <span>
+                                                {needsPhone && !selectedForm.hasPhoneField && 'This workflow has SMS steps, but the selected form does not have a Phone field yet. '}
+                                                {needsEmail && !selectedForm.hasEmailField && 'This workflow has Email steps, but the selected form does not have an Email field yet. '}
+                                                Add the field in <strong>Forms</strong> so those steps can reach the submitter.
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    <div className="flex items-start gap-2.5 p-3.5 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-xl">
+                                        <FileText size={18} className="shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                        <div className="text-xs text-emerald-800 dark:text-emerald-200 leading-relaxed space-y-1.5 flex-1 min-w-0">
+                                            <p className="font-bold">Starts automatically when someone submits this form</p>
+                                            <p>
+                                                Works whether the form is embedded on your website, added as a <strong>Church Form</strong> block or <strong>Floating Welcome Mat</strong> in Website Studio, or shared by link / QR code. You can personalize messages with{' '}
+                                                <span className="font-mono bg-emerald-100 dark:bg-emerald-900/50 px-1 rounded">{'{firstName}'}</span>,{' '}
+                                                <span className="font-mono bg-emerald-100 dark:bg-emerald-900/50 px-1 rounded">{'{formName}'}</span>, and{' '}
+                                                <span className="font-mono bg-emerald-100 dark:bg-emerald-900/50 px-1 rounded">{'{formSummary}'}</span>.
+                                            </p>
+                                            {wf.triggerFormId && (
+                                                <div className="pt-2 mt-2 border-t border-emerald-200/70 dark:border-emerald-800/70 flex flex-wrap items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => copyFormSnippet(formDirectUrl, 'url')}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700 hover:bg-emerald-100/50 transition"
+                                                    >
+                                                        <Copy size={11} aria-hidden="true" />
+                                                        {copiedEmbedKey === 'url' ? 'Link Copied!' : 'Copy Form Link'}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => copyFormSnippet(formEmbedHtml, 'embed')}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700 hover:bg-emerald-100/50 transition"
+                                                    >
+                                                        <Copy size={11} aria-hidden="true" />
+                                                        {copiedEmbedKey === 'embed' ? 'Embed Copied!' : 'Copy Website Embed'}
+                                                    </button>
+                                                    <a
+                                                        href={formDirectUrl}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition"
+                                                    >
+                                                        <ExternalLink size={11} aria-hidden="true" />
+                                                        Preview Form
+                                                    </a>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })()}
 
                         {wf.trigger === 'keyword' && (
                             <div>
@@ -3182,6 +3319,7 @@ const WorkflowEditor: React.FC<{
                     pcoLists={pcoLists}
                     pcoGroups={pcoGroups}
                     pcoRegistrationEvents={pcoRegistrationEvents}
+                    forms={forms}
                     onClose={() => setShowTestDrawer(false)}
                 />
             )}
@@ -3197,6 +3335,7 @@ interface WorkflowTestDrawerProps {
     pcoLists?: { id: string; name: string }[];
     pcoGroups?: { id: string; name: string }[];
     pcoRegistrationEvents?: { id: string; pcoId: string; name: string; startsAt?: string | null }[];
+    forms?: WorkflowFormOption[];
     onClose: () => void;
 }
 
@@ -3205,6 +3344,7 @@ const WorkflowTestDrawer: React.FC<WorkflowTestDrawerProps> = ({
     pcoLists = [],
     pcoGroups = [],
     pcoRegistrationEvents = [],
+    forms = [],
     onClose
 }) => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -3256,6 +3396,10 @@ const WorkflowTestDrawer: React.FC<WorkflowTestDrawerProps> = ({
         pcoLists.find(l => l.id === workflow.triggerListId)?.name ||
         pcoGroups.find(g => g.id === workflow.triggerGroupId)?.name ||
         'PCO List';
+
+    const triggerFormName = workflow.triggerFormName ||
+        forms.find(f => f.id === workflow.triggerFormId)?.name ||
+        'Connect Form';
 
     const formatSimDate = (ms: number) => {
         const d = new Date(ms);
@@ -3332,6 +3476,8 @@ const WorkflowTestDrawer: React.FC<WorkflowTestDrawerProps> = ({
             { regex: /\{contact\.city\}|\{city\}|\{\{city\}\}|\[city\]/gi, value: mockCity },
             { regex: /\{contact\.state\}|\{state\}|\{\{state\}\}|\[state\]/gi, value: mockState },
             { regex: /\{eventName\}|\{event_name\}|\{\{eventName\}\}|\[eventName\]/gi, value: triggerEventName },
+            { regex: /\{formName\}|\{form_name\}|\{\{formName\}\}|\[formName\]/gi, value: triggerFormName },
+            { regex: /\{formSummary\}|\{form_summary\}|\{\{formSummary\}\}|\[formSummary\]/gi, value: `Name: ${mockName}\nEmail: ${mockEmail}\nPhone: ${mockPhone}` },
             { regex: /\{churchName\}|\{church\.name\}|\{\{churchName\}\}|\[churchName\]/gi, value: 'Our Church' },
         ];
 
@@ -3464,7 +3610,7 @@ const WorkflowTestDrawer: React.FC<WorkflowTestDrawerProps> = ({
                         </div>
                         <div>
                             <h3 className="text-base font-black text-slate-900 dark:text-white">Workflow Simulator</h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">Trigger: {workflow.trigger === 'birthday' ? 'Birthday' : workflow.trigger === 'anniversary' ? 'Anniversary' : workflow.trigger === 'keyword' ? `Keyword ("${workflow.triggerKeywordWord || 'hello'}")` : workflow.trigger === 'list_add' ? `List Add (${triggerListName})` : workflow.trigger === 'event_registration' ? `Event Registration (${triggerEventName})` : 'Manual'}</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">Trigger: {workflow.trigger === 'birthday' ? 'Birthday' : workflow.trigger === 'anniversary' ? 'Anniversary' : workflow.trigger === 'keyword' ? `Keyword ("${workflow.triggerKeywordWord || 'hello'}")` : workflow.trigger === 'list_add' ? `List Add (${triggerListName})` : workflow.trigger === 'event_registration' ? `Event Registration (${triggerEventName})` : workflow.trigger === 'form_submission' ? `Form Submission (${triggerFormName})` : 'Manual'}</p>
                         </div>
                     </div>
                     <button onClick={onClose} title="Close" className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition"><X size={18} /></button>
@@ -4154,8 +4300,16 @@ const WorkflowEnrollmentsModal: React.FC<{
                                             {e.personName || 'Unknown Person'}
                                         </p>
                                         <p className="text-xs text-slate-500 font-mono mt-0.5">
-                                            {e.phoneNumber}
+                                            {e.phoneNumber || e.personEmail || 'No contact info'}
                                         </p>
+                                        {e.phoneNumber && e.personEmail && (
+                                            <p className="text-[11px] text-slate-400 mt-0.5">{e.personEmail}</p>
+                                        )}
+                                        {e.enrollSourceName && (
+                                            <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/30 px-2 py-0.5 rounded-full">
+                                                <FileText size={10} aria-hidden="true" /> via {e.enrollSourceName}
+                                            </span>
+                                        )}
                                     </div>
                                     <div className="text-right">
                                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300">
@@ -4321,6 +4475,7 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
     const [pcoGroups, setPcoGroups] = useState<{ id: string; name: string }[]>([]);
     const [smsTags, setSmsTags] = useState<SmsTag[]>([]);
     const [pcoRegistrationEvents, setPcoRegistrationEvents] = useState<{ id: string; pcoId: string; name: string; startsAt?: string | null }[]>([]);
+    const [forms, setForms] = useState<WorkflowFormOption[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [editing, setEditing] = useState<SmsWorkflow | null>(null);
     const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
@@ -4405,6 +4560,30 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
                     }).sort((a, b) => (a.startsAt || '').localeCompare(b.startsAt || ''))
             ))
             .catch(() => { });
+        getDocs(query(collection(firebaseDb, 'pco_forms'), where('churchId', '==', churchId)))
+            .then(snap => setForms(
+                snap.docs
+                    .map(d => {
+                        const data = d.data() as any;
+                        const cf: any[] = Array.isArray(data.customFields) ? data.customFields : [];
+                        const legacyFields = data.fields && typeof data.fields === 'object' ? data.fields : {};
+                        const hasPhoneField =
+                            cf.some(f => f?.mapToPco === 'phone' || /(phone|mobile|cell|sms)/i.test(`${f?.id || ''} ${f?.label || ''}`)) ||
+                            Boolean(legacyFields.phone?.enabled);
+                        const hasEmailField =
+                            cf.some(f => f?.mapToPco === 'email' || /email/i.test(`${f?.id || ''} ${f?.label || ''}`)) ||
+                            Boolean(legacyFields.email?.enabled);
+                        return {
+                            id: d.id,
+                            name: String(data.name || data.title || 'Untitled Form'),
+                            isActive: data.isActive !== false && data.active !== false,
+                            hasPhoneField,
+                            hasEmailField,
+                        };
+                    })
+                    .sort((a, b) => a.name.localeCompare(b.name))
+            ))
+            .catch(() => { });
     }, [churchId]);
 
     const stripUndefined = (obj: any): any => {
@@ -4480,6 +4659,7 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
         birthday: { label: 'Birthday', color: 'bg-pink-100 dark:bg-pink-900/30 text-pink-700 dark:text-pink-300', icon: Cake },
         anniversary: { label: 'Anniversary', color: 'bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300', icon: Gem },
         event_registration: { label: 'Event Registration', color: 'bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300', icon: Ticket },
+        form_submission: { label: 'Form', color: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300', icon: FileText },
     };
 
     if (viewMode === 'editor') {
@@ -4493,6 +4673,7 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
                     pcoGroups={pcoGroups}
                     smsTags={smsTags}
                     pcoRegistrationEvents={pcoRegistrationEvents}
+                    forms={forms}
                     twilioNumbers={twilioNumbers}
                     onSave={handleSave}
                     onBack={() => { setViewMode('list'); setSaveError(null); }}
@@ -4542,7 +4723,7 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
                 <div>
                     <p className="text-sm font-bold text-indigo-800 dark:text-indigo-200 mb-1">How workflows work</p>
                     <p className="text-xs text-indigo-700 dark:text-indigo-300 leading-relaxed">
-                        Build a multi-step message sequence with custom delays between each step. Triggered automatically by a keyword text, a PCO List add, a <strong className="inline-flex items-center gap-0.5"><Cake size={12} aria-hidden="true" /> birthday</strong>, a <strong className="inline-flex items-center gap-0.5"><Gem size={12} aria-hidden="true" /> anniversary</strong>, a <strong className="inline-flex items-center gap-0.5"><Ticket size={12} aria-hidden="true" /> PCO event registration</strong> — or manually by staff. Once enrolled, contacts move through each step on schedule.
+                        Build a multi-step message sequence with custom delays between each step. Triggered automatically by a keyword text, a <strong className="inline-flex items-center gap-0.5"><FileText size={12} aria-hidden="true" /> form submission</strong> (embeddable on your website), a PCO List add, a <strong className="inline-flex items-center gap-0.5"><Cake size={12} aria-hidden="true" /> birthday</strong>, a <strong className="inline-flex items-center gap-0.5"><Gem size={12} aria-hidden="true" /> anniversary</strong>, a <strong className="inline-flex items-center gap-0.5"><Ticket size={12} aria-hidden="true" /> PCO event registration</strong> — or manually by staff. Once enrolled, contacts move through each step on schedule.
                     </p>
                 </div>
             </div>
@@ -4607,6 +4788,11 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
                                                 )}
                                                 {wf.trigger === 'event_registration' && wf.triggerEventName && (
                                                     <span className="text-[10px] text-teal-600 dark:text-teal-400">{wf.triggerEventName}</span>
+                                                )}
+                                                {wf.trigger === 'form_submission' && (wf.triggerFormName || forms.find(f => f.id === wf.triggerFormId)?.name) && (
+                                                    <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded">
+                                                        {wf.triggerFormName || forms.find(f => f.id === wf.triggerFormId)?.name}
+                                                    </span>
                                                 )}
                                             </div>
                                         </div>
@@ -4794,6 +4980,7 @@ export const SmsWorkflowsManager: React.FC<{ churchId: string }> = ({ churchId }
                     pcoLists={pcoLists}
                     pcoGroups={pcoGroups}
                     pcoRegistrationEvents={pcoRegistrationEvents}
+                    forms={forms}
                     onClose={() => setTestTarget(null)}
                 />
             )}

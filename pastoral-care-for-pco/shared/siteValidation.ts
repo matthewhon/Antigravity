@@ -11,10 +11,12 @@ import type {
   ExtractedCustomPage,
   ExtractedPodcastInfo,
   ExtractedSitePayload,
+  ServiceTimesMapLayout,
   SiteAddress,
   SiteAnnouncementBar,
   SiteBlock,
   SiteBlockType,
+  SiteColorOverrides,
   SiteCustomCode,
   SiteThemeId,
   SiteYoutubeSettings,
@@ -473,6 +475,35 @@ export function isValidHexColor(val?: string): boolean {
   return Boolean(val && /^#[0-9a-fA-F]{6}$/.test(val.trim()));
 }
 
+export function normalizeHexColor(val?: string): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const [, r, g, b] = trimmed;
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return undefined;
+}
+
+export function sanitizeSiteColorOverrides(raw: any): SiteColorOverrides | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const next: SiteColorOverrides = {};
+  const keys: Array<keyof SiteColorOverrides> = [
+    'primary',
+    'accent',
+    'background',
+    'surface',
+    'footerBg',
+    'text',
+  ];
+  for (const key of keys) {
+    const clean = normalizeHexColor(raw[key]);
+    if (clean) next[key] = clean;
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
 /**
  * Validates and cleans a raw Gemini extraction JSON object into a deterministic ExtractedSitePayload.
  */
@@ -806,6 +837,36 @@ export function normalizeSiteCustomCode(raw: any): SiteCustomCode {
   };
 }
 
+export const VALID_SERVICE_TIMES_MAP_LAYOUTS = new Set<ServiceTimesMapLayout>([
+  'split_cards',
+  'map_backdrop',
+  'stacked_banner',
+  'dark_spotlight',
+  'editorial_rows',
+  'bento_campus',
+]);
+
+export function normalizeServiceTimesMapData(raw: any): Record<string, any> {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const layout: ServiceTimesMapLayout = VALID_SERVICE_TIMES_MAP_LAYOUTS.has(obj.layout)
+    ? obj.layout
+    : 'split_cards';
+  const mapHeight =
+    obj.mapHeight === 'compact' || obj.mapHeight === 'tall' ? obj.mapHeight : 'standard';
+  return {
+    ...obj,
+    layout,
+    showMap: obj.showMap !== false,
+    mapHeight,
+    reverseColumns: Boolean(obj.reverseColumns),
+    showExpectNote: obj.showExpectNote !== false,
+    ...(typeof obj.expectNote === 'string' ? { expectNote: obj.expectNote.slice(0, 240) } : {}),
+    ...(typeof obj.directionsLabel === 'string'
+      ? { directionsLabel: obj.directionsLabel.slice(0, 50) }
+      : {}),
+  };
+}
+
 /**
  * Ensures blocks saved by clients or AI conform to valid SiteBlock shapes.
  */
@@ -827,6 +888,8 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
       data:
         b.type === 'tool_custom_html'
           ? normalizeCustomHtmlBlockData(b.data)
+          : b.type === 'service_times_map'
+          ? normalizeServiceTimesMapData(b.data)
           : b.type === 'tool_pledge_campaign' && b.data && typeof b.data === 'object'
           ? {
               ...b.data,

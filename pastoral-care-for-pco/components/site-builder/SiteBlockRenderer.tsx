@@ -168,27 +168,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   };
 
   const isDarkCardSurface = cv === 'contrast_dark';
-  const cardStyle: React.CSSProperties = isDarkCardSurface
-    ? ({
-        background: '#1C1D22',
-        borderColor: '#2E3038',
-        borderRadius: 'var(--site-radius-card)',
-        color: '#F8FAFC',
-        '--site-section-fg': '#F8FAFC',
-        '--site-section-muted': '#A1A6B3',
-        '--site-section-eyebrow': 'var(--site-accent)',
-      } as React.CSSProperties)
-    : ({
-        background: 'var(--site-surface)',
-        borderColor: 'var(--site-border)',
-        borderRadius: 'var(--site-radius-card)',
-        color: 'var(--site-text)',
-        '--site-section-fg': 'var(--site-text)',
-        '--site-section-muted': 'var(--site-muted)',
-        '--site-section-eyebrow': 'var(--site-primary)',
-      } as React.CSSProperties);
+  const cardStyle: React.CSSProperties = {
+    background: 'var(--site-surface)',
+    borderColor: 'var(--site-border)',
+    borderRadius: 'var(--site-radius-card)',
+    color: 'var(--site-text)',
+    '--site-section-fg': 'var(--site-text)',
+    '--site-section-muted': 'var(--site-muted)',
+    '--site-section-eyebrow': isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)',
+  } as React.CSSProperties;
 
-  const cardMutedColor = isDarkCardSurface ? '#A1A6B3' : 'var(--site-muted)';
+  const cardMutedColor = 'var(--site-muted)';
 
   const primaryBtn: React.CSSProperties = {
     background: 'var(--site-primary)',
@@ -437,20 +427,25 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 className="relative overflow-hidden min-h-[340px] sm:min-h-[450px] flex items-end justify-between p-5 sm:p-8 shadow-xl"
                 style={{
                   borderRadius: '26px',
-                  background: currentImg || heroVideo ? '#1B2A38' : 'linear-gradient(135deg, #1B2A38, #2e4356)',
+                  background: currentImg || heroVideo ? 'var(--site-footer-bg)' : 'linear-gradient(135deg, var(--site-footer-bg), color-mix(in srgb, var(--site-footer-bg) 75%, #ffffff))',
                 }}
               >
                 {renderHeroBackdrop()}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#1B2A38]/75 via-[#1B2A38]/15 to-transparent" />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background: 'linear-gradient(to top, color-mix(in srgb, var(--site-footer-bg) 78%, transparent), color-mix(in srgb, var(--site-footer-bg) 15%, transparent), transparent)',
+                  }}
+                />
                 {swapHeroBtn}
 
                 <div className="relative z-10 w-full flex flex-wrap items-end justify-between gap-4">
-                  <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 rounded-full bg-white/95 backdrop-blur-md text-[#1B2A38] shadow-lg text-xs sm:text-sm font-bold">
+                  <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 rounded-full bg-white/95 backdrop-blur-md text-slate-900 shadow-lg text-xs sm:text-sm font-bold">
                     <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--site-primary)' }}>
                       <Clock size={14} /> {svcLine}
                     </span>
                     {cityState && (
-                      <span className="text-[#546472] font-semibold">· {cityState}</span>
+                      <span className="text-slate-600 font-semibold">· {cityState}</span>
                     )}
                   </div>
 
@@ -458,7 +453,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     href={block.data?.primaryCta?.href || '/visit'}
                     onClick={e => handleLinkClick(e, block.data?.primaryCta?.href || '/visit')}
                     className="hidden sm:flex w-24 h-24 rounded-full flex-col items-center justify-center text-center p-2 shadow-xl hover:scale-105 transition text-[10px] font-extrabold uppercase tracking-[0.14em] leading-tight"
-                    style={{ background: 'var(--site-primary)', color: '#FFFFFF' }}
+                    style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
                   >
                     <span>Get</span>
                     <span>Connected</span>
@@ -483,7 +478,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   className="group relative overflow-hidden min-h-[168px] p-6 flex flex-col justify-end text-white shadow-sm hover:shadow-lg transition"
                   style={{
                     borderRadius: 'var(--site-radius-card)',
-                    background: '#1B2A38',
+                    background: 'var(--site-footer-bg)',
                   }}
                 >
                   {card.img && (
@@ -494,11 +489,16 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:scale-105 transition duration-500"
                     />
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#1B2A38]/92 via-[#1B2A38]/55 to-[#1B2A38]/20" />
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: 'linear-gradient(to top, color-mix(in srgb, var(--site-footer-bg) 92%, transparent), color-mix(in srgb, var(--site-footer-bg) 55%, transparent), color-mix(in srgb, var(--site-footer-bg) 20%, transparent))',
+                    }}
+                  />
                   <div className="relative z-10">
                     <span
                       className="text-[10px] font-extrabold uppercase tracking-[0.18em]"
-                      style={{ color: '#FF9E8D' }}
+                      style={{ color: 'color-mix(in srgb, var(--site-primary) 52%, #ffffff)' }}
                     >
                       {card.eyebrow}
                     </span>
@@ -538,7 +538,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   placeholder="JOIN US THIS WEEKEND"
                   as="p"
                   className="text-xs font-extrabold uppercase tracking-[0.18em]"
-                  style={{ color: '#B4761A' }}
+                  style={{ color: 'color-mix(in srgb, var(--site-accent) 72%, var(--site-text))' }}
                   onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
                 />
 
@@ -557,7 +557,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       <path
                         d="M3 10.5C58 3.5 152 2.5 217 8.5"
                         fill="none"
-                        stroke="#E2A03F"
+                        stroke="var(--site-accent)"
                         strokeWidth="4.5"
                         strokeLinecap="round"
                       />
@@ -585,7 +585,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                         <path
                           d="M3 10.5C52 3.5 142 2.5 197 8.5"
                           fill="none"
-                          stroke="#E2A03F"
+                          stroke="var(--site-accent)"
                           strokeWidth="4.5"
                           strokeLinecap="round"
                         />
@@ -639,7 +639,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 {heroVideo ? (
                   <div
                     className="relative w-full overflow-hidden shadow-xl border"
-                    style={{ borderRadius: '26px', borderColor: 'var(--site-border)', background: '#172B3A' }}
+                    style={{ borderRadius: '26px', borderColor: 'var(--site-border)', background: 'var(--site-footer-bg)' }}
                   >
                     {swapHeroBtn}
                     {heroVideo.mode === 'playable' ? (
@@ -656,7 +656,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       className="relative overflow-hidden aspect-[4/5] max-h-[460px] w-full shadow-2xl border-4 border-white"
                       style={{
                         borderRadius: '999px 999px 28px 28px',
-                        background: currentImg ? '#172B3A' : 'linear-gradient(160deg, #172B3A, #2d4d63)',
+                        background: currentImg
+                          ? 'var(--site-footer-bg)'
+                          : 'linear-gradient(160deg, var(--site-footer-bg), color-mix(in srgb, var(--site-footer-bg) 72%, #ffffff))',
                       }}
                     >
                       {currentImg && (
@@ -670,11 +672,11 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       {swapHeroBtn}
                     </div>
 
-                    {/* Golden-Amber Sun Accent Seal */}
+                    {/* Accent Sun Seal */}
                     <div
                       aria-hidden="true"
-                      className="hidden sm:flex absolute -top-2 right-3 w-14 h-14 rounded-full items-center justify-center shadow-lg text-[#172B3A] font-black text-xl"
-                      style={{ background: '#E2A03F' }}
+                      className="hidden sm:flex absolute -top-2 right-3 w-14 h-14 rounded-full items-center justify-center shadow-lg font-black text-xl"
+                      style={{ background: 'var(--site-accent)', color: 'var(--site-accent-fg)' }}
                     >
                       ✦
                     </div>
@@ -686,7 +688,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                           <img src={insetImg} alt="Our church family" loading="lazy" className="w-full h-full object-cover" />
                         </div>
                         <p
-                          className="text-center text-sm italic mt-1.5 text-[#172B3A]"
+                          className="text-center text-sm italic mt-1.5 text-slate-900"
                           style={{ fontFamily: 'var(--site-font-accent)' }}
                         >
                           Our church family
@@ -698,13 +700,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </div>
             </div>
 
-            {/* Anchored Full-Width Deep Navy-Teal 3-Column Sunday Info Bar */}
-            <div style={{ background: '#172B3A', color: '#FAF8F3' }}>
+            {/* Anchored Full-Width Dark 3-Column Sunday Info Bar */}
+            <div style={{ background: 'var(--site-footer-bg)', color: 'var(--site-footer-fg)' }}>
               <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 grid md:grid-cols-3 gap-6 md:divide-x divide-white/15">
                 <div className="flex items-start gap-3.5">
-                  <Clock size={18} className="mt-0.5 shrink-0" style={{ color: '#E2A03F' }} />
+                  <Clock size={18} className="mt-0.5 shrink-0" style={{ color: 'var(--site-accent)' }} />
                   <div>
-                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: '#E2A03F' }}>
+                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: 'var(--site-accent)' }}>
                       Service Time
                     </div>
                     <div className="text-sm font-bold mt-1">
@@ -717,9 +719,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 </div>
 
                 <div className="flex items-start gap-3.5 md:pl-6">
-                  <MapPin size={18} className="mt-0.5 shrink-0" style={{ color: '#E2A03F' }} />
+                  <MapPin size={18} className="mt-0.5 shrink-0" style={{ color: 'var(--site-accent)' }} />
                   <div>
-                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: '#E2A03F' }}>
+                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: 'var(--site-accent)' }}>
                       Get Directions
                     </div>
                     <div className="text-sm font-bold mt-1">
@@ -740,17 +742,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
                 <div className="flex items-start justify-between gap-3.5 md:pl-6">
                   <div>
-                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: '#E2A03F' }}>
+                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: 'var(--site-accent)' }}>
                       Kids &amp; First-Time Guests
                     </div>
-                    <div className="text-sm font-semibold mt-1 text-white/90">
+                    <div className="text-sm font-semibold mt-1 opacity-90">
                       {churchInfo?.nurseryNote || 'Safe, welcoming kids classes every Sunday.'}
                     </div>
                     <a
                       href="/visit"
                       onClick={e => handleLinkClick(e, '/visit')}
                       className="inline-flex items-center gap-1 text-xs font-bold mt-1.5"
-                      style={{ color: '#E2A03F' }}
+                      style={{ color: 'var(--site-accent)' }}
                     >
                       Plan your visit <ArrowRight size={12} />
                     </a>
@@ -771,9 +773,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             .join(' · ') || 'SUNDAYS AT 10:00 AM';
 
         return wrapHero(
-          <div className="relative w-full min-h-[580px] sm:min-h-[660px] flex items-center justify-center overflow-hidden bg-[#243028] text-white">
+          <div
+            className="relative w-full min-h-[580px] sm:min-h-[660px] flex items-center justify-center overflow-hidden text-white"
+            style={{ background: 'var(--site-footer-bg)' }}
+          >
             {renderHeroBackdrop()}
-            <div className="absolute inset-0 bg-gradient-to-b from-[#17211a]/72 via-[#17211a]/50 to-[#17211a]/78" />
+            <div
+              className="absolute inset-0"
+              style={{
+                background: 'linear-gradient(to bottom, color-mix(in srgb, var(--site-footer-bg) 72%, transparent), color-mix(in srgb, var(--site-footer-bg) 48%, transparent), color-mix(in srgb, var(--site-footer-bg) 78%, transparent))',
+              }}
+            />
             {swapHeroBtn}
 
             <div className="relative z-10 max-w-3xl mx-auto px-6 pt-28 sm:pt-32 pb-20 text-center space-y-6">
@@ -847,9 +857,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             .join(' · ') || 'Sundays at 9:00 & 11:00 AM';
 
         return wrapHero(
-          <div className="relative w-full min-h-[520px] sm:min-h-[600px] flex items-center overflow-hidden bg-[#1E3A2F] text-white">
+          <div
+            className="relative w-full min-h-[520px] sm:min-h-[600px] flex items-center overflow-hidden text-white"
+            style={{ background: 'var(--site-footer-bg)' }}
+          >
             {renderHeroBackdrop()}
-            <div className="absolute inset-0 bg-gradient-to-r from-[#13241c]/90 via-[#13241c]/62 to-[#13241c]/22" />
+            <div
+              className="absolute inset-0"
+              style={{
+                background: 'linear-gradient(to right, color-mix(in srgb, var(--site-footer-bg) 90%, transparent), color-mix(in srgb, var(--site-footer-bg) 60%, transparent), color-mix(in srgb, var(--site-footer-bg) 22%, transparent))',
+              }}
+            />
             {swapHeroBtn}
 
             <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-24">
@@ -859,7 +877,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.eyebrow || cityState || 'WELCOME HOME'}
                   placeholder="WELCOME HOME"
                   as="p"
-                  className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#F2B8A2]"
+                  className="text-xs font-extrabold uppercase tracking-[0.2em]"
+                  style={{ color: 'color-mix(in srgb, var(--site-primary) 42%, #ffffff)' }}
                   onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
                 />
                 <EditableText
@@ -882,11 +901,11 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm font-semibold text-white/85 pt-1">
                   <span className="inline-flex items-center gap-1.5">
-                    <Clock size={14} className="text-[#F2B8A2]" /> {timesSummary}
+                    <Clock size={14} style={{ color: 'color-mix(in srgb, var(--site-primary) 42%, #ffffff)' }} /> {timesSummary}
                   </span>
                   {cityState && (
                     <span className="inline-flex items-center gap-1.5">
-                      <MapPin size={14} className="text-[#F2B8A2]" /> {cityState}
+                      <MapPin size={14} style={{ color: 'color-mix(in srgb, var(--site-primary) 42%, #ffffff)' }} /> {cityState}
                     </span>
                   )}
                 </div>
@@ -923,9 +942,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // 15. COMMONS — Edge-to-Edge Daylight Arrival/Worship Hero Under Frosted Pill Nav + Ribbon Welcome Badge
       if (hv === 'fullbleed_community') {
         return wrapHero(
-          <div className="relative w-full min-h-[560px] sm:min-h-[640px] flex items-center justify-center overflow-hidden bg-[#1C242B] text-white">
+          <div
+            className="relative w-full min-h-[560px] sm:min-h-[640px] flex items-center justify-center overflow-hidden text-white"
+            style={{ background: 'var(--site-footer-bg)' }}
+          >
             {renderHeroBackdrop()}
-            <div className="absolute inset-0 bg-gradient-to-b from-[#10181f]/68 via-[#10181f]/45 to-[#10181f]/75" />
+            <div
+              className="absolute inset-0"
+              style={{
+                background: 'linear-gradient(to bottom, color-mix(in srgb, var(--site-footer-bg) 68%, transparent), color-mix(in srgb, var(--site-footer-bg) 45%, transparent), color-mix(in srgb, var(--site-footer-bg) 75%, transparent))',
+              }}
+            />
             {swapHeroBtn}
 
             <div className="relative z-10 max-w-4xl mx-auto px-6 pt-28 sm:pt-32 pb-20 text-center space-y-5">
@@ -935,7 +962,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.eyebrow || 'WELCOME HOME!'}
                   placeholder="WELCOME HOME!"
                   as="span"
-                  className="inline-block px-4 py-1.5 bg-white text-[#1C242B] text-xs font-extrabold uppercase tracking-[0.18em] shadow-md -rotate-1"
+                  className="inline-block px-4 py-1.5 bg-white text-slate-900 text-xs font-extrabold uppercase tracking-[0.18em] shadow-md -rotate-1"
                   onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
                 />
               </div>
@@ -966,12 +993,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       key={s.id}
                       className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold"
                     >
-                      <Clock size={12} className="text-[#6EE2EE]" /> {s.day} · {s.time}
+                      <Clock size={12} style={{ color: 'color-mix(in srgb, var(--site-primary) 45%, #ffffff)' }} /> {s.day} · {s.time}
                     </span>
                   ))}
                   {cityState && (
                     <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold">
-                      <MapPin size={12} className="text-[#6EE2EE]" /> {cityState}
+                      <MapPin size={12} style={{ color: 'color-mix(in srgb, var(--site-primary) 45%, #ffffff)' }} /> {cityState}
                     </span>
                   )}
                 </div>
@@ -1513,9 +1540,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       if (hv === 'dark_concert') {
         return wrapHero(
           <div className="overflow-hidden" style={{ borderRadius: 'var(--site-radius-card)' }}>
-            <div className="relative min-h-[470px] sm:min-h-[560px] flex items-center bg-[#111216] text-white px-6 sm:px-14 py-16">
+            <div
+              className="relative min-h-[470px] sm:min-h-[560px] flex items-center text-white px-6 sm:px-14 py-16"
+              style={{ background: 'var(--site-footer-bg)' }}
+            >
               {renderHeroBackdrop('opacity-55')}
-              <div className="absolute inset-0 bg-gradient-to-r from-[#111216]/90 via-[#111216]/60 to-transparent" />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: 'linear-gradient(to right, color-mix(in srgb, var(--site-footer-bg) 90%, transparent), color-mix(in srgb, var(--site-footer-bg) 60%, transparent), transparent)',
+                }}
+              />
               {swapHeroBtn}
               <div className="relative z-10 max-w-2xl space-y-5">
                 <EditableText
@@ -1523,8 +1558,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.eyebrow}
                   placeholder="● SUNDAYS AT 9 & 11 AM"
                   as="p"
-                  className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider text-black"
-                  style={{ background: 'var(--site-accent)' }}
+                  className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider"
+                  style={{ background: 'var(--site-accent)', color: 'var(--site-accent-fg)' }}
                   onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
                 />
                 <EditableText
@@ -1571,7 +1606,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // 8. MEADOW — Lower-Left Italic Landscape Hero + Anchored Bottom Location Bar
       if (hv === 'lower_left_bar') {
         return wrapHero(
-          <div className="relative overflow-hidden min-h-[470px] sm:min-h-[550px] flex flex-col justify-end shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: '#1F2A1E' }}>
+          <div className="relative overflow-hidden min-h-[470px] sm:min-h-[550px] flex flex-col justify-end shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: 'var(--site-footer-bg)' }}>
             {renderHeroBackdrop()}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/15" />
             {swapHeroBtn}
@@ -1627,9 +1662,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // 9. CORNERSTONE — Centered Symmetrical Traditional Hero with Dual Frosted Time Pills
       if (hv === 'centered_pills') {
         return wrapHero(
-          <div className="relative overflow-hidden min-h-[460px] sm:min-h-[540px] flex items-center shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: '#1B2432' }}>
+          <div className="relative overflow-hidden min-h-[460px] sm:min-h-[540px] flex items-center shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: 'var(--site-footer-bg)' }}>
             {renderHeroBackdrop()}
-            <div className="absolute inset-0 bg-[#1B2432]/65" />
+            <div className="absolute inset-0" style={{ background: 'color-mix(in srgb, var(--site-footer-bg) 65%, transparent)' }} />
             {swapHeroBtn}
             <div className="relative z-10 max-w-3xl mx-auto px-6 sm:px-12 py-16 text-center text-white">
               <div className="flex flex-wrap items-center justify-center gap-2.5 mb-5">
@@ -1951,17 +1986,98 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           .filter(Boolean)
           .join(', ')
       );
-      return (
-        <div className="grid lg:grid-cols-12 gap-8 items-stretch">
-          <div className="lg:col-span-6 p-7 sm:p-9 border shadow-sm flex flex-col justify-between" style={cardStyle}>
+      const directionsUrl = mapQuery
+        ? `https://www.google.com/maps/search/?api=1&query=${mapQuery}`
+        : '';
+      const layout = String(block.data?.layout || 'split_cards');
+      const showMap = block.data?.showMap !== false;
+      const reverse = Boolean(block.data?.reverseColumns);
+      const mapHeightPx =
+        block.data?.mapHeight === 'compact' ? 280 : block.data?.mapHeight === 'tall' ? 460 : 360;
+      const directionsLabel = String(block.data?.directionsLabel || 'Get Directions').trim() || 'Get Directions';
+      const showExpectNote = block.data?.showExpectNote !== false;
+      const expectNoteText = String(block.data?.expectNote || churchInfo.nurseryNote || '').trim();
+      const serviceTimes = Array.isArray(churchInfo.serviceTimes) ? churchInfo.serviceTimes : [];
+      const accentColor = isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)';
+
+      const renderMapIframe = (minHeight: number, className = 'w-full h-full border-0') =>
+        mapQuery ? (
+          <iframe
+            title="Church location map"
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+            src={`https://maps.google.com/maps?q=${mapQuery}&t=&z=14&ie=UTF8&iwloc=&output=embed`}
+            className={className}
+            style={{ minHeight }}
+          />
+        ) : (
+          <div
+            className="w-full h-full flex flex-col items-center justify-center p-8 text-center"
+            style={{ minHeight, color: cardMutedColor, background: 'var(--site-surface-alt)' }}
+          >
+            <MapPin size={32} className="mb-2 opacity-40" />
+            <p className="text-sm font-medium max-w-xs">
+              Add your church street address in Site Info to show an interactive map.
+            </p>
+          </div>
+        );
+
+      const renderActionButtons = (opts?: { darkSurface?: boolean; primaryOverride?: React.CSSProperties }) => (
+        <div className="flex flex-wrap gap-3">
+          {block.data?.primaryCta?.label && (
+            <a
+              href={block.data.primaryCta.href || '/visit'}
+              onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold hover:opacity-90 transition"
+              style={opts?.primaryOverride || primaryBtn}
+            >
+              {block.data.primaryCta.label} <ArrowRight size={15} />
+            </a>
+          )}
+          {directionsUrl && (
+            <a
+              href={directionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-5 py-3 text-sm font-semibold border hover:opacity-80 transition"
+              style={
+                opts?.darkSurface
+                  ? {
+                      borderColor: 'rgba(255,255,255,0.28)',
+                      color: 'var(--site-footer-fg)',
+                      borderRadius: 'var(--site-radius-btn)',
+                    }
+                  : {
+                      borderColor: 'var(--site-border)',
+                      color: 'var(--site-text)',
+                      borderRadius: 'var(--site-radius-btn)',
+                    }
+              }
+            >
+              {directionsLabel} <ExternalLink size={14} />
+            </a>
+          )}
+        </div>
+      );
+
+      // ── Layout 2: Map Overlay Card (Full-width interactive map with floating details card) ──
+      if (layout === 'map_backdrop') {
+        const floatingCard = (
+          <div
+            className="p-6 sm:p-8 border shadow-2xl space-y-5 backdrop-blur-md"
+            style={{
+              ...cardStyle,
+              background: 'color-mix(in srgb, var(--site-surface) 96%, transparent)',
+            }}
+          >
             <div>
               <EditableText
                 editable={editable}
                 value={block.eyebrow}
                 placeholder="PLAN A VISIT"
                 as="p"
-                className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
-                style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}
+                className="text-xs font-bold uppercase tracking-[0.16em] mb-1.5"
+                style={{ color: accentColor }}
                 onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
               />
               <EditableText
@@ -1969,7 +2085,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Join Us This Sunday"
                 as="h2"
-                className="text-3xl sm:text-4xl font-bold mb-3"
+                className="text-2xl sm:text-3xl font-bold mb-2"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -1978,89 +2094,677 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.subheading}
                 placeholder="We would love to welcome you this weekend."
                 as="p"
-                className="text-sm mb-6"
+                className="text-sm"
                 style={{ color: cardMutedColor }}
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
+            </div>
 
-              <div className="space-y-3 mb-6">
-                {churchInfo.serviceTimes.map(svc => (
+            {serviceTimes.length > 0 && (
+              <div className="space-y-2.5">
+                {serviceTimes.map(svc => (
                   <div
                     key={svc.id}
-                    className="flex items-start gap-3 p-3.5"
-                    style={{
-                      background: isDarkCardSurface ? 'rgba(255,255,255,0.06)' : 'var(--site-surface-alt)',
-                      borderRadius: 'var(--site-radius-card)',
-                    }}
+                    className="flex items-start gap-2.5 px-3.5 py-2.5"
+                    style={{ background: 'var(--site-surface-alt)', borderRadius: 'var(--site-radius-card)' }}
                   >
-                    <Clock size={17} className="mt-0.5 shrink-0" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }} />
+                    <Clock size={15} className="mt-0.5 shrink-0" style={{ color: accentColor }} />
                     <div>
-                      <div className="font-bold text-sm">
-                        {svc.day} · {svc.time}
-                      </div>
-                      <div className="text-xs" style={{ color: cardMutedColor }}>
-                        {svc.label}
-                      </div>
+                      <div className="font-bold text-sm">{svc.day} · {svc.time}</div>
+                      {svc.label && <div className="text-xs" style={{ color: cardMutedColor }}>{svc.label}</div>}
                     </div>
                   </div>
                 ))}
               </div>
+            )}
 
+            <div className="space-y-1.5 text-sm">
               {formattedAddr && (
-                <p className="text-sm flex items-start gap-2.5 mb-2">
-                  <MapPin size={17} className="mt-0.5 shrink-0" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }} />
+                <p className="flex items-start gap-2">
+                  <MapPin size={16} className="mt-0.5 shrink-0" style={{ color: accentColor }} />
                   <span>{formattedAddr}</span>
                 </p>
               )}
               {churchInfo.phone && (
-                <p className="text-sm flex items-center gap-2.5" style={{ color: cardMutedColor }}>
-                  <Phone size={15} style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }} />
+                <p className="flex items-center gap-2" style={{ color: cardMutedColor }}>
+                  <Phone size={14} style={{ color: accentColor }} />
                   <a href={`tel:${churchInfo.phone.replace(/[^\d+]/g, '')}`}>{churchInfo.phone}</a>
+                </p>
+              )}
+              {showExpectNote && expectNoteText && (
+                <p className="text-xs pt-1" style={{ color: cardMutedColor }}>
+                  {expectNoteText}
                 </p>
               )}
             </div>
 
-            <div className="flex flex-wrap gap-3 mt-7">
-              {block.data?.primaryCta?.label && (
-                <a
-                  href={block.data.primaryCta.href || '/visit'}
-                  onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
-                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold hover:opacity-90 transition"
-                  style={primaryBtn}
-                >
-                  {block.data.primaryCta.label} <ArrowRight size={15} />
-                </a>
-              )}
-              {mapQuery && (
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${mapQuery}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-5 py-3 text-sm font-semibold border hover:opacity-80 transition"
-                  style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
-                >
-                  Get Directions <ExternalLink size={14} />
-                </a>
-              )}
+            {renderActionButtons()}
+          </div>
+        );
+
+        if (!showMap) {
+          return <div className="max-w-2xl mx-auto">{floatingCard}</div>;
+        }
+
+        const stageMinH = Math.max(mapHeightPx + 100, 440);
+        return (
+          <div
+            className="relative overflow-hidden border shadow-md"
+            style={{ borderRadius: 'var(--site-radius-card)', borderColor: 'var(--site-border)' }}
+          >
+            {/* Mobile: stacked cleanly; Desktop: map fills backdrop with floating card */}
+            <div className="lg:hidden">{floatingCard}</div>
+            <div className="lg:hidden border-t" style={{ borderColor: 'var(--site-border)' }}>
+              {renderMapIframe(Math.min(mapHeightPx, 300), 'w-full block border-0')}
+            </div>
+
+            <div className="hidden lg:block relative" style={{ minHeight: stageMinH }}>
+              <div className="absolute inset-0">
+                {renderMapIframe(stageMinH, 'w-full h-full block border-0')}
+              </div>
+              <div
+                className={`relative z-10 p-8 flex ${
+                  reverse ? 'justify-end' : 'justify-start'
+                } items-center pointer-events-none`}
+                style={{ minHeight: stageMinH }}
+              >
+                <div className="w-full max-w-md pointer-events-auto">{floatingCard}</div>
+              </div>
             </div>
           </div>
+        );
+      }
 
-          <div className="lg:col-span-6 min-h-[320px] overflow-hidden border shadow-sm" style={cardStyle}>
-            {mapQuery ? (
-              <iframe
-                title="Church location map"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-                src={`https://maps.google.com/maps?q=${mapQuery}&t=&z=14&ie=UTF8&iwloc=&output=embed`}
-                className="w-full h-full min-h-[320px] border-0"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center" style={{ color: cardMutedColor }}>
-                <MapPin size={32} className="mb-2 opacity-40" />
-                <p className="text-sm font-medium">Add your church street address in Site Info to show an interactive map.</p>
+      // ── Layout 3: Horizontal Times Strip + Wide Panoramic Map Below ──
+      if (layout === 'stacked_banner') {
+        const colsClass =
+          serviceTimes.length <= 1
+            ? 'sm:grid-cols-2'
+            : serviceTimes.length === 2
+            ? 'sm:grid-cols-3'
+            : 'sm:grid-cols-2 lg:grid-cols-4';
+        return (
+          <div className="space-y-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="max-w-2xl">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow}
+                  placeholder="PLAN A VISIT"
+                  as="p"
+                  className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
+                  style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.heading}
+                  placeholder="Join Us This Sunday"
+                  as="h2"
+                  className="text-3xl sm:text-4xl font-bold mb-2"
+                  style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.subheading}
+                  placeholder="We would love to welcome you this weekend."
+                  as="p"
+                  className="text-sm sm:text-base"
+                  style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                />
+              </div>
+              <div className="shrink-0">{renderActionButtons()}</div>
+            </div>
+
+            <div className={`grid ${colsClass} gap-4`}>
+              {serviceTimes.map(svc => (
+                <div key={svc.id} className="p-5 sm:p-6 border shadow-xs flex flex-col justify-between" style={cardStyle}>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <span className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: accentColor }}>
+                      {svc.day}
+                    </span>
+                    <Clock size={15} style={{ color: accentColor }} />
+                  </div>
+                  <div>
+                    <div className="text-2xl font-extrabold leading-tight" style={headingStyle}>
+                      {svc.time}
+                    </div>
+                    {svc.label && (
+                      <div className="text-xs mt-1.5" style={{ color: cardMutedColor }}>
+                        {svc.label}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+
+              <div className="p-5 sm:p-6 border shadow-xs flex flex-col justify-between" style={cardStyle}>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: accentColor }}>
+                    Location
+                  </span>
+                  <MapPin size={15} style={{ color: accentColor }} />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="font-bold text-sm leading-snug">
+                    {formattedAddr || 'Add your street address in Site Info'}
+                  </div>
+                  {churchInfo.phone && (
+                    <div className="text-xs" style={{ color: cardMutedColor }}>
+                      <a href={`tel:${churchInfo.phone.replace(/[^\d+]/g, '')}`}>{churchInfo.phone}</a>
+                    </div>
+                  )}
+                  {showExpectNote && expectNoteText && (
+                    <div className="text-xs pt-1" style={{ color: cardMutedColor }}>
+                      {expectNoteText}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {showMap && (
+              <div className="overflow-hidden border shadow-sm" style={cardStyle}>
+                {renderMapIframe(mapHeightPx, 'w-full block border-0')}
+                {(formattedAddr || directionsUrl) && (
+                  <div
+                    className="px-5 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
+                    style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface)' }}
+                  >
+                    <span className="inline-flex items-center gap-2 font-semibold">
+                      <MapPin size={15} style={{ color: accentColor }} />
+                      {formattedAddr || 'Church Campus'}
+                    </span>
+                    {directionsUrl && (
+                      <a
+                        href={directionsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-bold hover:underline"
+                        style={{ color: accentColor }}
+                      >
+                        {directionsLabel} <ExternalLink size={13} />
+                      </a>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
+        );
+      }
+
+      // ── Layout 4: Dark Campus Spotlight (High-Contrast Dark Container + Accent Time Tiles + Map) ──
+      if (layout === 'dark_spotlight') {
+        const infoCol = (
+          <div className={`${showMap ? 'lg:col-span-6' : 'lg:col-span-12 max-w-3xl'} p-7 sm:p-10 flex flex-col justify-between gap-6`}>
+            <div>
+              <EditableText
+                editable={editable}
+                value={block.eyebrow}
+                placeholder="PLAN A VISIT"
+                as="p"
+                className="text-xs font-extrabold uppercase tracking-[0.18em] mb-2"
+                style={{ color: 'var(--site-accent)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="Join Us This Sunday"
+                as="h2"
+                className="text-3xl sm:text-4xl font-bold mb-3"
+                style={{ ...headingStyle, color: 'var(--site-footer-fg)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="We would love to welcome you this weekend."
+                as="p"
+                className="text-sm sm:text-base opacity-80 mb-6"
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+
+              {serviceTimes.length > 0 && (
+                <div className="grid sm:grid-cols-2 gap-3 mb-6">
+                  {serviceTimes.map(svc => (
+                    <div
+                      key={svc.id}
+                      className="p-4 border"
+                      style={{
+                        background: 'rgba(255,255,255,0.06)',
+                        borderColor: 'rgba(255,255,255,0.12)',
+                        borderRadius: 'var(--site-radius-card)',
+                      }}
+                    >
+                      <div
+                        className="text-[10px] font-extrabold uppercase tracking-[0.16em]"
+                        style={{ color: 'var(--site-accent)' }}
+                      >
+                        {svc.day}
+                      </div>
+                      <div className="text-lg font-extrabold mt-0.5">{svc.time}</div>
+                      {svc.label && <div className="text-xs opacity-75 mt-0.5">{svc.label}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-2 text-sm opacity-90">
+                {formattedAddr && (
+                  <p className="flex items-start gap-2.5">
+                    <MapPin size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--site-accent)' }} />
+                    <span>{formattedAddr}</span>
+                  </p>
+                )}
+                {churchInfo.phone && (
+                  <p className="flex items-center gap-2.5 opacity-85">
+                    <Phone size={15} style={{ color: 'var(--site-accent)' }} />
+                    <a href={`tel:${churchInfo.phone.replace(/[^\d+]/g, '')}`}>{churchInfo.phone}</a>
+                  </p>
+                )}
+                {showExpectNote && expectNoteText && (
+                  <p className="text-xs opacity-75 pt-1">{expectNoteText}</p>
+                )}
+              </div>
+            </div>
+
+            {renderActionButtons({ darkSurface: true })}
+          </div>
+        );
+
+        const mapCol = showMap ? (
+          <div className="lg:col-span-6 p-3 sm:p-4 flex">
+            <div
+              className="w-full overflow-hidden border"
+              style={{
+                borderRadius: 'calc(var(--site-radius-card) * 0.75)',
+                borderColor: 'rgba(255,255,255,0.14)',
+              }}
+            >
+              {renderMapIframe(mapHeightPx, 'w-full h-full block border-0')}
+            </div>
+          </div>
+        ) : null;
+
+        return (
+          <div
+            className="overflow-hidden shadow-xl grid lg:grid-cols-12 items-stretch"
+            style={{
+              background: 'var(--site-footer-bg)',
+              color: 'var(--site-footer-fg)',
+              borderRadius: 'var(--site-radius-card)',
+            }}
+          >
+            {reverse ? (
+              <>
+                {mapCol}
+                {infoCol}
+              </>
+            ) : (
+              <>
+                {infoCol}
+                {mapCol}
+              </>
+            )}
+          </div>
+        );
+      }
+
+      // ── Layout 5: Editorial Ruled Schedule (Unboxed Hairline Rows + Tall Side Map) ──
+      if (layout === 'editorial_rows') {
+        const infoCol = (
+          <div className={`${showMap ? 'lg:col-span-7' : 'lg:col-span-12 max-w-4xl'} flex flex-col justify-between gap-7`}>
+            <div>
+              <EditableText
+                editable={editable}
+                value={block.eyebrow}
+                placeholder="PLAN A VISIT"
+                as="p"
+                className="text-xs font-bold uppercase tracking-[0.18em] mb-2"
+                style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="Join Us This Sunday"
+                as="h2"
+                className="text-3xl sm:text-5xl font-bold leading-tight mb-3"
+                style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="We would love to welcome you this weekend."
+                as="p"
+                className="text-base max-w-xl mb-7"
+                style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+
+              {serviceTimes.length > 0 && (
+                <div className="divide-y border-t border-b mb-6" style={{ borderColor: 'var(--site-border)' }}>
+                  {serviceTimes.map(svc => (
+                    <div
+                      key={svc.id}
+                      className="py-4 grid sm:grid-cols-12 gap-2 items-baseline"
+                      style={{ borderColor: 'var(--site-border)' }}
+                    >
+                      <div
+                        className="sm:col-span-3 text-xs font-extrabold uppercase tracking-[0.14em]"
+                        style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                      >
+                        {svc.day}
+                      </div>
+                      <div className="sm:col-span-4 text-xl font-bold" style={headingStyle}>
+                        {svc.time}
+                      </div>
+                      <div className="sm:col-span-5 text-sm" style={{ color: 'var(--site-section-muted, var(--site-muted))' }}>
+                        {svc.label}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid sm:grid-cols-2 gap-4 text-sm">
+                {formattedAddr && (
+                  <div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-65 mb-1">
+                      Campus Address
+                    </div>
+                    <div className="font-semibold">{formattedAddr}</div>
+                  </div>
+                )}
+                {(churchInfo.phone || (showExpectNote && expectNoteText)) && (
+                  <div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-65 mb-1">
+                      {churchInfo.phone ? 'Phone & Family Info' : 'Kids & Guests'}
+                    </div>
+                    {churchInfo.phone && (
+                      <div className="font-semibold">
+                        <a href={`tel:${churchInfo.phone.replace(/[^\d+]/g, '')}`}>{churchInfo.phone}</a>
+                      </div>
+                    )}
+                    {showExpectNote && expectNoteText && (
+                      <div className="text-xs mt-0.5" style={{ color: 'var(--site-section-muted, var(--site-muted))' }}>
+                        {expectNoteText}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {renderActionButtons()}
+          </div>
+        );
+
+        const mapCol = showMap ? (
+          <div className="lg:col-span-5 overflow-hidden border shadow-xs" style={cardStyle}>
+            {renderMapIframe(Math.max(mapHeightPx, 360), 'w-full h-full block border-0')}
+          </div>
+        ) : null;
+
+        return (
+          <div className="grid lg:grid-cols-12 gap-10 items-stretch">
+            {reverse ? (
+              <>
+                {mapCol}
+                {infoCol}
+              </>
+            ) : (
+              <>
+                {infoCol}
+                {mapCol}
+              </>
+            )}
+          </div>
+        );
+      }
+
+      // ── Layout 6: Bento Campus Grid (Modular Primary Times Tile + Location/Kids Tiles + Map Tile) ──
+      if (layout === 'bento_campus') {
+        return (
+          <div className="space-y-5">
+            <div className="max-w-2xl">
+              <EditableText
+                editable={editable}
+                value={block.eyebrow}
+                placeholder="PLAN A VISIT"
+                as="p"
+                className="text-xs font-bold uppercase tracking-[0.16em] mb-1.5"
+                style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="Join Us This Sunday"
+                as="h2"
+                className="text-3xl sm:text-4xl font-bold mb-2"
+                style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="We would love to welcome you this weekend."
+                as="p"
+                className="text-sm sm:text-base"
+                style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+            </div>
+
+            <div className="grid lg:grid-cols-12 gap-4 items-stretch">
+              {/* Tile 1: Primary Service Times Card */}
+              <div
+                className={`${showMap ? 'lg:col-span-5' : 'lg:col-span-6'} p-6 sm:p-8 shadow-sm flex flex-col justify-between gap-6`}
+                style={{
+                  background: 'var(--site-primary)',
+                  color: 'var(--site-primary-fg)',
+                  borderRadius: 'var(--site-radius-card)',
+                }}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] opacity-85">
+                      Weekly Gatherings
+                    </span>
+                    <Clock size={16} className="opacity-90" />
+                  </div>
+                  <div className="space-y-3">
+                    {serviceTimes.map(svc => (
+                      <div
+                        key={svc.id}
+                        className="p-3.5 rounded-xl"
+                        style={{ background: 'rgba(255,255,255,0.14)' }}
+                      >
+                        <div className="text-[11px] font-bold uppercase tracking-wider opacity-85">
+                          {svc.day}
+                        </div>
+                        <div className="text-xl font-extrabold leading-tight mt-0.5">{svc.time}</div>
+                        {svc.label && <div className="text-xs opacity-85 mt-0.5">{svc.label}</div>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {block.data?.primaryCta?.label && (
+                  <a
+                    href={block.data.primaryCta.href || '/visit'}
+                    onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold shadow hover:opacity-95 transition"
+                    style={{
+                      background: '#FFFFFF',
+                      color: '#0F172A',
+                      borderRadius: 'var(--site-radius-btn)',
+                    }}
+                  >
+                    {block.data.primaryCta.label} <ArrowRight size={15} />
+                  </a>
+                )}
+              </div>
+
+              {/* Right Column: Info Mini-Tiles + Map Tile */}
+              <div className={`${showMap ? 'lg:col-span-7' : 'lg:col-span-6'} flex flex-col gap-4`}>
+                <div className={`grid ${showExpectNote && expectNoteText ? 'sm:grid-cols-2' : 'grid-cols-1'} gap-4`}>
+                  <div className="p-5 border shadow-xs flex flex-col justify-between gap-3" style={cardStyle}>
+                    <div>
+                      <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] mb-1.5" style={{ color: accentColor }}>
+                        Location &amp; Contact
+                      </div>
+                      {formattedAddr && <p className="font-bold text-sm leading-snug">{formattedAddr}</p>}
+                      {churchInfo.phone && (
+                        <p className="text-xs mt-1.5" style={{ color: cardMutedColor }}>
+                          <a href={`tel:${churchInfo.phone.replace(/[^\d+]/g, '')}`}>{churchInfo.phone}</a>
+                        </p>
+                      )}
+                    </div>
+                    {directionsUrl && (
+                      <a
+                        href={directionsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold hover:underline"
+                        style={{ color: accentColor }}
+                      >
+                        {directionsLabel} <ExternalLink size={12} />
+                      </a>
+                    )}
+                  </div>
+
+                  {showExpectNote && expectNoteText && (
+                    <div className="p-5 border shadow-xs flex flex-col justify-between gap-2" style={cardStyle}>
+                      <div>
+                        <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] mb-1.5" style={{ color: accentColor }}>
+                          Kids &amp; First-Time Guests
+                        </div>
+                        <p className="text-sm leading-relaxed" style={{ color: cardMutedColor }}>
+                          {expectNoteText}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {showMap && (
+                  <div className="flex-1 overflow-hidden border shadow-xs" style={cardStyle}>
+                    {renderMapIframe(Math.max(mapHeightPx - 40, 260), 'w-full h-full block border-0')}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // ── Layout 1 (Default): Classic Split Cards ──
+      const infoCard = (
+        <div
+          className={`${showMap ? 'lg:col-span-6' : 'lg:col-span-12 max-w-3xl mx-auto'} p-7 sm:p-9 border shadow-sm flex flex-col justify-between`}
+          style={cardStyle}
+        >
+          <div>
+            <EditableText
+              editable={editable}
+              value={block.eyebrow}
+              placeholder="PLAN A VISIT"
+              as="p"
+              className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
+              style={{ color: accentColor }}
+              onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+            />
+            <EditableText
+              editable={editable}
+              value={block.heading}
+              placeholder="Join Us This Sunday"
+              as="h2"
+              className="text-3xl sm:text-4xl font-bold mb-3"
+              style={headingStyle}
+              onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+            />
+            <EditableText
+              editable={editable}
+              value={block.subheading}
+              placeholder="We would love to welcome you this weekend."
+              as="p"
+              className="text-sm mb-6"
+              style={{ color: cardMutedColor }}
+              onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+            />
+
+            <div className="space-y-3 mb-6">
+              {serviceTimes.map(svc => (
+                <div
+                  key={svc.id}
+                  className="flex items-start gap-3 p-3.5"
+                  style={{
+                    background: isDarkCardSurface ? 'rgba(255,255,255,0.06)' : 'var(--site-surface-alt)',
+                    borderRadius: 'var(--site-radius-card)',
+                  }}
+                >
+                  <Clock size={17} className="mt-0.5 shrink-0" style={{ color: accentColor }} />
+                  <div>
+                    <div className="font-bold text-sm">
+                      {svc.day} · {svc.time}
+                    </div>
+                    <div className="text-xs" style={{ color: cardMutedColor }}>
+                      {svc.label}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {formattedAddr && (
+              <p className="text-sm flex items-start gap-2.5 mb-2">
+                <MapPin size={17} className="mt-0.5 shrink-0" style={{ color: accentColor }} />
+                <span>{formattedAddr}</span>
+              </p>
+            )}
+            {churchInfo.phone && (
+              <p className="text-sm flex items-center gap-2.5" style={{ color: cardMutedColor }}>
+                <Phone size={15} style={{ color: accentColor }} />
+                <a href={`tel:${churchInfo.phone.replace(/[^\d+]/g, '')}`}>{churchInfo.phone}</a>
+              </p>
+            )}
+            {showExpectNote && expectNoteText && (
+              <p className="text-xs mt-3 pt-3 border-t" style={{ borderColor: 'var(--site-border)', color: cardMutedColor }}>
+                {expectNoteText}
+              </p>
+            )}
+          </div>
+
+          <div className="mt-7">{renderActionButtons()}</div>
+        </div>
+      );
+
+      const mapCard = showMap ? (
+        <div className="lg:col-span-6 overflow-hidden border shadow-sm" style={cardStyle}>
+          {renderMapIframe(mapHeightPx, 'w-full h-full block border-0')}
+        </div>
+      ) : null;
+
+      return (
+        <div className="grid lg:grid-cols-12 gap-8 items-stretch">
+          {reverse ? (
+            <>
+              {mapCard}
+              {infoCard}
+            </>
+          ) : (
+            <>
+              {infoCard}
+              {mapCard}
+            </>
+          )}
         </div>
       );
     }
@@ -2352,7 +3056,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               : isWarmAmberAccent
               ? {
                   background: 'var(--site-accent)',
-                  color: '#172B3A',
+                  color: 'var(--site-accent-fg)',
                   borderColor: 'transparent',
                   borderRadius: 'var(--site-radius-card)',
                 }

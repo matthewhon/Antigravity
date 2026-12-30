@@ -33,7 +33,14 @@ import type {
 export interface BoundBarnabasToolsInventory {
   planVisitFormId?: string;
   contactFormId?: string;
-  forms: Array<{ id: string; title: string }>;
+  forms: Array<{ id: string; title: string; workflowNames?: string[] }>;
+  workflows?: Array<{
+    id: string;
+    name: string;
+    trigger: string;
+    triggerFormId?: string | null;
+    isActive: boolean;
+  }>;
   pcoForms: Array<{ id: string; title: string }>;
   pledgeCampaigns: Array<{ id: string; title: string }>;
   newsletterWidgets: Array<{ id: string; title: string }>;
@@ -74,6 +81,7 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
     notesSnap,
     regsSnap,
     prayersSnap,
+    workflowsSnap,
   ] = await Promise.all([
     db.collection('churches').doc(churchId).get().catch(() => null),
     db.collection('pco_forms').where('churchId', '==', churchId).limit(30).get().catch(() => null),
@@ -86,6 +94,7 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
     db.collection('church_notes').where('churchId', '==', churchId).limit(25).get().catch(() => null),
     db.collection('pco_registrations').where('churchId', '==', churchId).limit(1).get().catch(() => null),
     db.collection('site_prayer_requests').where('churchId', '==', churchId).limit(1).get().catch(() => null),
+    db.collection('smsWorkflows').where('churchId', '==', churchId).limit(50).get().catch(() => null),
   ]);
 
   const churchData: any = churchSnap?.exists ? churchSnap.data() : {};
@@ -156,12 +165,33 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
     }
   }
 
+  const workflows = (workflowsSnap?.docs || [])
+    .map(d => {
+      const data = d.data() || {};
+      return {
+        id: d.id,
+        name: String(data.name || 'Untitled Workflow'),
+        trigger: String(data.trigger || 'manual'),
+        triggerFormId: data.triggerFormId ? String(data.triggerFormId) : null,
+        isActive: data.isActive !== false,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
   const forms = (formsSnap?.docs || [])
-    .filter(d => d.data()?.active !== false && !d.data()?.archived)
-    .map(d => ({
-      id: d.id,
-      title: String(d.data()?.title || d.data()?.name || 'Church Form'),
-    }));
+    .filter(d => d.data()?.isActive !== false && d.data()?.active !== false && !d.data()?.archived)
+    .map(d => {
+      const data = d.data() || {};
+      const directWfId = data.actions?.enrollInBarnabasWorkflowId || '';
+      const linkedNames = workflows
+        .filter(w => w.id === directWfId || (w.trigger === 'form_submission' && w.triggerFormId === d.id))
+        .map(w => w.name);
+      return {
+        id: d.id,
+        title: String(data.title || data.name || 'Church Form'),
+        ...(linkedNames.length > 0 ? { workflowNames: linkedNames } : {}),
+      };
+    });
 
   const planVisitForm = forms.find(f => /visit|guest|new\s*here|welcome|connect/i.test(f.title));
   const contactForm = forms.find(f => /contact|message|prayer|question/i.test(f.title));
@@ -269,6 +299,7 @@ export async function discoverChurchBarnabasTools(churchId: string): Promise<Bou
     planVisitFormId: planVisitForm?.id || forms[0]?.id,
     contactFormId: contactForm?.id || forms[0]?.id,
     forms,
+    workflows,
     pcoForms,
     pledgeCampaigns,
     newsletterWidgets,

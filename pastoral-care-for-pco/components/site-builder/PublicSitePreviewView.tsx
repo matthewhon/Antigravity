@@ -5,8 +5,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Palette, Share2, Check, Sparkles, X, Loader2 } from 'lucide-react';
-import { resolveSiteThemeId, SITE_THEME_LIST } from '../../constants/siteThemes';
-import type { SitePublishedSnapshot, SiteThemeId } from '../../types/siteBuilder';
+import { resolveSiteThemeId, SITE_COLOR_PRESETS, SITE_THEME_LIST } from '../../constants/siteThemes';
+import type { SiteColorOverrides, SitePublishedSnapshot, SiteThemeId } from '../../types/siteBuilder';
 import { SiteRenderer } from './SiteRenderer';
 
 export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: string }> = ({
@@ -18,6 +18,7 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
   const [error, setError] = useState('');
   const [activeSlug, setActiveSlug] = useState(initialSubPath || '/');
   const [themeOverride, setThemeOverride] = useState<SiteThemeId | undefined>(undefined);
+  const [colorOverride, setColorOverride] = useState<SiteColorOverrides | null | undefined>(undefined);
   const [showThemes, setShowThemes] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -75,11 +76,21 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
   }
 
   const currentTheme = resolveSiteThemeId(themeOverride || snapshot.themeId);
+  const previewSnapshot: SitePublishedSnapshot =
+    colorOverride === undefined
+      ? snapshot
+      : {
+          ...snapshot,
+          brand: {
+            ...snapshot.brand,
+            colorOverrides: colorOverride || undefined,
+          },
+        };
 
   return (
     <div className="min-h-dvh flex flex-col pb-20">
       <SiteRenderer
-        snapshot={snapshot}
+        snapshot={previewSnapshot}
         activeSlug={activeSlug}
         themeOverride={themeOverride}
         onNavigate={slug => {
@@ -173,6 +184,57 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
                 <div className="text-[10px] text-slate-400 truncate mt-0.5">{t.archetype}</div>
               </button>
             ))}
+          </div>
+
+          <div className="mt-4 pt-3.5 border-t border-white/10">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                Try Color Palettes
+              </span>
+              <button
+                type="button"
+                onClick={() => setColorOverride(null)}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition ${
+                  colorOverride === null
+                    ? 'border-indigo-400 bg-indigo-500/25 text-white'
+                    : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                Template Default
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SITE_COLOR_PRESETS.map(preset => {
+                const isSelected =
+                  colorOverride &&
+                  colorOverride.primary === preset.colors.primary &&
+                  colorOverride.accent === preset.colors.accent &&
+                  colorOverride.background === preset.colors.background;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setColorOverride(preset.colors)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition ${
+                      isSelected
+                        ? 'border-indigo-400 bg-indigo-500/25 text-white'
+                        : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="flex items-center -space-x-1">
+                      {preset.swatches.map((hex, i) => (
+                        <span
+                          key={i}
+                          className="w-3 h-3 rounded-full border border-white/25"
+                          style={{ background: hex }}
+                        />
+                      ))}
+                    </span>
+                    <span>{preset.name}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

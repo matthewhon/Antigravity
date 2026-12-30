@@ -10,7 +10,7 @@ import {
   Settings, Eye, FormInput, Palette, ArrowLeft, Calendar, User, Check,
   Globe, FileText, QrCode, Download, MoveUp, MoveDown, Grab, 
   AlignLeft, CheckSquare, Square, FileUp, ChevronDown, Heading, 
-  TextCursorInput, List, X, Sparkles
+  TextCursorInput, List, X, Sparkles, Zap
 } from 'lucide-react';
 import { ToolPage, ToolHeader, ToolButton, ToolEmptyState } from './tool-shell';
 import { RecipeLibraryModal } from './RecipeLibraryModal';
@@ -204,16 +204,24 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
   const [actions, setActions] = useState({
     addToGroupId: '',
     enrollInWorkflowId: '',
+    enrollInBarnabasWorkflowId: '',
     noteCategoryId: '',
     sendSmsAlertTo: ''
   });
   const [isActive, setIsActive] = useState(true);
   const [syncToPco, setSyncToPco] = useState(true);
 
-  // PCO integration options
+  // PCO & Barnabas integration options
   const [pcoGroups, setPcoGroups] = useState<any[]>([]);
   const [pcoWorkflows, setPcoWorkflows] = useState<any[]>([]);
   const [pcoNoteCategories, setPcoNoteCategories] = useState<any[]>([]);
+  const [barnabasWorkflows, setBarnabasWorkflows] = useState<Array<{
+    id: string;
+    name: string;
+    isActive: boolean;
+    trigger?: string;
+    triggerFormId?: string | null;
+  }>>([]);
   const [loadingPcoData, setLoadingPcoData] = useState(false);
 
   // UI state helpers
@@ -231,8 +239,31 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
   useEffect(() => {
     loadForms();
     loadPcoOptions();
+    loadBarnabasWorkflows();
     firestore.getChurch(churchId).then(setChurch).catch(console.error);
   }, [churchId]);
+
+  const loadBarnabasWorkflows = async () => {
+    try {
+      const q = query(collection(db, 'smsWorkflows'), where('churchId', '==', churchId));
+      const snap = await getDocs(q);
+      const list = snap.docs
+        .map(d => {
+          const data = d.data() as any;
+          return {
+            id: d.id,
+            name: String(data.name || 'Untitled Workflow'),
+            isActive: data.isActive !== false,
+            trigger: data.trigger,
+            triggerFormId: data.triggerFormId || null,
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+      setBarnabasWorkflows(list);
+    } catch (e) {
+      console.error('Failed to load Barnabas workflows:', e);
+    }
+  };
 
   const loadForms = async () => {
     setLoading(true);
@@ -478,7 +509,14 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
     setActiveTab('toolbox');
 
     setStyles(form.styles || styles);
-    setActions(form.actions || actions);
+    setActions({
+      addToGroupId: '',
+      enrollInWorkflowId: '',
+      enrollInBarnabasWorkflowId: '',
+      noteCategoryId: '',
+      sendSmsAlertTo: '',
+      ...(form.actions || {}),
+    });
     setIsActive(form.isActive !== false);
     setSyncToPco(form.settings?.syncToPco !== false);
     setIsEditing(true);
@@ -506,6 +544,7 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
     setActions({
       addToGroupId: '',
       enrollInWorkflowId: '',
+      enrollInBarnabasWorkflowId: '',
       noteCategoryId: '',
       sendSmsAlertTo: ''
     });
@@ -883,6 +922,11 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
             {forms.map(form => {
               const link = getPublicLink(form.id);
               const embed = getEmbedCode(form.id);
+              const linkedBarnabasWfs = barnabasWorkflows.filter(
+                w =>
+                  w.id === form.actions?.enrollInBarnabasWorkflowId ||
+                  (w.trigger === 'form_submission' && w.triggerFormId === form.id)
+              );
               return (
                 <div key={form.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between">
                   <div>
@@ -906,6 +950,15 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
                         <span className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-600" style={{ backgroundColor: form.styles?.primaryColor }} />
                         Theme Color
                       </span>
+                      {linkedBarnabasWfs.length > 0 && (
+                        <span
+                          title={linkedBarnabasWfs.map(w => w.name).join(', ')}
+                          className="text-[10px] bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800 font-bold px-2 py-1 rounded-lg inline-flex items-center gap-1"
+                        >
+                          <Zap size={10} aria-hidden="true" />
+                          {linkedBarnabasWfs.length === 1 ? linkedBarnabasWfs[0].name : `${linkedBarnabasWfs.length} Workflows`}
+                        </span>
+                      )}
                       {form.actions?.addToGroupId && (
                         <span className="text-[10px] bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400 font-bold px-2 py-1 rounded-lg">
                           Auto Group
@@ -913,7 +966,7 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
                       )}
                       {form.actions?.enrollInWorkflowId && (
                         <span className="text-[10px] bg-violet-50 dark:bg-violet-950/20 text-violet-600 dark:text-violet-400 font-bold px-2 py-1 rounded-lg">
-                          Workflow Action
+                          PCO Workflow
                         </span>
                       )}
                     </div>
@@ -1614,7 +1667,7 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-1">Auto-Enroll in Workflow</label>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-1">Auto-Enroll in PCO Workflow</label>
                           {loadingPcoData ? (
                             <div className="text-xs text-slate-400 flex items-center"><Loader2 size={12} className="animate-spin mr-1" /> Loading workflows...</div>
                           ) : (
@@ -1654,6 +1707,48 @@ export const FormsManager: React.FC<FormsManagerProps> = ({ churchId, currentUse
                         Database-only Mode. Submissions are saved locally and not synced to PCO.
                       </div>
                     )}
+
+                    <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <label htmlFor="form-barnabas-workflow" className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase">
+                        <Zap size={11} aria-hidden="true" /> Start Barnabas Workflow
+                      </label>
+                      <select
+                        id="form-barnabas-workflow"
+                        className="w-full text-xs border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-2 bg-white dark:bg-slate-900"
+                        value={actions.enrollInBarnabasWorkflowId || ''}
+                        onChange={e => setActions({ ...actions, enrollInBarnabasWorkflowId: e.target.value })}
+                      >
+                        <option value="">— Optional Barnabas Workflow —</option>
+                        {barnabasWorkflows.map(w => (
+                          <option key={w.id} value={w.id}>
+                            {w.name}{!w.isActive ? ' (Paused)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[9px] text-slate-400 leading-tight">
+                        Automatically enrolls the submitter into this Barnabas SMS/Email workflow when submitted (works with or without Planning Center sync).
+                      </p>
+                      {activeForm && (() => {
+                        const triggeredByThisForm = barnabasWorkflows.filter(
+                          w => w.trigger === 'form_submission' && w.triggerFormId === activeForm.id && w.id !== actions.enrollInBarnabasWorkflowId
+                        );
+                        if (triggeredByThisForm.length === 0) return null;
+                        return (
+                          <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2 space-y-1">
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                              Also listening via Workflow Trigger:
+                            </p>
+                            {triggeredByThisForm.map(w => (
+                              <div key={w.id} className="text-[10px] font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-1">
+                                <Zap size={10} aria-hidden="true" />
+                                <span className="truncate">{w.name}</span>
+                                {!w.isActive && <span className="text-[9px] opacity-70">(Paused)</span>}
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </div>
 
                     <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800">
                       <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-1">Send SMS Alert To</label>

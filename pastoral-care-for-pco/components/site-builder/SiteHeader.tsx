@@ -539,7 +539,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             </button>
           </div>
         </div>
-        {renderMobileDrawer({ bg: '#243028', fg: '#F6F3EC' })}
+        {renderMobileDrawer({ bg: 'var(--site-footer-bg)', fg: 'var(--site-footer-fg)' })}
       </header>
     );
   }
@@ -565,7 +565,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                   color: '#FFFFFF',
                 }
               : {
-                  background: 'rgba(255, 255, 255, 0.95)',
+                  background: 'var(--site-surface)',
                   borderColor: 'var(--site-border)',
                   color: 'var(--site-text)',
                 }
@@ -607,7 +607,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             </button>
           </div>
         </div>
-        {renderMobileDrawer({ bg: '#FFFFFF', fg: '#1C242B' })}
+        {renderMobileDrawer({ bg: 'var(--site-surface)', fg: 'var(--site-text)' })}
       </header>
     );
   }
@@ -713,7 +713,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                     className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0"
                     style={{
                       background: isCitylight ? 'var(--site-accent)' : 'var(--site-primary)',
-                      color: isCitylight ? '#172B3A' : '#FFFFFF',
+                      color: isCitylight ? 'var(--site-accent-fg)' : 'var(--site-primary-fg)',
                     }}
                   >
                     {getMonogram(brand.churchName)}

@@ -16,9 +16,11 @@ import {
   normalizeAndValidateAddress,
   normalizeAnnouncementBar,
   normalizeCustomHtmlBlockData,
+  normalizeServiceTimesMapData,
   normalizeSiteCustomCode,
   normalizeYoutubeSettings,
   sanitizeSiteBlocks,
+  sanitizeSiteColorOverrides,
   slugifyYoutubePlaylist,
   validateExternalCrawlUrl,
   validateExtractedSitePayload,
@@ -27,8 +29,12 @@ import {
   getSiteTheme,
   getSiteThemeCssVars,
   getThemeGoogleFontsUrl,
+  hasCustomSiteColors,
+  resolveSiteThemeColors,
   resolveSiteThemeId,
+  SITE_COLOR_PRESETS,
   SITE_THEME_LIST,
+  SERVICE_TIMES_MAP_LAYOUTS,
 } from '../constants/siteThemes';
 import {
   computeNextServiceOccurrence,
@@ -513,5 +519,80 @@ assert.equal(getSiteTheme('foothills').layout.overlayHeader, true);
 assert.equal(getSiteTheme('parish').layout.fullBleedHero, true);
 assert.equal(getSiteTheme('commons').layout.fullBleedHero, true);
 assert.equal(getSiteTheme('commons').layout.overlayHeader, true);
+
+// 11. Custom Color Overrides, Hex Sanitization & Automatic WCAG Contrast Across All 15 Themes
+assert.ok(SITE_COLOR_PRESETS.length >= 8);
+const sanitizedOv = sanitizeSiteColorOverrides({
+  primary: '#36c',
+  accent: ' #e2a03f ',
+  background: 'javascript:alert(1)',
+  footerBg: '#123456',
+});
+assert.deepEqual(sanitizedOv, {
+  primary: '#3366CC',
+  accent: '#E2A03F',
+  footerBg: '#123456',
+});
+assert.equal(sanitizeSiteColorOverrides({ primary: 'not-a-color' }), undefined);
+
+// Applying custom colors to a non-Beacon template (e.g. parish / foothills / citylight) overrides CSS tokens cleanly
+const customBrand = {
+  primaryColor: '#FACC15',
+  colorOverrides: {
+    primary: '#FACC15', // bright yellow -> primaryFg must automatically flip to dark text!
+    accent: '#0F172A',  // dark slate -> accentFg must automatically flip to white!
+    background: '#111827', // dark canvas -> text must automatically flip to light!
+    footerBg: '#F8FAFC',   // light footer -> footerFg must automatically flip to dark!
+  },
+};
+assert.equal(hasCustomSiteColors(customBrand), true);
+const customResolved = resolveSiteThemeColors('parish', customBrand);
+assert.equal(customResolved.primary, '#FACC15');
+assert.equal(customResolved.primaryFg, '#111827');
+assert.equal(customResolved.accent, '#0F172A');
+assert.equal(customResolved.accentFg, '#FFFFFF');
+assert.equal(customResolved.bg, '#111827');
+assert.equal(customResolved.text, '#F8FAFC');
+assert.equal(customResolved.footerBg, '#F8FAFC');
+assert.equal(customResolved.footerFg, '#111827');
+
+const customCssVars = getSiteThemeCssVars('citylight', customBrand);
+assert.equal(customCssVars['--site-primary'], '#FACC15');
+assert.equal(customCssVars['--site-primary-fg'], '#111827');
+assert.equal(customCssVars['--site-accent-fg'], '#FFFFFF');
+assert.equal(customCssVars['--site-bg'], '#111827');
+
+// Without colorOverrides, non-Beacon templates preserve their curated signature palettes
+assert.equal(hasCustomSiteColors({ primaryColor: '#2F6FED' }), false);
+assert.equal(resolveSiteThemeColors('parish', { primaryColor: '#2F6FED' }).primary, '#C15B3E');
+assert.equal(resolveSiteThemeColors('beacon', { primaryColor: '#2F6FED' }).primary, '#2F6FED');
+
+// 12. Service Times & Map Layouts Validation & Sanitization
+assert.equal(SERVICE_TIMES_MAP_LAYOUTS.length, 6);
+for (const layoutId of [
+  'split_cards',
+  'map_backdrop',
+  'stacked_banner',
+  'dark_spotlight',
+  'editorial_rows',
+  'bento_campus',
+]) {
+  const norm = normalizeServiceTimesMapData({ layout: layoutId, mapHeight: 'tall', showMap: true });
+  assert.equal(norm.layout, layoutId);
+  assert.equal(norm.mapHeight, 'tall');
+  assert.equal(norm.showMap, true);
+}
+const fallbackStm = sanitizeSiteBlocks([
+  {
+    id: 'stm_1',
+    type: 'service_times_map',
+    visible: true,
+    data: { layout: 'invalid_layout', mapHeight: 'huge', showMap: false, reverseColumns: true },
+  },
+]);
+assert.equal(fallbackStm[0].data.layout, 'split_cards');
+assert.equal(fallbackStm[0].data.mapHeight, 'standard');
+assert.equal(fallbackStm[0].data.showMap, false);
+assert.equal(fallbackStm[0].data.reverseColumns, true);
 
 console.log('✓ All siteValidation tests passed!');

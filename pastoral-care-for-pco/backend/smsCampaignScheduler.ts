@@ -768,10 +768,18 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                     }
                 }
 
-                // Resolve registration event link placeholders {eventLink} or {registrationLink}
+                // Resolve registration event link & form placeholders ({eventLink}, {formName}, {formSummary})
                 let bodyText = step.message || '';
+                let emailSubjectText = step.emailSubject || '(no subject)';
                 let emailHtml = step.emailBody || '';
                 let resolvedEventLink = '';
+                const formName = enrollment.enrollSourceName || wf.triggerFormName || '';
+                const formSummary = enrollment.formSummary || '';
+                const formSummaryHtml = formSummary
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/\n/g, '<br/>');
 
                 if (wf.triggerEventId) {
                     try {
@@ -810,8 +818,24 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                     emailHtml = emailHtml.replace(/\{eventLink\}|\{registrationLink\}/gi, eventLink);
                 }
 
+                bodyText = bodyText
+                    .replace(/\{formName\}|\{form_name\}/gi, formName)
+                    .replace(/\{formSummary\}|\{form_summary\}/gi, formSummary);
+                emailSubjectText = emailSubjectText
+                    .replace(/\{formName\}|\{form_name\}/gi, formName)
+                    .replace(/\{formSummary\}|\{form_summary\}/gi, formSummary);
+                emailHtml = emailHtml
+                    .replace(/\{formName\}|\{form_name\}/gi, formName)
+                    .replace(/\{formSummary\}|\{form_summary\}/gi, formSummaryHtml);
+
+                const replaceJsonString = (s: string) => JSON.stringify(s).slice(1, -1);
                 const resolvedEmailBlocks = Array.isArray(step.emailBlocks) && step.emailBlocks.length > 0
-                    ? JSON.parse(JSON.stringify(step.emailBlocks).replace(/\{eventLink\}|\{registrationLink\}/gi, resolvedEventLink))
+                    ? JSON.parse(
+                        JSON.stringify(step.emailBlocks)
+                            .replace(/\{eventLink\}|\{registrationLink\}/gi, replaceJsonString(resolvedEventLink))
+                            .replace(/\{formName\}|\{form_name\}/gi, replaceJsonString(formName))
+                            .replace(/\{formSummary\}|\{form_summary\}/gi, replaceJsonString(formSummaryHtml))
+                    )
                     : undefined;
 
                 // ── Fire the step ─────────────────────────────────────────────
@@ -823,17 +847,24 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                 // NOTE: messageSent is declared above the try block so the catch can read it.
 
                 if (channelType === 'sms' || channelType === 'mms') {
-                    const { sendBulkInternal } = await import('./smsSend.js');
-                    await sendBulkInternal({
-                        db,
-                        churchId,
-                        campaignId:     `wf_${workflowId}_step${currentStep}`,
-                        phones:         [phoneNumber],
-                        body:           bodyText,
-                        mediaUrls:      step.mediaUrls || [],
-                        personMap:      { [phoneNumber]: personInfo },
-                        twilioNumberId: wf.twilioNumberId || null,
-                    });
+                    if (phoneNumber) {
+                        const { sendBulkInternal } = await import('./smsSend.js');
+                        await sendBulkInternal({
+                            db,
+                            churchId,
+                            campaignId:     `wf_${workflowId}_step${currentStep}`,
+                            phones:         [phoneNumber],
+                            body:           bodyText,
+                            mediaUrls:      step.mediaUrls || [],
+                            personMap:      { [phoneNumber]: personInfo },
+                            twilioNumberId: wf.twilioNumberId || null,
+                        });
+                    } else {
+                        log.warn(
+                            `[WorkflowExecutor] SMS step ${currentStep + 1} skipped for enrollment ${enrollId} — contact has no phone number`,
+                            'system', { enrollId, workflowId }, churchId
+                        );
+                    }
                     messageSent = true;
 
                 } else if (channelType === 'email') {
@@ -843,7 +874,7 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                         const fakeReq = {
                             body: {
                                 churchId,
-                                subject:          step.emailSubject || '(no subject)',
+                                subject:          emailSubjectText,
                                 htmlContent:      emailHtml,
                                 blocks:           resolvedEmailBlocks,
                                 templateSettings: step.emailTemplateSettings,
@@ -854,6 +885,11 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                         } as any;
                         const fakeRes = createWorkflowFakeRes();
                         await sendEmail(fakeReq, fakeRes);
+                    } else {
+                        log.warn(
+                            `[WorkflowExecutor] Email step ${currentStep + 1} skipped for enrollment ${enrollId} — contact has no email address`,
+                            'system', { enrollId, workflowId }, churchId
+                        );
                     }
                     messageSent = true;
 
@@ -921,7 +957,7 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                             churchId,
                             campaignId:     `wf_${workflowId}_step${currentStep}_staff`,
                             phones:         staffPhones,
-                            body:           step.message || '',
+                            body:           bodyText,
                             mediaUrls:      step.mediaUrls || [],
                             personMap:      pMap,
                             twilioNumberId: wf.twilioNumberId || null,
@@ -991,8 +1027,8 @@ async function runWorkflowStepExecutor(db: any): Promise<void> {
                             body: {
                                 churchId,
                                 campaignId:  `wf_${workflowId}_step${currentStep}_staff`,
-                                subject:     step.emailSubject || '(no subject)',
-                                htmlContent: step.emailBody    || '',
+                                subject:     emailSubjectText,
+                                htmlContent: emailHtml,
                                 toAddresses: staffEmails,
                                 personData:  pMap,
                             }

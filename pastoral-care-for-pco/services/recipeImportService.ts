@@ -288,6 +288,7 @@ export async function publishWorkflowAsSharedRecipe(
         birthday: 'Birthday Trigger',
         anniversary: 'Anniversary Trigger',
         event_registration: 'Event Trigger',
+        form_submission: 'Form Trigger',
     };
 
     // Keep date-based triggers as-is; convert church-specific list/keyword/event triggers to 'manual'

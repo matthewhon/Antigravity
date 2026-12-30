@@ -2220,6 +2220,8 @@ export interface SmsConversation {
     unreadCount: number;
     /** True if the contact replied STOP or was manually opted out */
     isOptedOut: boolean;
+    /** True if this contact's phone number is currently blocked by the church */
+    isBlocked?: boolean;
     /** Staff user ID assigned to handle this thread */
     assignedTo?: string | null;
     /** Denormalized display name of the assigned staff user */
@@ -2415,6 +2417,19 @@ export interface SmsOptOut {
     optedOutAt: number;
     campaignId?: string | null;
     source: 'STOP_reply' | 'manual' | 'admin';
+}
+
+export interface SmsBlockedNumber {
+    id: string;               // `${churchId}_${e164phone_no_plus}`
+    churchId: string;
+    phoneNumber: string;      // E.164
+    personName?: string | null;
+    reason?: string | null;
+    blockedAt: number;
+    blockedBy?: string | null;
+    blockedByName?: string | null;
+    blockedCount?: number;
+    lastBlockedAt?: number | null;
 }
 
 export interface SmsInbox {
@@ -2669,7 +2684,7 @@ export interface SmsWorkflowStep {
     staffGroupName?: string | null;
 }
 
-export type SmsWorkflowTrigger = 'keyword' | 'manual' | 'list_add' | 'birthday' | 'anniversary' | 'event_registration';
+export type SmsWorkflowTrigger = 'keyword' | 'manual' | 'list_add' | 'birthday' | 'anniversary' | 'event_registration' | 'form_submission';
 
 export interface SmsWorkflow {
     id: string;
@@ -2689,6 +2704,9 @@ export interface SmsWorkflow {
     /** When trigger = 'event_registration', the PCO Signup/Event ID (PcoRegistrationEvent.pcoId) */
     triggerEventId?: string | null;
     triggerEventName?: string | null;
+    /** When trigger = 'form_submission', the Barnabas form doc ID (pco_forms) */
+    triggerFormId?: string | null;
+    triggerFormName?: string | null;
     /** Epoch ms of the last successful PCO list/group re-sync */
     lastListSyncAt?: number | null;
     /**
@@ -2723,12 +2741,18 @@ export interface SmsWorkflowEnrollment {
     workflowId: string;
     phoneNumber: string;
     personName?: string | null;
+    personEmail?: string | null;
     personId?: string | null;
     currentStep: number;
     nextSendAt: number;  // epoch ms
     completed: boolean;
     enrolledAt: number;
     lastStepSentAt?: number | null;
+    enrollSource?: string | null;
+    enrollSourceId?: string | null;
+    enrollSourceName?: string | null;
+    submissionId?: string | null;
+    formSummary?: string | null;
 }
 
 // --- New Node-Based Workflow Model --------------------------------------------

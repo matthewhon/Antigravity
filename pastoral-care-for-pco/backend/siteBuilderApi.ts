@@ -7,6 +7,8 @@ import express, { Express, Request, Response } from 'express';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getDb } from './firebase';
 import { requireChurchMember, requireSystemAdmin } from './authMiddleware';
+import { createServerLogger } from '../services/logService';
+import { enrollContactInFormWorkflows } from './workflowFormEnrollment';
 import { assertPublicDns, crawlChurchWebsite } from './siteCrawler';
 import { importDiscoveredMedia } from './siteMediaImporter';
 import {
@@ -44,6 +46,7 @@ import {
   normalizeSiteCustomCode,
   normalizeYoutubeSettings,
   sanitizeSiteBlocks,
+  sanitizeSiteColorOverrides,
   validateExternalCrawlUrl,
 } from '../shared/siteValidation';
 import {
@@ -479,7 +482,16 @@ export function registerSiteBuilderRoutes(app: Express): void {
       };
 
       if (patch.themeId && isValidThemeId(patch.themeId)) safePatch.themeId = patch.themeId;
-      if (patch.brand && typeof patch.brand === 'object') safePatch.brand = patch.brand;
+      if (patch.brand && typeof patch.brand === 'object') {
+        const cleanOverrides = sanitizeSiteColorOverrides(patch.brand.colorOverrides);
+        const nextBrand = { ...patch.brand };
+        if (cleanOverrides) {
+          nextBrand.colorOverrides = cleanOverrides;
+        } else {
+          delete nextBrand.colorOverrides;
+        }
+        safePatch.brand = nextBrand;
+      }
       if (patch.churchInfo && typeof patch.churchInfo === 'object') safePatch.churchInfo = patch.churchInfo;
       if (patch.youtubeSettings && typeof patch.youtubeSettings === 'object') {
         safePatch.youtubeSettings = normalizeYoutubeSettings(patch.youtubeSettings);
@@ -1224,27 +1236,69 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
   app.post('/api/public/site/:churchId/inquiry', json, async (req: Request, res: Response) => {
     try {
       const churchId = String(req.params.churchId || '').trim();
-      const { purpose = 'visit', name, email, phone, plannedDate, notes } = req.body || {};
+      const { purpose = 'visit', name, email, phone, plannedDate, notes, workflowId } = req.body || {};
       if (!churchId || !name || (!email && !phone)) {
         return res.status(400).json({ error: 'Please provide your name and either an email or phone number.' });
       }
 
       const db = getDb();
+      const log = createServerLogger(db);
       const id = `inq_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const cleanPurpose = String(purpose).slice(0, 40);
+      const cleanName = String(name).trim().slice(0, 120);
+      const cleanEmail = email ? String(email).trim().slice(0, 160) : '';
+      const cleanPhone = phone ? String(phone).trim().slice(0, 40) : '';
+      const cleanPlannedDate = plannedDate ? String(plannedDate).trim().slice(0, 60) : '';
+      const cleanNotes = notes ? String(notes).trim().slice(0, 2000) : '';
+      const cleanWorkflowId = workflowId ? String(workflowId).trim().slice(0, 120) : '';
+
+      const summaryParts = [
+        `Name: ${cleanName}`,
+        cleanEmail ? `Email: ${cleanEmail}` : '',
+        cleanPhone ? `Phone: ${cleanPhone}` : '',
+        cleanPlannedDate ? `Planned Date: ${cleanPlannedDate}` : '',
+        cleanNotes ? `Notes: ${cleanNotes}` : '',
+      ].filter(Boolean);
+
+      let enrolledWorkflowIds: string[] = [];
+      if (cleanWorkflowId) {
+        try {
+          const nameParts = cleanName.split(/\s+/).filter(Boolean);
+          const wfRes = await enrollContactInFormWorkflows(db, log, {
+            churchId,
+            formId: null,
+            formName: cleanPurpose === 'visit' ? 'Plan a Visit Form' : 'Website Contact Form',
+            submissionId: id,
+            firstName: nameParts[0] || '',
+            lastName: nameParts.slice(1).join(' '),
+            fullName: cleanName,
+            email: cleanEmail,
+            phone: cleanPhone,
+            formSummary: summaryParts.join('\n'),
+            directWorkflowIds: [cleanWorkflowId],
+          });
+          enrolledWorkflowIds = wfRes.enrolledWorkflowIds;
+        } catch (wfErr: any) {
+          log.warn(`Website inquiry workflow enroll error: ${wfErr?.message}`, 'forms', { inquiryId: id }, churchId);
+        }
+      }
+
       await db.collection('site_inquiries').doc(id).set({
         id,
         churchId,
-        purpose: String(purpose).slice(0, 40),
-        name: String(name).trim().slice(0, 120),
-        email: email ? String(email).trim().slice(0, 160) : '',
-        phone: phone ? String(phone).trim().slice(0, 40) : '',
-        plannedDate: plannedDate ? String(plannedDate).trim().slice(0, 60) : '',
-        notes: notes ? String(notes).trim().slice(0, 2000) : '',
+        purpose: cleanPurpose,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        plannedDate: cleanPlannedDate,
+        notes: cleanNotes,
+        ...(cleanWorkflowId ? { workflowId: cleanWorkflowId } : {}),
+        ...(enrolledWorkflowIds.length > 0 ? { enrolledWorkflowIds } : {}),
         status: 'new',
         createdAt: new Date().toISOString(),
       });
 
-      return res.json({ success: true, id });
+      return res.json({ success: true, id, enrolledWorkflowIds });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Failed to submit inquiry' });
     }
@@ -1667,7 +1721,7 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
 
       for (const doc of localSnap?.docs || []) {
         const d: any = doc.data() || {};
-        if (d.active === false || d.archived) continue;
+        if (d.isActive === false || d.active === false || d.archived) continue;
         combined.push({
           id: doc.id,
           name: String(d.title || d.name || 'Church Form'),

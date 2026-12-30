@@ -18,6 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
+import { SERVICE_TIMES_MAP_LAYOUTS } from '../../constants/siteThemes';
 import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
 import {
   getBlockVideoConfig,
@@ -27,7 +28,14 @@ import {
 import type { SiteBlock, SiteSermon, SiteYoutubePlaylist } from '../../types/siteBuilder';
 
 export interface StudioToolsInventory {
-  forms: Array<{ id: string; title: string }>;
+  forms: Array<{ id: string; title: string; workflowNames?: string[] }>;
+  workflows?: Array<{
+    id: string;
+    name: string;
+    trigger: string;
+    triggerFormId?: string | null;
+    isActive: boolean;
+  }>;
   pcoForms?: Array<{ id: string; title: string }>;
   pledgeCampaigns: Array<{ id: string; title: string }>;
   newsletterWidgets: Array<{ id: string; title: string }>;
@@ -805,6 +813,227 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
             </div>
           </div>
         )}
+
+        {block.type === 'service_times_map' && (() => {
+          const activeLayout = String(block.data?.layout || 'split_cards');
+          const showMap = block.data?.showMap !== false;
+          const mapHeight =
+            block.data?.mapHeight === 'compact' || block.data?.mapHeight === 'tall'
+              ? block.data.mapHeight
+              : 'standard';
+          const supportsSideSwap =
+            activeLayout === 'split_cards' ||
+            activeLayout === 'map_backdrop' ||
+            activeLayout === 'dark_spotlight' ||
+            activeLayout === 'editorial_rows';
+
+          const renderMiniPreview = (id: string) => {
+            if (id === 'map_backdrop') {
+              return (
+                <div className="w-full h-8 rounded bg-slate-200 dark:bg-slate-700/80 relative overflow-hidden p-1">
+                  <div className="w-1/2 h-full rounded-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 shadow-2xs" />
+                </div>
+              );
+            }
+            if (id === 'stacked_banner') {
+              return (
+                <div className="w-full h-8 flex flex-col gap-1">
+                  <div className="grid grid-cols-3 gap-0.5 h-3">
+                    <div className="rounded-xs bg-indigo-500/35" />
+                    <div className="rounded-xs bg-indigo-500/35" />
+                    <div className="rounded-xs bg-indigo-500/35" />
+                  </div>
+                  <div className="flex-1 rounded-xs bg-slate-200 dark:bg-slate-700/80" />
+                </div>
+              );
+            }
+            if (id === 'dark_spotlight') {
+              return (
+                <div className="w-full h-8 rounded bg-slate-900 dark:bg-slate-950 p-1 grid grid-cols-2 gap-1">
+                  <div className="flex flex-col justify-center gap-0.5">
+                    <div className="h-1.5 w-3/4 rounded-xs bg-amber-400/80" />
+                    <div className="h-1.5 w-full rounded-xs bg-white/25" />
+                  </div>
+                  <div className="rounded-xs bg-slate-600/80" />
+                </div>
+              );
+            }
+            if (id === 'editorial_rows') {
+              return (
+                <div className="w-full h-8 grid grid-cols-12 gap-1 items-stretch">
+                  <div className="col-span-7 flex flex-col justify-between py-0.5">
+                    <div className="h-px bg-slate-400 dark:bg-slate-500" />
+                    <div className="h-px bg-slate-400 dark:bg-slate-500" />
+                    <div className="h-px bg-slate-400 dark:bg-slate-500" />
+                  </div>
+                  <div className="col-span-5 rounded-xs bg-slate-200 dark:bg-slate-700/80" />
+                </div>
+              );
+            }
+            if (id === 'bento_campus') {
+              return (
+                <div className="w-full h-8 grid grid-cols-12 gap-1">
+                  <div className="col-span-5 rounded-xs bg-indigo-500/75" />
+                  <div className="col-span-7 grid grid-rows-2 gap-0.5">
+                    <div className="rounded-xs bg-slate-300 dark:bg-slate-600" />
+                    <div className="rounded-xs bg-slate-200 dark:bg-slate-700/80" />
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div className="w-full h-8 grid grid-cols-2 gap-1">
+                <div className="rounded-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600" />
+                <div className="rounded-xs bg-slate-200 dark:bg-slate-700/80" />
+              </div>
+            );
+          };
+
+          return (
+            <div className="space-y-3.5">
+              <div>
+                <label className={labelCls}>Section Layout</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {SERVICE_TIMES_MAP_LAYOUTS.map(opt => {
+                    const active = activeLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('layout', opt.id)}
+                        className={`p-2 rounded-xl border text-left transition space-y-1.5 ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-1 ring-indigo-500/30'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {renderMiniPreview(opt.id)}
+                        <div>
+                          <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                          <div className="text-[9px] text-slate-500 leading-tight mt-0.5">{opt.description}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                  <span>Show Interactive Map</span>
+                  <input
+                    type="checkbox"
+                    checked={showMap}
+                    onChange={e => updateData('showMap', e.target.checked)}
+                  />
+                </label>
+
+                {showMap && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Map Height
+                    </label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([
+                        { id: 'compact', label: 'Compact' },
+                        { id: 'standard', label: 'Standard' },
+                        { id: 'tall', label: 'Tall' },
+                      ] as const).map(sz => (
+                        <button
+                          key={sz.id}
+                          type="button"
+                          onClick={() => updateData('mapHeight', sz.id)}
+                          className={`py-1 rounded-md text-[10px] font-bold border transition ${
+                            mapHeight === sz.id
+                              ? 'border-indigo-500 bg-indigo-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {sz.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {showMap && supportsSideSwap && (
+                  <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer pt-1 border-t border-slate-200 dark:border-slate-700">
+                    <span>
+                      {activeLayout === 'map_backdrop' ? 'Anchor Card on Right' : 'Swap Map & Info Sides'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(block.data?.reverseColumns)}
+                      onChange={e => updateData('reverseColumns', e.target.checked)}
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={labelCls}>Primary Button</label>
+                  <input
+                    type="text"
+                    value={block.data?.primaryCta?.label || ''}
+                    onChange={e =>
+                      updateData('primaryCta', { ...(block.data?.primaryCta || {}), label: e.target.value })
+                    }
+                    placeholder="Plan Your Visit"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Button Link</label>
+                  <input
+                    type="text"
+                    value={block.data?.primaryCta?.href || ''}
+                    onChange={e =>
+                      updateData('primaryCta', { ...(block.data?.primaryCta || {}), href: e.target.value })
+                    }
+                    placeholder="/visit"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={labelCls}>Directions Button Text</label>
+                <input
+                  type="text"
+                  value={block.data?.directionsLabel ?? 'Get Directions'}
+                  onChange={e => updateData('directionsLabel', e.target.value)}
+                  placeholder="Get Directions"
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <span>Show Kids / Guest Note</span>
+                  <input
+                    type="checkbox"
+                    checked={block.data?.showExpectNote !== false}
+                    onChange={e => updateData('showExpectNote', e.target.checked)}
+                  />
+                </label>
+                {block.data?.showExpectNote !== false && (
+                  <input
+                    type="text"
+                    value={block.data?.expectNote || ''}
+                    onChange={e => updateData('expectNote', e.target.value)}
+                    placeholder="Uses Site Info kids/nursery note by default"
+                    className={inputCls}
+                  />
+                )}
+              </div>
+
+              <p className="text-[10px] text-slate-500 leading-snug">
+                Weekly service times, street address, and phone sync automatically from your <strong>Info</strong> tab.
+              </p>
+            </div>
+          );
+        })()}
 
         {block.type === 'cta_banner' && (
           <div className="grid grid-cols-2 gap-2">
@@ -1806,46 +2035,80 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           </div>
         )}
 
-        {block.type === 'tool_form' && (
-          <div className="space-y-3">
-            <div>
-              <label className={labelCls}>Connected Barnabas Form</label>
-              <select
-                value={block.data?.formId || ''}
-                onChange={e => updateData('formId', e.target.value)}
-                className={inputCls}
-              >
-                <option value="">Built-In Plan a Visit / Contact Form</option>
-                {tools.forms.map(f => (
-                  <option key={f.id} value={f.id}>
-                    {f.title} (PCO Form)
-                  </option>
-                ))}
-              </select>
+        {block.type === 'tool_form' && (() => {
+          const selectedForm = tools.forms.find(f => f.id === block.data?.formId);
+          return (
+            <div className="space-y-3">
+              <div>
+                <label className={labelCls}>Connected Barnabas Form</label>
+                <select
+                  value={block.data?.formId || ''}
+                  onChange={e => updateData('formId', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">Built-In Plan a Visit / Contact Form</option>
+                  {tools.forms.map(f => (
+                    <option key={f.id} value={f.id}>
+                      {f.title}{f.workflowNames?.length ? ' ⚡ Workflow' : ''}
+                    </option>
+                  ))}
+                </select>
+                {selectedForm && (
+                  selectedForm.workflowNames?.length ? (
+                    <p className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-lg px-2.5 py-1.5">
+                      ⚡ Starts workflow on submit: {selectedForm.workflowNames.join(', ')}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      Link a Barnabas Workflow to this form in <strong>Workflows</strong> or <strong>Forms</strong> to automate follow-ups on submit.
+                    </p>
+                  )
+                )}
+              </div>
+              {!block.data?.formId && (
+                <div>
+                  <label className={labelCls}>Start Barnabas Workflow (optional)</label>
+                  <select
+                    value={block.data?.workflowId || ''}
+                    onChange={e => updateData('workflowId', e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="">— No workflow triggered —</option>
+                    {(tools.workflows || []).map(w => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}{!w.isActive ? ' (Paused)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Automatically enroll visitors who submit this website form into a Barnabas SMS/Email workflow.
+                  </p>
+                </div>
+              )}
+              <div>
+                <label className={labelCls}>Form Purpose</label>
+                <select
+                  value={block.data?.formPurpose || 'visit'}
+                  onChange={e => updateData('formPurpose', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="visit">Plan a Visit</option>
+                  <option value="contact">Contact / Prayer Request</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Submit Button Label</label>
+                <input
+                  type="text"
+                  value={block.data?.submitLabel || 'Submit'}
+                  onChange={e => updateData('submitLabel', e.target.value)}
+                  className={inputCls}
+                />
+              </div>
             </div>
-            <div>
-              <label className={labelCls}>Form Purpose</label>
-              <select
-                value={block.data?.formPurpose || 'visit'}
-                onChange={e => updateData('formPurpose', e.target.value)}
-                className={inputCls}
-              >
-                <option value="visit">Plan a Visit</option>
-                <option value="contact">Contact / Prayer Request</option>
-                <option value="custom">Custom</option>
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>Submit Button Label</label>
-              <input
-                type="text"
-                value={block.data?.submitLabel || 'Submit'}
-                onChange={e => updateData('submitLabel', e.target.value)}
-                className={inputCls}
-              />
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {block.type === 'tool_pledge_campaign' && (() => {
           const customBtns: Array<{ id: string; label: string; href: string; style?: string; openInNewTab?: boolean }> =

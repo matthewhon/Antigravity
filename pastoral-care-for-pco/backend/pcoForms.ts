@@ -3,6 +3,12 @@ import { FieldValue, type DocumentData } from 'firebase-admin/firestore';
 import { createServerLogger } from '../services/logService.js';
 import { sendIndividualInternal } from './smsSend.js';
 import { pcoRequest } from './pcoApi.js';
+import {
+  enrollContactInFormWorkflows,
+  extractFormSubmissionContact,
+  normalizeFormFieldsList,
+  unwrapSubmissionPayload,
+} from './workflowFormEnrollment.js';
 
 // 1. GET /api/forms/:churchId
 export async function listForms(req: any, res: any) {
@@ -222,13 +228,17 @@ export async function getPublicForm(req: any, res: any) {
       console.error("Failed to fetch church logo in getPublicForm:", err);
     }
 
+    // Normalize customFields so PublicFormView, Website Studio, and church-sites
+    // always receive a consistent field array (even for legacy forms).
+    const normalizedCustomFields = normalizeFormFieldsList(data);
+
     // Return a safe subset for public view
     res.json({
       id: data.id,
       churchId: data.churchId,
       name: data.name,
       description: data.description || null,
-      customFields: data.customFields || null,
+      customFields: normalizedCustomFields.length > 0 ? normalizedCustomFields : (data.customFields || null),
       fields: data.fields,
       churchLogoUrl,
       styles: data.styles || {
@@ -246,7 +256,7 @@ export async function getPublicForm(req: any, res: any) {
 // 5. POST /api/public/form/:churchId/:formId/submit
 export async function submitForm(req: any, res: any) {
   const { churchId, formId } = req.params;
-  const submissionsData = req.body; // e.g. { firstName, lastName, email, phone, street, city, state, zip, birthday, gender }
+  const submissionsData = unwrapSubmissionPayload(req.body); // supports flat or { responses: {...} }
   
   const db = getDb();
   const log = createServerLogger(db);
@@ -328,271 +338,257 @@ export async function submitForm(req: any, res: any) {
       status: 'pending'
     });
 
-    // Check if PCO syncing is bypassed (database-only form)
-    if (formConfig.settings?.syncToPco === false) {
-      log.info(`Database-only form submission received for form ${formId}. Bypassing PCO sync.`, 'forms', { formId }, churchId);
-      await db.collection('pco_form_submissions').doc(submissionId).update({
-        status: 'success'
-      });
-      return res.json({ success: true, dbOnly: true });
-    }
+    // Extract submitted contact details once so PCO sync, SMS alerts, and Barnabas Workflows all share them.
+    const extracted = extractFormSubmissionContact(formConfig, submissionsData);
+    const {
+      firstName,
+      lastName,
+      fullName,
+      email,
+      phone,
+      middleName,
+      nickname,
+      gender,
+      birthday,
+      anniversary,
+      maritalStatus,
+      medicalNotes,
+      grade,
+      street,
+      city,
+      state,
+      zip,
+      generalNotes,
+      formSummary,
+    } = extracted;
+    const noteLines = [...extracted.noteLines];
 
-    // 2. Search PCO to find matching person (by email first, then phone)
-    let customFields = formConfig.customFields || [];
-    if (customFields.length === 0 && formConfig.fields) {
-      // Legacy fields migration in-memory
-      Object.entries(formConfig.fields).forEach(([key, f]: any) => {
-        if (f.enabled) {
-          customFields.push({
-            id: key,
-            type: key === 'interests' ? 'checkboxes' : key === 'firstTimeVisitor' ? 'checkbox_single' : key === 'medicalNotes' || key === 'notes' ? 'paragraph' : 'text',
-            label: f.customLabel || f.label,
-            required: !!f.required,
-            mapToPco: key,
-            options: key === 'interests' ? ['Connect Group', 'Serving / Volunteer', 'Baptism', 'Membership', 'Child Dedication', 'Other'] : undefined
+    const isDbOnly = formConfig.settings?.syncToPco === false;
+    let isNewPerson = false;
+    let personId: string | null = formConfig.forcedPersonId || null;
+
+    if (isDbOnly) {
+      log.info(`Database-only form submission received for form ${formId}. Bypassing PCO sync.`, 'forms', { formId }, churchId);
+    } else {
+      // 2. Search PCO to find matching person (by email first, then phone)
+      let matchedPersonId: string | null = formConfig.forcedPersonId || null;
+
+      if (!matchedPersonId && email) {
+        const emailQuery = `https://api.planningcenteronline.com/people/v2/emails?where[address]=${encodeURIComponent(email)}`;
+        const searchRes = await pcoRequest(churchId, emailQuery, 'GET');
+        if (searchRes.data && searchRes.data.length > 0) {
+          matchedPersonId = searchRes.data[0].relationships?.person?.data?.id || null;
+        }
+      }
+
+      if (!matchedPersonId && phone) {
+        const digitsOnly = phone.replace(/\D/g, '');
+        const phoneQuery = `https://api.planningcenteronline.com/people/v2/phone_numbers?where[number]=${digitsOnly}`;
+        const searchRes = await pcoRequest(churchId, phoneQuery, 'GET');
+        if (searchRes.data && searchRes.data.length > 0) {
+          matchedPersonId = searchRes.data[0].relationships?.person?.data?.id || null;
+        }
+      }
+
+      personId = matchedPersonId;
+
+      const personAttributes: any = {};
+      if (firstName) personAttributes.first_name = firstName;
+      if (lastName) personAttributes.last_name = lastName;
+      if (middleName) personAttributes.middle_name = middleName;
+      if (nickname) personAttributes.nickname = nickname;
+      if (gender) personAttributes.gender = gender;
+      if (birthday) personAttributes.birthdate = birthday;
+      if (anniversary) personAttributes.anniversary = anniversary;
+      if (medicalNotes) personAttributes.medical_notes = medicalNotes;
+      if (grade !== undefined && grade !== null && grade !== '') {
+        personAttributes.grade = parseInt(grade, 10);
+      }
+
+      if (personId) {
+        log.info(`Matching PCO user found: ${personId}. Overwriting profile.`, 'forms', { personId }, churchId);
+        await pcoRequest(
+          churchId,
+          `https://api.planningcenteronline.com/people/v2/people/${personId}`,
+          'PATCH',
+          { data: { type: 'Person', id: personId, attributes: personAttributes } }
+        );
+      } else {
+        isNewPerson = true;
+        log.info(`No matching PCO user found. Creating new profile.`, 'forms', {}, churchId);
+        const createRes = await pcoRequest(
+          churchId,
+          'https://api.planningcenteronline.com/people/v2/people',
+          'POST',
+          { data: { type: 'Person', attributes: personAttributes } }
+        );
+        personId = createRes.data?.id;
+        if (!personId) throw new Error('Failed to create person in PCO');
+      }
+
+      if (email && personId) {
+        const checkEmails = await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/emails`, 'GET');
+        const existingEmail = checkEmails.data?.find((e: any) => e.attributes?.address?.toLowerCase() === email.toLowerCase());
+        
+        if (!existingEmail) {
+          await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/emails`, 'POST', {
+            data: {
+              type: 'Email',
+              attributes: { address: email, location: 'Home' }
+            }
           });
         }
-      });
-    }
+      }
 
-    let firstName = '';
-    let lastName = '';
-    let email = '';
-    let phone = '';
-    let middleName = '';
-    let nickname = '';
-    let gender = '';
-    let birthday = '';
-    let anniversary = '';
-    let maritalStatus = '';
-    let medicalNotes = '';
-    let grade = '';
-    let street = '';
-    let city = '';
-    let state = '';
-    let zip = '';
-    
-    const noteLines: string[] = [];
-    let generalNotes = '';
+      if (phone && personId) {
+        const checkPhones = await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/phone_numbers`, 'GET');
+        const normalizedNewPhone = phone.replace(/\D/g, '');
+        const existingPhone = checkPhones.data?.find((p: any) => (p.attributes?.number || '').replace(/\D/g, '') === normalizedNewPhone);
 
-    customFields.forEach((field: any) => {
-      const val = submissionsData[field.id];
-      if (val === undefined || val === null || val === '') return;
-
-      const displayVal = Array.isArray(val) ? val.join(', ') : (typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val));
-
-      if (field.mapToPco === 'firstName') firstName = String(val).trim();
-      else if (field.mapToPco === 'lastName') lastName = String(val).trim();
-      else if (field.mapToPco === 'email') email = String(val).trim();
-      else if (field.mapToPco === 'phone') phone = String(val).trim();
-      else if (field.mapToPco === 'middleName') middleName = String(val).trim();
-      else if (field.mapToPco === 'nickname') nickname = String(val).trim();
-      else if (field.mapToPco === 'gender') gender = String(val).trim();
-      else if (field.mapToPco === 'birthday') birthday = String(val).trim();
-      else if (field.mapToPco === 'anniversary') anniversary = String(val).trim();
-      else if (field.mapToPco === 'maritalStatus') maritalStatus = String(val).trim();
-      else if (field.mapToPco === 'medicalNotes') medicalNotes = String(val).trim();
-      else if (field.mapToPco === 'grade') grade = String(val).trim();
-      else if (field.mapToPco === 'street') street = String(val).trim();
-      else if (field.mapToPco === 'city') city = String(val).trim();
-      else if (field.mapToPco === 'state') state = String(val).trim();
-      else if (field.mapToPco === 'zip') zip = String(val).trim();
-      else if (field.mapToPco === 'notes') {
-        generalNotes = String(val).trim();
-      } else {
-        if (field.type !== 'section_heading' && field.type !== 'text_block') {
-          noteLines.push(`• ${field.label}: ${displayVal}`);
+        if (!existingPhone) {
+          await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/phone_numbers`, 'POST', {
+            data: {
+              type: 'PhoneNumber',
+              attributes: { number: phone, location: 'Mobile' }
+            }
+          });
         }
       }
-    });
 
-    let matchedPersonId: string | null = formConfig.forcedPersonId || null;
+      if ((street || city || state || zip) && personId) {
+        const checkAddresses = await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/addresses`, 'GET');
+        const existingAddress = checkAddresses.data?.find((a: any) => a.attributes?.location === 'Home' || a.attributes?.primary);
 
-    if (!matchedPersonId && email) {
-      const emailQuery = `https://api.planningcenteronline.com/people/v2/emails?where[address]=${encodeURIComponent(email)}`;
-      const searchRes = await pcoRequest(churchId, emailQuery, 'GET');
-      if (searchRes.data && searchRes.data.length > 0) {
-        matchedPersonId = searchRes.data[0].relationships?.person?.data?.id || null;
-      }
-    }
-
-    if (!matchedPersonId && phone) {
-      const digitsOnly = phone.replace(/\D/g, '');
-      const phoneQuery = `https://api.planningcenteronline.com/people/v2/phone_numbers?where[number]=${digitsOnly}`;
-      const searchRes = await pcoRequest(churchId, phoneQuery, 'GET');
-      if (searchRes.data && searchRes.data.length > 0) {
-        matchedPersonId = searchRes.data[0].relationships?.person?.data?.id || null;
-      }
-    }
-
-    let isNewPerson = false;
-    let personId = matchedPersonId;
-
-    const personAttributes: any = {};
-    if (firstName) personAttributes.first_name = firstName;
-    if (lastName) personAttributes.last_name = lastName;
-    if (middleName) personAttributes.middle_name = middleName;
-    if (nickname) personAttributes.nickname = nickname;
-    if (gender) personAttributes.gender = gender;
-    if (birthday) personAttributes.birthdate = birthday;
-    if (anniversary) personAttributes.anniversary = anniversary;
-    if (medicalNotes) personAttributes.medical_notes = medicalNotes;
-    if (grade !== undefined && grade !== null && grade !== '') {
-      personAttributes.grade = parseInt(grade, 10);
-    }
-
-    if (personId) {
-      log.info(`Matching PCO user found: ${personId}. Overwriting profile.`, 'forms', { personId }, churchId);
-      await pcoRequest(
-        churchId,
-        `https://api.planningcenteronline.com/people/v2/people/${personId}`,
-        'PATCH',
-        { data: { type: 'Person', id: personId, attributes: personAttributes } }
-      );
-    } else {
-      isNewPerson = true;
-      log.info(`No matching PCO user found. Creating new profile.`, 'forms', {}, churchId);
-      const createRes = await pcoRequest(
-        churchId,
-        'https://api.planningcenteronline.com/people/v2/people',
-        'POST',
-        { data: { type: 'Person', attributes: personAttributes } }
-      );
-      personId = createRes.data?.id;
-      if (!personId) throw new Error('Failed to create person in PCO');
-    }
-
-    if (email && personId) {
-      const checkEmails = await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/emails`, 'GET');
-      const existingEmail = checkEmails.data?.find((e: any) => e.attributes?.address?.toLowerCase() === email.toLowerCase());
-      
-      if (!existingEmail) {
-        await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/emails`, 'POST', {
+        const addressPayload = {
           data: {
-            type: 'Email',
-            attributes: { address: email, location: 'Home' }
-          }
-        });
-      }
-    }
-
-    if (phone && personId) {
-      const checkPhones = await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/phone_numbers`, 'GET');
-      const normalizedNewPhone = phone.replace(/\D/g, '');
-      const existingPhone = checkPhones.data?.find((p: any) => (p.attributes?.number || '').replace(/\D/g, '') === normalizedNewPhone);
-
-      if (!existingPhone) {
-        await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/phone_numbers`, 'POST', {
-          data: {
-            type: 'PhoneNumber',
-            attributes: { number: phone, location: 'Mobile' }
-          }
-        });
-      }
-    }
-
-    if ((street || city || state || zip) && personId) {
-      const checkAddresses = await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/addresses`, 'GET');
-      const existingAddress = checkAddresses.data?.find((a: any) => a.attributes?.location === 'Home' || a.attributes?.primary);
-
-      const addressPayload = {
-        data: {
-          type: 'Address',
-          attributes: {
-            street_line_1: street || '',
-            city: city || '',
-            state: state || '',
-            zip: zip || '',
-            location: 'Home',
-            primary: true
-          }
-        }
-      };
-
-      if (existingAddress) {
-        await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/addresses/${existingAddress.id}`, 'PATCH', addressPayload);
-      } else {
-        await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/addresses`, 'POST', addressPayload);
-      }
-    }
-
-    if (formConfig.actions?.addToGroupId && personId) {
-      try {
-        const groupId = formConfig.actions.addToGroupId;
-        await pcoRequest(churchId, `https://api.planningcenteronline.com/groups/v2/groups/${groupId}/memberships`, 'POST', {
-          data: {
-            type: 'Membership',
-            relationships: {
-              person: { data: { type: 'Person', id: personId } }
-            }
-          }
-        });
-        log.info(`Added person ${personId} to PCO group ${groupId}`, 'forms', { personId, groupId }, churchId);
-      } catch (grpErr: any) {
-        log.warn(`Failed to auto-add user to Group: ${grpErr.message}`, 'forms', { personId }, churchId);
-      }
-    }
-
-    if (formConfig.actions?.enrollInWorkflowId && personId) {
-      try {
-        const workflowId = formConfig.actions.enrollInWorkflowId;
-        await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/workflows/${workflowId}/cards`, 'POST', {
-          data: {
-            type: 'Card',
-            relationships: {
-              person: { data: { type: 'Person', id: personId } }
-            }
-          }
-        });
-        log.info(`Enrolled person ${personId} in PCO workflow ${workflowId}`, 'forms', { personId, workflowId }, churchId);
-      } catch (wfErr: any) {
-        log.warn(`Failed to auto-enroll user in Workflow: ${wfErr.message}`, 'forms', { personId }, churchId);
-      }
-    }
-
-    if (medicalNotes) {
-      noteLines.push(`• Medical Notes & Allergies: ${medicalNotes}`);
-    }
-    if (maritalStatus) {
-      noteLines.push(`• Marital Status: ${maritalStatus}`);
-    }
-    if (generalNotes) {
-      noteLines.push('\nComments / Prayer Requests:');
-      noteLines.push(generalNotes);
-    }
-
-    if ((noteLines.length > 0 || generalNotes) && personId) {
-      try {
-        const noteBody = `Form Submission: ${formConfig.name}\n\n${noteLines.join('\n')}`;
-        const notePayload: any = {
-          data: {
-            type: 'Note',
+            type: 'Address',
             attributes: {
-              note: noteBody
+              street_line_1: street || '',
+              city: city || '',
+              state: state || '',
+              zip: zip || '',
+              location: 'Home',
+              primary: true
             }
           }
         };
 
-        if (formConfig.actions?.noteCategoryId) {
-          notePayload.data.relationships = {
-            note_category: {
-              data: {
-                type: 'NoteCategory',
-                id: formConfig.actions.noteCategoryId
+        if (existingAddress) {
+          await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/addresses/${existingAddress.id}`, 'PATCH', addressPayload);
+        } else {
+          await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/people/${personId}/addresses`, 'POST', addressPayload);
+        }
+      }
+
+      if (formConfig.actions?.addToGroupId && personId) {
+        try {
+          const groupId = formConfig.actions.addToGroupId;
+          await pcoRequest(churchId, `https://api.planningcenteronline.com/groups/v2/groups/${groupId}/memberships`, 'POST', {
+            data: {
+              type: 'Membership',
+              relationships: {
+                person: { data: { type: 'Person', id: personId } }
+              }
+            }
+          });
+          log.info(`Added person ${personId} to PCO group ${groupId}`, 'forms', { personId, groupId }, churchId);
+        } catch (grpErr: any) {
+          log.warn(`Failed to auto-add user to Group: ${grpErr.message}`, 'forms', { personId }, churchId);
+        }
+      }
+
+      if (formConfig.actions?.enrollInWorkflowId && personId) {
+        try {
+          const workflowId = formConfig.actions.enrollInWorkflowId;
+          await pcoRequest(churchId, `https://api.planningcenteronline.com/people/v2/workflows/${workflowId}/cards`, 'POST', {
+            data: {
+              type: 'Card',
+              relationships: {
+                person: { data: { type: 'Person', id: personId } }
+              }
+            }
+          });
+          log.info(`Enrolled person ${personId} in PCO workflow ${workflowId}`, 'forms', { personId, workflowId }, churchId);
+        } catch (wfErr: any) {
+          log.warn(`Failed to auto-enroll user in Workflow: ${wfErr.message}`, 'forms', { personId }, churchId);
+        }
+      }
+
+      if (medicalNotes) {
+        noteLines.push(`• Medical Notes & Allergies: ${medicalNotes}`);
+      }
+      if (maritalStatus) {
+        noteLines.push(`• Marital Status: ${maritalStatus}`);
+      }
+      if (generalNotes) {
+        noteLines.push('\nComments / Prayer Requests:');
+        noteLines.push(generalNotes);
+      }
+
+      if ((noteLines.length > 0 || generalNotes) && personId) {
+        try {
+          const noteBody = `Form Submission: ${formConfig.name}\n\n${noteLines.join('\n')}`;
+          const notePayload: any = {
+            data: {
+              type: 'Note',
+              attributes: {
+                note: noteBody
               }
             }
           };
-        }
 
-        await pcoRequest(
-          churchId, 
-          `https://api.planningcenteronline.com/people/v2/people/${personId}/notes`, 
-          'POST', 
-          notePayload
-        );
-        log.info(`Wrote submission note to PCO person ${personId}`, 'forms', { personId }, churchId);
-      } catch (noteErr: any) {
-        log.warn(`Failed to write PCO profile note: ${noteErr.message}`, 'forms', { personId }, churchId);
+          if (formConfig.actions?.noteCategoryId) {
+            notePayload.data.relationships = {
+              note_category: {
+                data: {
+                  type: 'NoteCategory',
+                  id: formConfig.actions.noteCategoryId
+                }
+              }
+            };
+          }
+
+          await pcoRequest(
+            churchId, 
+            `https://api.planningcenteronline.com/people/v2/people/${personId}/notes`, 
+            'POST', 
+            notePayload
+          );
+          log.info(`Wrote submission note to PCO person ${personId}`, 'forms', { personId }, churchId);
+        } catch (noteErr: any) {
+          log.warn(`Failed to write PCO profile note: ${noteErr.message}`, 'forms', { personId }, churchId);
+        }
+      }
+    }
+
+    // Trigger matching Barnabas Workflows (works for both PCO-synced and database-only forms!)
+    let enrolledWorkflowIds: string[] = [];
+    if (!formId.startsWith('ius_')) {
+      try {
+        const directWorkflowIds = formConfig.actions?.enrollInBarnabasWorkflowId
+          ? [formConfig.actions.enrollInBarnabasWorkflowId]
+          : [];
+        const wfRes = await enrollContactInFormWorkflows(db, log, {
+          churchId,
+          formId,
+          formName: formConfig.name || 'Church Form',
+          submissionId,
+          firstName,
+          lastName,
+          fullName,
+          email,
+          phone,
+          city,
+          state,
+          birthday: birthday || null,
+          anniversary: anniversary || null,
+          personId,
+          formSummary,
+          directWorkflowIds,
+        });
+        enrolledWorkflowIds = wfRes.enrolledWorkflowIds;
+      } catch (wfErr: any) {
+        log.warn(`Failed to trigger Barnabas workflow(s) for form ${formId}: ${wfErr.message}`, 'forms', { formId }, churchId);
       }
     }
 
@@ -600,6 +596,7 @@ export async function submitForm(req: any, res: any) {
     await db.collection('pco_form_submissions').doc(submissionId).update({
       matchedPersonId: personId || null,
       isNewPerson,
+      enrolledWorkflowIds,
       status: 'success'
     });
 
@@ -701,7 +698,7 @@ export async function submitForm(req: any, res: any) {
       }
     }
 
-    res.json({ success: true, personId, isNewPerson });
+    res.json({ success: true, personId, isNewPerson, dbOnly: isDbOnly, enrolledWorkflowIds });
   } catch (e: any) {
     log.error(`Form submission error: ${e.message}`, 'forms', { formId }, churchId);
     

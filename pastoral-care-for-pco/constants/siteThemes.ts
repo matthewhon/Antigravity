@@ -9,7 +9,53 @@
  *   4. Sermon & Event Section Rhythm
  *   5. Typography & Palette Personality (including mixed display/script/serif accents)
  */
-import type { SiteBlock, SiteBlockType, SiteBrandConfig, SiteThemeId } from '../types/siteBuilder';
+import type {
+  ServiceTimesMapLayout,
+  SiteBlock,
+  SiteBlockType,
+  SiteBrandConfig,
+  SiteColorOverrides,
+  SiteThemeId,
+} from '../types/siteBuilder';
+
+export interface ServiceTimesMapLayoutOption {
+  id: ServiceTimesMapLayout;
+  label: string;
+  description: string;
+}
+
+export const SERVICE_TIMES_MAP_LAYOUTS: ServiceTimesMapLayoutOption[] = [
+  {
+    id: 'split_cards',
+    label: 'Classic Split',
+    description: 'Side-by-side info card and map',
+  },
+  {
+    id: 'map_backdrop',
+    label: 'Map Overlay',
+    description: 'Full-width map with floating card',
+  },
+  {
+    id: 'stacked_banner',
+    label: 'Times Strip + Map',
+    description: 'Horizontal time tiles above wide map',
+  },
+  {
+    id: 'dark_spotlight',
+    label: 'Dark Spotlight',
+    description: 'High-contrast dark band with split map',
+  },
+  {
+    id: 'editorial_rows',
+    label: 'Editorial Rows',
+    description: 'Unboxed hairline schedule & side map',
+  },
+  {
+    id: 'bento_campus',
+    label: 'Bento Campus',
+    description: 'Modular times, location, kids & map tiles',
+  },
+];
 
 export type CanonicalSiteThemeId =
   | 'beacon'
@@ -761,17 +807,301 @@ export function getThemeGoogleFontsUrl(themeId?: SiteThemeId | string): string {
   return `https://fonts.googleapis.com/css2?${theme.googleFontsQuery}&display=swap`;
 }
 
+export interface SiteColorPreset {
+  id: string;
+  name: string;
+  swatches: [string, string, string];
+  colors: Required<Pick<SiteColorOverrides, 'primary' | 'accent' | 'background' | 'surface' | 'footerBg'>>;
+}
+
+export const SITE_COLOR_PRESETS: SiteColorPreset[] = [
+  {
+    id: 'navy_gold',
+    name: 'Navy & Gold',
+    swatches: ['#1B365D', '#C6933A', '#FAF8F3'],
+    colors: {
+      primary: '#1B365D',
+      accent: '#C6933A',
+      background: '#FAF8F3',
+      surface: '#FFFFFF',
+      footerBg: '#14233B',
+    },
+  },
+  {
+    id: 'forest_terracotta',
+    name: 'Forest & Terracotta',
+    swatches: ['#B85D3B', '#2F5D46', '#F6F3EC'],
+    colors: {
+      primary: '#B85D3B',
+      accent: '#2F5D46',
+      background: '#F6F3EC',
+      surface: '#FFFFFF',
+      footerBg: '#1E3228',
+    },
+  },
+  {
+    id: 'slate_coral',
+    name: 'Slate & Coral',
+    swatches: ['#E85D4A', '#1B2A38', '#F7F6F2'],
+    colors: {
+      primary: '#E85D4A',
+      accent: '#1B2A38',
+      background: '#F7F6F2',
+      surface: '#FFFFFF',
+      footerBg: '#1B2A38',
+    },
+  },
+  {
+    id: 'royal_clean',
+    name: 'Royal Blue',
+    swatches: ['#2563EB', '#0EA5E9', '#F8FAFC'],
+    colors: {
+      primary: '#2563EB',
+      accent: '#0EA5E9',
+      background: '#F8FAFC',
+      surface: '#FFFFFF',
+      footerBg: '#0F172A',
+    },
+  },
+  {
+    id: 'navy_amber',
+    name: 'Navy & Amber',
+    swatches: ['#172B3A', '#E2A03F', '#FAF8F3'],
+    colors: {
+      primary: '#172B3A',
+      accent: '#E2A03F',
+      background: '#FAF8F3',
+      surface: '#FFFFFF',
+      footerBg: '#172B3A',
+    },
+  },
+  {
+    id: 'coastal_teal',
+    name: 'Coastal Teal',
+    swatches: ['#189AA7', '#2563EB', '#F8FAFB'],
+    colors: {
+      primary: '#189AA7',
+      accent: '#2563EB',
+      background: '#F8FAFB',
+      surface: '#FFFFFF',
+      footerBg: '#1C242B',
+    },
+  },
+  {
+    id: 'burgundy_cream',
+    name: 'Burgundy & Cream',
+    swatches: ['#8B2635', '#C99A49', '#FAF6F2'],
+    colors: {
+      primary: '#8B2635',
+      accent: '#C99A49',
+      background: '#FAF6F2',
+      surface: '#FFFFFF',
+      footerBg: '#2C181C',
+    },
+  },
+  {
+    id: 'midnight_dark',
+    name: 'Midnight Dark',
+    swatches: ['#3B82F6', '#D4FF2A', '#111216'],
+    colors: {
+      primary: '#3B82F6',
+      accent: '#D4FF2A',
+      background: '#111216',
+      surface: '#1C1D22',
+      footerBg: '#090A0D',
+    },
+  },
+];
+
+function normalizeHex(raw?: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const [, r, g, b] = trimmed;
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return null;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map(v => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function contrastTextColor(bgHex: string, darkColor = '#111827', lightColor = '#FFFFFF'): string {
+  return contrastRatio(bgHex, lightColor) >= contrastRatio(bgHex, darkColor) ? lightColor : darkColor;
+}
+
+function mixHex(hexA: string, hexB: string, weightB: number): string {
+  const [r1, g1, b1] = hexToRgb(hexA);
+  const [r2, g2, b2] = hexToRgb(hexB);
+  const w = Math.max(0, Math.min(1, weightB));
+  const toHex = (n: number) => Math.round(n).toString(16).padStart(2, '0').toUpperCase();
+  return `#${toHex(r1 + (r2 - r1) * w)}${toHex(g1 + (g2 - g1) * w)}${toHex(b1 + (b2 - b1) * w)}`;
+}
+
+export interface ResolvedSiteColors {
+  bg: string;
+  surface: string;
+  surfaceAlt: string;
+  border: string;
+  text: string;
+  muted: string;
+  primary: string;
+  primaryFg: string;
+  accent: string;
+  accentFg: string;
+  announcementBg: string;
+  announcementFg: string;
+  headerBg: string;
+  headerFg: string;
+  footerBg: string;
+  footerFg: string;
+}
+
+export function hasCustomSiteColors(brand?: Partial<SiteBrandConfig>): boolean {
+  const ov = brand?.colorOverrides;
+  if (!ov) return false;
+  return Boolean(
+    normalizeHex(ov.primary) ||
+      normalizeHex(ov.accent) ||
+      normalizeHex(ov.background) ||
+      normalizeHex(ov.surface) ||
+      normalizeHex(ov.footerBg) ||
+      normalizeHex(ov.text)
+  );
+}
+
+export function resolveSiteThemeColors(
+  themeId?: SiteThemeId | string,
+  brand?: Partial<SiteBrandConfig>
+): ResolvedSiteColors {
+  const theme = getSiteTheme(themeId);
+  const ov = brand?.colorOverrides;
+
+  const ovPrimary = normalizeHex(ov?.primary);
+  const ovAccent = normalizeHex(ov?.accent);
+  const ovBg = normalizeHex(ov?.background);
+  const ovSurface = normalizeHex(ov?.surface);
+  const ovFooterBg = normalizeHex(ov?.footerBg);
+  const ovText = normalizeHex(ov?.text);
+
+  const primary =
+    ovPrimary ||
+    (theme.id === 'beacon' ? normalizeHex(brand?.primaryColor) : null) ||
+    theme.tokens.defaultPrimary;
+  const primaryFg =
+    ovPrimary || (theme.id === 'beacon' && normalizeHex(brand?.primaryColor))
+      ? contrastTextColor(primary)
+      : theme.tokens.primaryFg;
+
+  const accent = ovAccent || theme.tokens.accent;
+  const accentFg = contrastTextColor(accent, '#172B3A', '#FFFFFF');
+
+  const bg = ovBg || theme.tokens.bg;
+  const bgIsDark = relativeLuminance(bg) < 0.22;
+
+  const surface =
+    ovSurface ||
+    (ovBg ? (bgIsDark ? mixHex(bg, '#FFFFFF', 0.07) : '#FFFFFF') : theme.tokens.surface);
+  const surfaceAlt = ovBg
+    ? bgIsDark
+      ? mixHex(bg, '#FFFFFF', 0.045)
+      : mixHex(bg, '#000000', 0.045)
+    : theme.tokens.surfaceAlt;
+
+  const text =
+    ovText || (ovBg ? (bgIsDark ? '#F8FAFC' : '#18212B') : theme.tokens.text);
+  const muted = ovText || ovBg ? mixHex(text, bg, 0.36) : theme.tokens.muted;
+  const border =
+    ovBg || ovSurface || ovText
+      ? mixHex(text, bg, bgIsDark ? 0.8 : 0.86)
+      : theme.tokens.border;
+
+  const footerBg = ovFooterBg || theme.tokens.footerBg;
+  const footerFg = ovFooterBg
+    ? contrastTextColor(footerBg, '#111827', '#F8FAFC')
+    : theme.tokens.footerFg;
+
+  let announcementBg = theme.tokens.announcementBg;
+  if (ovFooterBg && theme.tokens.announcementBg.toUpperCase() === theme.tokens.footerBg.toUpperCase()) {
+    announcementBg = footerBg;
+  } else if (
+    ovPrimary &&
+    theme.tokens.announcementBg.toUpperCase() === theme.tokens.defaultPrimary.toUpperCase()
+  ) {
+    announcementBg = primary;
+  }
+  const announcementFg =
+    announcementBg.toUpperCase() !== theme.tokens.announcementBg.toUpperCase()
+      ? contrastTextColor(announcementBg)
+      : theme.tokens.announcementFg;
+
+  const headerBg =
+    theme.tokens.headerBg === 'primary'
+      ? primary
+      : theme.tokens.headerBg === 'dark'
+      ? footerBg
+      : theme.tokens.headerBg === 'bg'
+      ? bg
+      : surface;
+
+  const headerChanged =
+    (theme.tokens.headerBg === 'primary' && primary !== theme.tokens.defaultPrimary) ||
+    (theme.tokens.headerBg === 'dark' && Boolean(ovFooterBg)) ||
+    (theme.tokens.headerBg === 'bg' && Boolean(ovBg)) ||
+    (theme.tokens.headerBg === 'surface' && Boolean(ovSurface || ovBg));
+  const headerFg = headerChanged
+    ? contrastTextColor(headerBg, '#111827', '#FFFFFF')
+    : theme.tokens.headerFg;
+
+  return {
+    bg,
+    surface,
+    surfaceAlt,
+    border,
+    text,
+    muted,
+    primary,
+    primaryFg,
+    accent,
+    accentFg,
+    announcementBg,
+    announcementFg,
+    headerBg,
+    headerFg,
+    footerBg,
+    footerFg,
+  };
+}
+
 export function getSiteThemeCssVars(
   themeId?: SiteThemeId | string,
   brand?: Partial<SiteBrandConfig>
 ): Record<string, string> {
   const theme = getSiteTheme(themeId);
-  // For ultra-opinionated palettes (Revival, Monolith, Editorial, Table, Cathedral, Stillwater, Meadow, Cornerstone),
-  // prefer the theme's signature default primary unless user explicitly customized a non-default brand color.
-  const useBrandColor =
-    brand?.primaryColor &&
-    theme.id === 'beacon';
-  const primary = useBrandColor ? brand!.primaryColor! : theme.tokens.defaultPrimary;
+  const colors = resolveSiteThemeColors(themeId, brand);
 
   const radiusOverride =
     theme.tokens.cardRadius === '0px'
@@ -782,31 +1112,23 @@ export function getSiteThemeCssVars(
       ? { card: '24px', btn: '9999px' }
       : null;
 
-  const headerBgValue =
-    theme.tokens.headerBg === 'primary'
-      ? primary
-      : theme.tokens.headerBg === 'dark'
-      ? theme.tokens.footerBg
-      : theme.tokens.headerBg === 'bg'
-      ? theme.tokens.bg
-      : theme.tokens.surface;
-
   return {
-    '--site-bg': theme.tokens.bg,
-    '--site-surface': theme.tokens.surface,
-    '--site-surface-alt': theme.tokens.surfaceAlt,
-    '--site-border': theme.tokens.border,
-    '--site-text': theme.tokens.text,
-    '--site-muted': theme.tokens.muted,
-    '--site-primary': primary,
-    '--site-primary-fg': theme.tokens.primaryFg,
-    '--site-accent': theme.tokens.accent,
-    '--site-ann-bg': theme.tokens.announcementBg,
-    '--site-ann-fg': theme.tokens.announcementFg,
-    '--site-header-bg': headerBgValue,
-    '--site-header-fg': theme.tokens.headerFg,
-    '--site-footer-bg': theme.tokens.footerBg,
-    '--site-footer-fg': theme.tokens.footerFg,
+    '--site-bg': colors.bg,
+    '--site-surface': colors.surface,
+    '--site-surface-alt': colors.surfaceAlt,
+    '--site-border': colors.border,
+    '--site-text': colors.text,
+    '--site-muted': colors.muted,
+    '--site-primary': colors.primary,
+    '--site-primary-fg': colors.primaryFg,
+    '--site-accent': colors.accent,
+    '--site-accent-fg': colors.accentFg,
+    '--site-ann-bg': colors.announcementBg,
+    '--site-ann-fg': colors.announcementFg,
+    '--site-header-bg': colors.headerBg,
+    '--site-header-fg': colors.headerFg,
+    '--site-footer-bg': colors.footerBg,
+    '--site-footer-fg': colors.footerFg,
     '--site-font-heading': brand?.headingFont || theme.tokens.headingFont,
     '--site-font-body': brand?.bodyFont || theme.tokens.bodyFont,
     '--site-font-accent': theme.tokens.accentFont || brand?.headingFont || theme.tokens.headingFont,
@@ -931,8 +1253,12 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'We would love to meet you and your family this weekend.',
       variant: 'alt',
       data: {
+        layout: 'split_cards',
         showMap: true,
+        mapHeight: 'standard',
+        showExpectNote: true,
         primaryCta: { label: 'Plan Your Visit', href: '/visit', style: 'primary' },
+        directionsLabel: 'Get Directions',
       },
     }),
   },

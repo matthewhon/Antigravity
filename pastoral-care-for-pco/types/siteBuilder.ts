@@ -63,6 +63,14 @@ export type NativeToolBlockType =
 
 export type SiteBlockType = ContentBlockType | NativeToolBlockType;
 
+export type ServiceTimesMapLayout =
+  | 'split_cards'
+  | 'map_backdrop'
+  | 'stacked_banner'
+  | 'dark_spotlight'
+  | 'editorial_rows'
+  | 'bento_campus';
+
 export interface SiteCta {
   label: string;
   href: string;
@@ -163,6 +171,15 @@ export interface SitePage {
   updatedAt: string;
 }
 
+export interface SiteColorOverrides {
+  primary?: string;
+  accent?: string;
+  background?: string;
+  surface?: string;
+  footerBg?: string;
+  text?: string;
+}
+
 export interface SiteBrandConfig {
   churchName: string;
   tagline?: string;
@@ -171,6 +188,8 @@ export interface SiteBrandConfig {
   faviconUrl?: string;
   primaryColor: string;
   accentColor?: string;
+  /** Optional custom palette overrides applied across all 15 templates */
+  colorOverrides?: SiteColorOverrides;
   headingFont?: string;
   bodyFont?: string;
   borderRadius?: 'sharp' | 'rounded' | 'pill';

@@ -24,6 +24,8 @@ export interface MergeTagExtraContext {
     eventLink?: string;
     registrantCount?: number | string;
     unsubscribeLink?: string;
+    formName?: string;
+    formSummary?: string;
 }
 
 function formatUsPhone(raw: string): string {
@@ -94,7 +96,9 @@ export function resolveMergeTags(
         .replace(/\{eventName\}|\{event_name\}/gi, extra?.eventName || '')
         .replace(/\{eventLink\}|\{registrationLink\}/gi, extra?.eventLink || '')
         .replace(/\{registrantCount\}|\{registrant_count\}/gi, extra?.registrantCount !== undefined ? String(extra.registrantCount) : '')
-        .replace(/\{unsubscribeLink\}|\{unsubscribe_link\}/gi, extra?.unsubscribeLink || '');
+        .replace(/\{unsubscribeLink\}|\{unsubscribe_link\}/gi, extra?.unsubscribeLink || '')
+        .replace(/\{formName\}|\{form_name\}/gi, extra?.formName || '')
+        .replace(/\{formSummary\}|\{form_summary\}/gi, extra?.formSummary || '');
 
     // Resolve tenant custom variables `{custom.<key>}` (never collides with global tags)
     const customVars: { key: string; value: string }[] = Array.isArray(church?.customVariables)

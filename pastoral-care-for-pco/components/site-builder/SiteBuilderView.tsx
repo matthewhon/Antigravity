@@ -94,13 +94,17 @@ import {
   getSiteTheme,
   getSiteThemeCssVars,
   getThemeGoogleFontsUrl,
+  hasCustomSiteColors,
+  resolveSiteThemeColors,
   resolveSiteThemeId,
   SITE_BLOCK_CATALOG,
+  SITE_COLOR_PRESETS,
   SITE_THEME_LIST,
 } from '../../constants/siteThemes';
 import type {
   ChurchSiteConfig,
   SiteBlock,
+  SiteColorOverrides,
   SiteFooterColumn,
   SiteNavItem,
   SitePage,
@@ -315,6 +319,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   });
   const [blockSearch, setBlockSearch] = useState('');
   const [openToolGroups, setOpenToolGroups] = useState<Record<string, boolean>>({});
+  const [hexDrafts, setHexDrafts] = useState<Record<string, string>>({});
+  const colorSaveTimerRef = useRef<number | null>(null);
   const [snapshots, setSnapshots] = useState<Array<{ version: number; publishedAt: string; themeId: string; pageCount: number }>>([]);
   const [platformMeta, setPlatformMeta] = useState({
     subdomainBase: 'barnabassites.com',
@@ -460,6 +466,30 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     },
     [churchId]
   );
+
+  const scheduleBrandSave = useCallback(
+    (nextBrand: ChurchSiteConfig['brand'], immediate = false) => {
+      if (colorSaveTimerRef.current) {
+        window.clearTimeout(colorSaveTimerRef.current);
+        colorSaveTimerRef.current = null;
+      }
+      if (immediate) {
+        persistConfigPatch({ brand: nextBrand });
+      } else {
+        colorSaveTimerRef.current = window.setTimeout(() => {
+          colorSaveTimerRef.current = null;
+          persistConfigPatch({ brand: nextBrand });
+        }, 250);
+      }
+    },
+    [persistConfigPatch]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (colorSaveTimerRef.current) window.clearTimeout(colorSaveTimerRef.current);
+    };
+  }, []);
 
   const commitPageBlocks = (nextBlocks: SiteBlock[], recordHistory = true) => {
     if (!activePage) return;
@@ -1776,12 +1806,294 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               />
             )}
 
-            {leftTab === 'design' && (
+            {leftTab === 'design' && (() => {
+              const resolvedColors = resolveSiteThemeColors(config.themeId, config.brand);
+              const customColorsActive = hasCustomSiteColors(config.brand);
+              const currentOv = config.brand.colorOverrides || {};
+              const scannedPrimary =
+                /^#[0-9a-fA-F]{6}$/.test((config.brand.primaryColor || '').trim())
+                  ? config.brand.primaryColor.trim().toUpperCase()
+                  : '';
+
+              const applyColorOverride = (
+                key: keyof SiteColorOverrides,
+                hex: string,
+                immediate = false
+              ) => {
+                const upper = hex.toUpperCase();
+                const nextOv: SiteColorOverrides = { ...currentOv, [key]: upper };
+                const nextBrand: ChurchSiteConfig['brand'] = {
+                  ...config.brand,
+                  ...(key === 'primary' ? { primaryColor: upper } : {}),
+                  ...(key === 'accent' ? { accentColor: upper } : {}),
+                  colorOverrides: nextOv,
+                };
+                setConfig({ ...config, brand: nextBrand });
+                scheduleBrandSave(nextBrand, immediate);
+              };
+
+              const clearSingleColor = (key: keyof SiteColorOverrides) => {
+                const nextOv: SiteColorOverrides = { ...currentOv };
+                delete nextOv[key];
+                const hasAny = Object.keys(nextOv).length > 0;
+                const nextBrand: ChurchSiteConfig['brand'] = { ...config.brand };
+                if (hasAny) nextBrand.colorOverrides = nextOv;
+                else delete nextBrand.colorOverrides;
+                setHexDrafts(prev => {
+                  const copy = { ...prev };
+                  delete copy[key];
+                  return copy;
+                });
+                setConfig({ ...config, brand: nextBrand });
+                scheduleBrandSave(nextBrand, true);
+              };
+
+              const resetAllColors = () => {
+                const nextBrand: ChurchSiteConfig['brand'] = { ...config.brand };
+                delete nextBrand.colorOverrides;
+                setHexDrafts({});
+                setConfig({ ...config, brand: nextBrand });
+                scheduleBrandSave(nextBrand, true);
+              };
+
+              const applyPreset = (colors: SiteColorOverrides) => {
+                const nextBrand: ChurchSiteConfig['brand'] = {
+                  ...config.brand,
+                  ...(colors.primary ? { primaryColor: colors.primary } : {}),
+                  ...(colors.accent ? { accentColor: colors.accent } : {}),
+                  colorOverrides: { ...colors },
+                };
+                setHexDrafts({});
+                setConfig({ ...config, brand: nextBrand });
+                scheduleBrandSave(nextBrand, true);
+              };
+
+              const colorFields: Array<{
+                key: keyof SiteColorOverrides;
+                label: string;
+                hint: string;
+                value: string;
+              }> = [
+                { key: 'primary', label: 'Primary', hint: 'Buttons, links, Give CTA', value: resolvedColors.primary },
+                { key: 'accent', label: 'Accent', hint: 'Badges, highlights, banners', value: resolvedColors.accent },
+                { key: 'background', label: 'Page Background', hint: 'Main canvas tone', value: resolvedColors.bg },
+                { key: 'surface', label: 'Card Surface', hint: 'Cards, menus & panels', value: resolvedColors.surface },
+                { key: 'footerBg', label: 'Dark Band & Footer', hint: 'Footer, dark bars & headers', value: resolvedColors.footerBg },
+                { key: 'text', label: 'Main Text', hint: 'Headings & body copy', value: resolvedColors.text },
+              ];
+
+              return (
               <div className="space-y-5">
+                {/* ── Customizable Colors & Palettes (Works Across All 15 Designs) ── */}
+                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Palette size={13} className="text-indigo-600 dark:text-indigo-400" />
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        Design Colors
+                      </span>
+                    </div>
+                    {customColorsActive ? (
+                      <button
+                        type="button"
+                        onClick={resetAllColors}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 dark:hover:bg-indigo-900 transition"
+                        title={`Reset colors back to ${activeThemeDef.name} defaults`}
+                      >
+                        <RefreshCw size={10} /> Reset
+                      </button>
+                    ) : (
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        {activeThemeDef.name} defaults
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Quick 1-Click Color Palettes */}
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Quick Palettes
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {SITE_COLOR_PRESETS.map(preset => {
+                        const isMatch =
+                          customColorsActive &&
+                          resolvedColors.primary.toUpperCase() === preset.colors.primary.toUpperCase() &&
+                          resolvedColors.accent.toUpperCase() === preset.colors.accent.toUpperCase() &&
+                          resolvedColors.bg.toUpperCase() === preset.colors.background.toUpperCase();
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => applyPreset(preset.colors)}
+                            className={`px-2 py-1.5 rounded-lg border text-left transition flex items-center gap-1.5 ${
+                              isMatch
+                                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60'
+                                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
+                            }`}
+                          >
+                            <span className="flex items-center -space-x-1 shrink-0">
+                              {preset.swatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  className="w-3 h-3 rounded-full border border-black/15"
+                                  style={{ background: hex }}
+                                />
+                              ))}
+                            </span>
+                            <span className="text-[10px] font-bold truncate">{preset.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {scannedPrimary &&
+                      scannedPrimary !== resolvedColors.primary.toUpperCase() && (
+                        <button
+                          type="button"
+                          onClick={() => applyColorOverride('primary', scannedPrimary, true)}
+                          className="mt-2 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-400 text-[10px] font-bold flex items-center justify-center gap-1.5 transition"
+                        >
+                          <span
+                            className="w-3 h-3 rounded-full border border-black/15 shrink-0"
+                            style={{ background: scannedPrimary }}
+                          />
+                          <span>Apply church brand color ({scannedPrimary})</span>
+                        </button>
+                      )}
+                  </div>
+
+                  {/* Individual Color Pickers */}
+                  <div className="space-y-2 pt-1 border-t border-slate-200 dark:border-slate-800">
+                    {colorFields.map(field => {
+                      const isOverridden = Boolean(currentOv[field.key]);
+                      const textVal = hexDrafts[field.key] ?? field.value;
+                      return (
+                        <div key={field.key} className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                              <span className="truncate">{field.label}</span>
+                              {isOverridden && (
+                                <button
+                                  type="button"
+                                  onClick={() => clearSingleColor(field.key)}
+                                  title={`Reset ${field.label} to template default`}
+                                  className="text-slate-400 hover:text-indigo-600 p-0.5"
+                                >
+                                  <X size={10} />
+                                </button>
+                              )}
+                            </div>
+                            <div className="text-[9px] text-slate-400 truncate">{field.hint}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <input
+                              type="color"
+                              aria-label={`${field.label} color`}
+                              value={field.value}
+                              onChange={e => {
+                                const val = e.target.value.toUpperCase();
+                                setHexDrafts(prev => {
+                                  if (!(field.key in prev)) return prev;
+                                  const copy = { ...prev };
+                                  delete copy[field.key];
+                                  return copy;
+                                });
+                                applyColorOverride(field.key, val, false);
+                              }}
+                              className="w-7 h-7 rounded-md border border-slate-300 dark:border-slate-700 cursor-pointer bg-transparent p-0.5"
+                            />
+                            <input
+                              type="text"
+                              aria-label={`${field.label} hex code`}
+                              value={textVal}
+                              onChange={e => {
+                                const raw = e.target.value;
+                                setHexDrafts(prev => ({ ...prev, [field.key]: raw }));
+                                if (/^#[0-9a-fA-F]{6}$/.test(raw.trim())) {
+                                  applyColorOverride(field.key, raw.trim(), false);
+                                }
+                              }}
+                              onBlur={() => {
+                                const raw = (hexDrafts[field.key] || '').trim();
+                                setHexDrafts(prev => {
+                                  const copy = { ...prev };
+                                  delete copy[field.key];
+                                  return copy;
+                                });
+                                if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+                                  applyColorOverride(field.key, raw, true);
+                                } else if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
+                                  const [, r, g, b] = raw;
+                                  applyColorOverride(field.key, `#${r}${r}${g}${g}${b}${b}`, true);
+                                }
+                              }}
+                              className="w-[74px] px-1.5 py-1 text-[10px] font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 uppercase"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Corner Style Selector */}
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Corner Style
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {([
+                        { id: undefined, label: 'Auto' },
+                        { id: 'sharp', label: 'Sharp' },
+                        { id: 'rounded', label: 'Soft' },
+                        { id: 'pill', label: 'Pill' },
+                      ] as const).map(opt => {
+                        const active = (config.brand.borderRadius || undefined) === opt.id;
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            onClick={() => {
+                              const nextBrand = { ...config.brand };
+                              if (opt.id) nextBrand.borderRadius = opt.id;
+                              else delete nextBrand.borderRadius;
+                              setConfig({ ...config, brand: nextBrand });
+                              scheduleBrandSave(nextBrand, true);
+                            }}
+                            className={`py-1 rounded-md text-[10px] font-bold border transition ${
+                              active
+                                ? 'border-indigo-500 bg-indigo-600 text-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                    Template Layout ({SITE_THEME_LIST.length} Designs · Lossless)
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Template Layout ({SITE_THEME_LIST.length} Designs · Lossless)
+                    </label>
+                  </div>
+                  {customColorsActive && (
+                    <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-900 flex items-center justify-between gap-2 text-[10px]">
+                      <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                        Keeping your custom colors
+                      </span>
+                      <button
+                        type="button"
+                        onClick={resetAllColors}
+                        className="font-extrabold text-indigo-700 dark:text-indigo-300 underline shrink-0"
+                      >
+                        Use defaults
+                      </button>
+                    </div>
+                  )}
                   <div className="space-y-2">
                     {SITE_THEME_LIST.map(t => {
                       const isSelected = resolveSiteThemeId(config.themeId) === t.id;
@@ -1818,34 +2130,6 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                         </button>
                       );
                     })}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Brand Primary Color
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={config.brand.primaryColor || '#2F6FED'}
-                      onChange={e => {
-                        const nextBrand = { ...config.brand, primaryColor: e.target.value };
-                        setConfig({ ...config, brand: nextBrand });
-                        persistConfigPatch({ brand: nextBrand });
-                      }}
-                      className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={config.brand.primaryColor || '#2F6FED'}
-                      onChange={e => {
-                        const nextBrand = { ...config.brand, primaryColor: e.target.value };
-                        setConfig({ ...config, brand: nextBrand });
-                      }}
-                      onBlur={() => persistConfigPatch({ brand: config.brand })}
-                      className="flex-1 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-                    />
                   </div>
                 </div>
 
@@ -1916,7 +2200,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     <option value="">Show Next-Step Quick Menu</option>
                     {tools.forms.map(f => (
                       <option key={f.id} value={f.id}>
-                        Open Form: {f.title}
+                        Open Form: {f.title}{f.workflowNames?.length ? ' ⚡ Workflow' : ''}
                       </option>
                     ))}
                   </select>
@@ -2141,7 +2425,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {leftTab === 'info' && (
               <div className="space-y-3.5">

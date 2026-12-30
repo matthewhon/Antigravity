@@ -1408,11 +1408,41 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
 // (YouTube Sermons, Highlighted Sermon, Shorts & Playlists live in `./NativeYoutubeBlocks.tsx`)
 
 // ── 4. Native Barnabas Form (Custom pco_forms OR Built-In Plan a Visit / Contact) ──
+function resolveCustomFormFields(data: any): any[] {
+  if (Array.isArray(data?.customFields) && data.customFields.length > 0) return data.customFields;
+  if (Array.isArray(data?.fields) && data.fields.length > 0) return data.fields;
+  return [];
+}
+
+function inferFormInputHints(field: any): { inputType: string; autoComplete?: string } {
+  const hint = `${field.mapToPco || ''} ${field.id || ''} ${field.label || ''}`.toLowerCase();
+  const inputType =
+    field.type === 'date'
+      ? 'date'
+      : field.type === 'email' || hint.includes('email')
+      ? 'email'
+      : field.type === 'phone' || /(phone|mobile|cell|sms)/.test(hint)
+      ? 'tel'
+      : 'text';
+  const autoComplete =
+    hint.includes('first') ? 'given-name' :
+    hint.includes('last') ? 'family-name' :
+    hint.includes('email') ? 'email' :
+    /(phone|mobile|cell)/.test(hint) ? 'tel' :
+    hint.includes('street') || hint.includes('address') ? 'street-address' :
+    hint.includes('city') ? 'address-level2' :
+    hint.includes('state') ? 'address-level1' :
+    hint.includes('zip') || hint.includes('postal') ? 'postal-code' :
+    hint.includes('birth') ? 'bday' : undefined;
+  return { inputType, autoComplete };
+}
+
 export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, apiBaseUrl = '' }) => {
   const formId = block.data?.formId;
   const purpose = block.data?.formPurpose || 'visit';
+  const workflowId = block.data?.workflowId || '';
 
-  const [customForm, setCustomForm] = useState<any | null>(null);
+  const [customForm, setCustomForm] = useState<{ form: any; fields: any[] } | null>(null);
   const [values, setValues] = useState<Record<string, any>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -1427,25 +1457,63 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
     fetch(`${apiBaseUrl}/api/public/form/${encodeURIComponent(churchId)}/${encodeURIComponent(formId)}`)
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
-        if (active && data && Array.isArray(data.fields)) setCustomForm(data);
+        if (!active) return;
+        const resolved = resolveCustomFormFields(data);
+        if (data && resolved.length > 0) {
+          setCustomForm({ form: data, fields: resolved });
+          const initVals: Record<string, any> = {};
+          resolved.forEach((f: any) => {
+            if (f.type === 'section_heading' || f.type === 'text_block') return;
+            if (f.type === 'checkboxes') initVals[f.id] = [];
+            else if (f.type === 'checkbox_single' || f.type === 'checkbox') initVals[f.id] = false;
+            else initVals[f.id] = '';
+          });
+          setValues(initVals);
+        } else {
+          setCustomForm(null);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setCustomForm(null);
+      });
     return () => {
       active = false;
     };
   }, [churchId, formId, apiBaseUrl]);
 
+  const hasFileField = Boolean(customForm?.fields.some((f: any) => f.type === 'file'));
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setError('');
+
+    if (customForm) {
+      const missing: string[] = [];
+      customForm.fields.forEach((f: any) => {
+        if (!f.required || f.type === 'section_heading' || f.type === 'text_block') return;
+        const val = values[f.id];
+        if (f.type === 'checkboxes') {
+          if (!Array.isArray(val) || val.length === 0) missing.push(f.label);
+        } else if (f.type === 'checkbox_single' || f.type === 'checkbox') {
+          if (!val) missing.push(f.label);
+        } else if (!val || (typeof val === 'string' && !val.trim())) {
+          missing.push(f.label);
+        }
+      });
+      if (missing.length > 0) {
+        setError(`Please complete required fields: ${missing.join(', ')}`);
+        return;
+      }
+    }
+
+    setSubmitting(true);
     try {
       const endpoint = customForm
         ? `${apiBaseUrl}/api/public/form/${encodeURIComponent(churchId)}/${encodeURIComponent(formId)}/submit`
         : `${apiBaseUrl}/api/public/site/${encodeURIComponent(churchId)}/inquiry`;
 
       const payload = customForm
-        ? { responses: values, submittedAt: new Date().toISOString() }
+        ? values
         : {
             purpose,
             name: values.name || '',
@@ -1453,6 +1521,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
             phone: values.phone || '',
             plannedDate: values.plannedDate || '',
             notes: values.notes || '',
+            ...(workflowId ? { workflowId } : {}),
           };
 
       const resp = await fetch(endpoint, {
@@ -1470,13 +1539,29 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
     }
   };
 
+  if (hasFileField && formId) {
+    const embedSrc = `${apiBaseUrl}/form/${encodeURIComponent(churchId)}/${encodeURIComponent(formId)}?embedded=true`;
+    return (
+      <div className="max-w-2xl mx-auto">
+        <SectionHeading block={block} />
+        <div className="border shadow-sm overflow-hidden" style={cardStyle}>
+          <iframe
+            src={embedSrc}
+            title={customForm?.form?.name || block.heading || 'Church Form'}
+            className="w-full min-h-[680px] border-0"
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-2xl mx-auto">
       <SectionHeading block={block} />
       <div className="p-6 sm:p-8 border shadow-sm" style={cardStyle}>
         {submitted ? (
-          <div className="py-8 text-center">
-            <CheckCircle2 size={44} className="mx-auto mb-3 text-emerald-500" />
+          <div className="py-8 text-center" role="status" aria-live="polite">
+            <CheckCircle2 size={44} className="mx-auto mb-3 text-emerald-500" aria-hidden="true" />
             <h3 className="text-xl font-bold mb-1">Thank you! We received your submission.</h3>
             <p className="text-sm" style={{ color: 'var(--site-muted)' }}>
               Our team is looking forward to connecting with you soon.
@@ -1496,119 +1581,217 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {customForm ? (
-              customForm.fields.map((field: any) => (
-                <div key={field.id}>
-                  <label className="block text-sm font-semibold mb-1.5">
-                    {field.label} {field.required && <span className="text-red-500">*</span>}
-                  </label>
-                  {field.type === 'textarea' ? (
-                    <textarea
-                      required={Boolean(field.required)}
-                      rows={3}
-                      value={values[field.id] || ''}
-                      onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
-                      placeholder={field.placeholder || ''}
-                      className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
-                      style={{ borderColor: 'var(--site-border)' }}
-                    />
-                  ) : field.type === 'select' ? (
-                    <select
-                      required={Boolean(field.required)}
-                      value={values[field.id] || ''}
-                      onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
-                      className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
-                      style={{ borderColor: 'var(--site-border)' }}
-                    >
-                      <option value="">Select an option...</option>
-                      {(field.options || []).map((opt: string) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type={field.type === 'email' ? 'email' : field.type === 'phone' ? 'tel' : 'text'}
-                      required={Boolean(field.required)}
-                      value={values[field.id] || ''}
-                      onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
-                      placeholder={field.placeholder || ''}
-                      className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
-                      style={{ borderColor: 'var(--site-border)' }}
-                    />
-                  )}
-                </div>
-              ))
+              customForm.fields.map((field: any) => {
+                const inputId = `${block.id}_${field.id}`;
+                if (field.type === 'section_heading') {
+                  return (
+                    <div key={field.id} className="pt-3 pb-1 border-b" style={{ borderColor: 'var(--site-border)' }}>
+                      <h4 className="text-sm font-bold uppercase tracking-wider">{field.label}</h4>
+                    </div>
+                  );
+                }
+                if (field.type === 'text_block') {
+                  return (
+                    <p key={field.id} className="text-sm whitespace-pre-line" style={{ color: 'var(--site-muted)' }}>
+                      {field.label}
+                    </p>
+                  );
+                }
+                if (field.type === 'checkboxes') {
+                  const selectedArr = Array.isArray(values[field.id]) ? values[field.id] : [];
+                  return (
+                    <fieldset key={field.id} className="space-y-2 border-0 p-0 m-0">
+                      <legend className="block text-sm font-semibold mb-1.5">
+                        {field.label} {field.required && <span className="text-red-500" aria-hidden="true">*</span>}
+                      </legend>
+                      <div className="grid sm:grid-cols-2 gap-2.5 p-3 border rounded-xl" style={{ borderColor: 'var(--site-border)' }}>
+                        {(field.options || []).map((opt: string, oi: number) => {
+                          const optId = `${inputId}_${oi}`;
+                          const checked = selectedArr.includes(opt);
+                          return (
+                            <div key={optId} className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                id={optId}
+                                checked={checked}
+                                onChange={e => {
+                                  const next = e.target.checked
+                                    ? [...selectedArr, opt]
+                                    : selectedArr.filter((x: string) => x !== opt);
+                                  setValues(v => ({ ...v, [field.id]: next }));
+                                }}
+                                className="w-4 h-4 rounded cursor-pointer"
+                                style={{ accentColor: 'var(--site-primary)' }}
+                              />
+                              <label htmlFor={optId} className="text-sm cursor-pointer">
+                                {opt}
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  );
+                }
+                if (field.type === 'checkbox_single' || field.type === 'checkbox') {
+                  return (
+                    <div key={field.id} className="flex items-center gap-2.5 pt-1">
+                      <input
+                        type="checkbox"
+                        id={inputId}
+                        name={field.id}
+                        required={Boolean(field.required)}
+                        checked={Boolean(values[field.id])}
+                        onChange={e => setValues(v => ({ ...v, [field.id]: e.target.checked }))}
+                        className="w-4 h-4 rounded cursor-pointer"
+                        style={{ accentColor: 'var(--site-primary)' }}
+                      />
+                      <label htmlFor={inputId} className="text-sm font-medium cursor-pointer">
+                        {field.label} {field.required && <span className="text-red-500" aria-hidden="true">*</span>}
+                      </label>
+                    </div>
+                  );
+                }
+
+                const { inputType, autoComplete } = inferFormInputHints(field);
+                return (
+                  <div key={field.id}>
+                    <label htmlFor={inputId} className="block text-sm font-semibold mb-1.5">
+                      {field.label} {field.required && <span className="text-red-500" aria-hidden="true">*</span>}
+                    </label>
+                    {field.type === 'paragraph' || field.type === 'textarea' ? (
+                      <textarea
+                        id={inputId}
+                        name={field.id}
+                        required={Boolean(field.required)}
+                        rows={3}
+                        value={values[field.id] || ''}
+                        onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
+                        placeholder={field.placeholder || ''}
+                        className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                        style={{ borderColor: 'var(--site-border)' }}
+                      />
+                    ) : field.type === 'select' ? (
+                      <select
+                        id={inputId}
+                        name={field.id}
+                        required={Boolean(field.required)}
+                        value={values[field.id] || ''}
+                        onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
+                        className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                        style={{ borderColor: 'var(--site-border)' }}
+                      >
+                        <option value="">{field.placeholder || 'Select an option...'}</option>
+                        {(field.options || []).map((opt: string) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id={inputId}
+                        name={field.id}
+                        type={inputType}
+                        autoComplete={autoComplete}
+                        autoCorrect={inputType === 'email' ? 'off' : undefined}
+                        autoCapitalize={inputType === 'email' ? 'none' : undefined}
+                        required={Boolean(field.required)}
+                        value={values[field.id] || ''}
+                        onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
+                        placeholder={field.placeholder || ''}
+                        className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                        style={{ borderColor: 'var(--site-border)' }}
+                      />
+                    )}
+                  </div>
+                );
+              })
             ) : (
               <>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-semibold mb-1.5">Your Name *</label>
+                    <label htmlFor={`${block.id}_name`} className="block text-sm font-semibold mb-1.5">Your Name <span className="text-red-500" aria-hidden="true">*</span></label>
                     <input
+                      id={`${block.id}_name`}
+                      name="name"
                       type="text"
+                      autoComplete="name"
                       required
                       value={values.name || ''}
                       onChange={e => setValues(v => ({ ...v, name: e.target.value }))}
                       placeholder="Full name"
-                      className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                      className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
                       style={{ borderColor: 'var(--site-border)' }}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold mb-1.5">Email Address *</label>
+                    <label htmlFor={`${block.id}_email`} className="block text-sm font-semibold mb-1.5">Email Address <span className="text-red-500" aria-hidden="true">*</span></label>
                     <input
+                      id={`${block.id}_email`}
+                      name="email"
                       type="email"
+                      autoComplete="email"
+                      autoCorrect="off"
+                      autoCapitalize="none"
                       required
                       value={values.email || ''}
                       onChange={e => setValues(v => ({ ...v, email: e.target.value }))}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                      className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
                       style={{ borderColor: 'var(--site-border)' }}
                     />
                   </div>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-semibold mb-1.5">Phone Number</label>
+                    <label htmlFor={`${block.id}_phone`} className="block text-sm font-semibold mb-1.5">Phone Number</label>
                     <input
+                      id={`${block.id}_phone`}
+                      name="phone"
                       type="tel"
+                      autoComplete="tel"
                       value={values.phone || ''}
                       onChange={e => setValues(v => ({ ...v, phone: e.target.value }))}
                       placeholder="(555) 123-4567"
-                      className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                      className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
                       style={{ borderColor: 'var(--site-border)' }}
                     />
                   </div>
                   {purpose === 'visit' && (
                     <div>
-                      <label className="block text-sm font-semibold mb-1.5">Which Sunday?</label>
+                      <label htmlFor={`${block.id}_plannedDate`} className="block text-sm font-semibold mb-1.5">Which Sunday?</label>
                       <input
+                        id={`${block.id}_plannedDate`}
+                        name="plannedDate"
                         type="date"
                         value={values.plannedDate || ''}
                         onChange={e => setValues(v => ({ ...v, plannedDate: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                        className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
                         style={{ borderColor: 'var(--site-border)' }}
                       />
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold mb-1.5">
+                  <label htmlFor={`${block.id}_notes`} className="block text-sm font-semibold mb-1.5">
                     {purpose === 'visit' ? 'Anything we should know? (Kids ages, questions)' : 'Message'}
                   </label>
                   <textarea
+                    id={`${block.id}_notes`}
+                    name="notes"
                     rows={3}
                     value={values.notes || ''}
                     onChange={e => setValues(v => ({ ...v, notes: e.target.value }))}
                     placeholder="Write your note here..."
-                    className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                    className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
                     style={{ borderColor: 'var(--site-border)' }}
                   />
                 </div>
               </>
             )}
 
-            {error && <p className="text-sm text-red-500 font-medium">{error}</p>}
+            {error && <p className="text-sm text-red-500 font-medium" role="alert">{error}</p>}
 
             <button
               type="submit"
@@ -1616,7 +1799,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
               className="w-full sm:w-auto px-7 py-3 text-sm font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 transition disabled:opacity-50"
               style={primaryBtnStyle}
             >
-              {submitting && <Loader2 size={15} className="animate-spin" />}
+              {submitting && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
               {block.data?.submitLabel || (purpose === 'visit' ? 'Plan My Visit' : 'Send Message')}
             </button>
           </form>
