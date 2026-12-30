@@ -25,9 +25,10 @@ Your job is to extract structured church information from crawled website pages 
 
 CRITICAL ACCURACY RULES:
 1. NEVER put the church's name inside the "city" field of "address". For example, if the address is "6821 Lakeview Parkway, Rowlett, TX 75089", then street="6821 Lakeview Parkway", city="Rowlett", state="TX", zip="75089".
-2. Preserve authentic church voice, mission copy, doctrinal beliefs, staff names/roles, ministries, service times, and real image URLs from the provided crawl data. Do NOT invent fake staff names, fake addresses, or fake URLs.
-3. For "legacyRedirects", map every discovered non-home path from the old site to the best modern canonical route among: "/", "/visit", "/sermons", "/about", "/events", "/ministries", "/groups", "/staff", "/contact".
-4. Output ONLY valid JSON — no markdown code fences or prose.`;
+2. Preserve authentic church voice, mission copy, doctrinal beliefs, staff names/roles, ministries, service times, next steps, podcast/livestream links, and real image URLs from the provided crawl data. Do NOT invent fake staff names, fake addresses, or fake URLs.
+3. For "legacyRedirects", map every discovered non-home path from the old site to the best modern canonical route among: "/", "/visit", "/sermons", "/playlists", "/shorts", "/podcast", "/events", "/ministries", "/groups", "/about", "/staff", "/contact", "/prayer", "/sunday", "/next-steps", "/forms", "/photos", "/give", OR a custom page slug you created in "customPages".
+4. For "customPages", extract up to 5 distinctive pages from the crawled site that are NOT already covered by the core routes above (for example: "/kids", "/youth", "/missions", "/baptism", "/preschool", "/school", "/resources", "/our-story"). Each customPage can also suggest native widgets from: "tool_events", "tool_featured_event", "tool_registrations", "tool_groups", "tool_form", "tool_forms_directory", "tool_sermons", "tool_youtube_featured", "tool_youtube_shorts", "tool_youtube_playlists", "tool_livestream_banner", "tool_podcast", "tool_bulletin", "tool_poll", "tool_assessment", "tool_sermon_notes", "tool_prayer_request", "tool_pledge_campaign", "tool_newsletter", "tool_photo_gallery", "tool_photo_upload", "tool_giving", "tool_custom_html".
+5. Output ONLY valid JSON — no markdown code fences or prose.`;
 
 export async function extractStructuredChurchSite(
   crawl: SiteCrawlResult,
@@ -39,6 +40,12 @@ export async function extractStructuredChurchSite(
     heroCandidates: crawl.heroCandidates,
     galleryCandidates: crawl.galleryCandidates.slice(0, 20),
   };
+
+  // Deterministic signals detected directly from crawled paths & links
+  const pathsJoined = discoveredPaths.join(' ');
+  const detectedPrayerPath = /\/(prayer|pray|prayer-request|care)/i.test(pathsJoined);
+  const detectedBulletinOrNotesPath = /\/(bulletin|sunday|notes|sermon-notes|study-guide|weekly-guide)/i.test(pathsJoined);
+  const detectedServeOrNextStepsPath = /\/(next-?steps?|serve|volunteer|gifts|growth-?track|get-involved|baptism)/i.test(pathsJoined);
 
   const prompt = `Analyze the following crawled pages from ${crawl.rootUrl} and return a single JSON object with these exact keys:
 {
@@ -60,9 +67,32 @@ export async function extractStructuredChurchSite(
   "staff": [{ "name": string, "role": string, "bio": string, "email": string, "sourceImageUrl": string }],
   "beliefs": [{ "title": string, "body": string, "scripture": string }],
   "groups": [{ "name": string, "schedule": string, "description": string }],
+  "nextSteps": [{ "stepNumber": "01", "title": string, "description": string, "ctaLabel": string, "ctaHref": string }],
   "socialLinks": { "facebook": string, "instagram": string, "youtube": string, "podcast": string, "tiktok": string },
   "givingUrl": string,
   "youtubeChannelUrl": string,
+  "featuredYoutubeVideoId": "11-char YouTube video ID if the homepage/welcome section embeds a specific featured welcome or sermon video, else empty",
+  "livestreamUrl": "Direct watch-live URL if the church livestreams services (Church Online, BoxCast, YouTube Live, Vimeo Live, etc.)",
+  "podcast": { "rssFeedUrl": string, "applePodcastsUrl": string, "spotifyUrl": string },
+  "hasPrayerPage": boolean,
+  "hasBulletinOrNotesPage": boolean,
+  "hasAssessmentOrServePage": boolean,
+  "announcementBanner": { "message": "Only if the crawled site has a prominent active top announcement/holiday banner", "ctaLabel": string, "ctaHref": string, "style": "brand" | "info" | "warm" | "urgent" } | null,
+  "customPages": [
+    {
+      "slug": "/example-page",
+      "title": "Page Title",
+      "navLabel": "Short Nav Label",
+      "metaDescription": string,
+      "eyebrow": string,
+      "heading": string,
+      "subheading": string,
+      "bodyHtml": "<p>Clean HTML paragraphs preserving the page's real church copy</p>",
+      "sourcePath": "/original-crawled-path",
+      "imageUrls": string[],
+      "suggestedWidgets": ["tool_events" | "tool_form" | "tool_prayer_request" | "..."]
+    }
+  ],
   "logoUrl": string,
   "heroImageUrls": string[],
   "galleryImageUrls": string[],
@@ -71,6 +101,10 @@ export async function extractStructuredChurchSite(
 
 DISCOVERED SOCIAL LINKS: ${JSON.stringify(crawl.socialLinks)}
 DISCOVERED GIVING LINKS: ${JSON.stringify(crawl.givingUrls)}
+DISCOVERED PODCAST LINKS: ${JSON.stringify(crawl.podcastLinks || {})}
+DISCOVERED LIVESTREAM LINKS: ${JSON.stringify(crawl.livestreamUrls || [])}
+DISCOVERED EMBEDDED YOUTUBE VIDEO IDS: ${JSON.stringify(crawl.embeddedYoutubeIds || [])}
+DISCOVERED THIRD-PARTY EMBEDS (IFRAMES): ${JSON.stringify(crawl.customEmbeds || [])}
 DISCOVERED IMAGE CANDIDATES: ${JSON.stringify(imageSummary)}
 DISCOVERED PATHS: ${JSON.stringify(discoveredPaths)}
 
@@ -91,7 +125,7 @@ ${crawl.combinedRawText}`;
     const rawText = (result.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
     const parsed = JSON.parse(rawText);
 
-    // Fill in any crawl-discovered social/giving/logo hints the LLM may have omitted
+    // Fill in any crawl-discovered hints the LLM may have omitted
     if (!parsed.socialLinks) parsed.socialLinks = {};
     parsed.socialLinks = { ...crawl.socialLinks, ...parsed.socialLinks };
     if (!parsed.givingUrl && crawl.givingUrls[0]) parsed.givingUrl = crawl.givingUrls[0];
@@ -105,6 +139,35 @@ ${crawl.combinedRawText}`;
     if (!parsed.primaryColor && crawl.primaryColorHint) {
       parsed.primaryColor = crawl.primaryColorHint;
     }
+    if (!parsed.livestreamUrl && crawl.livestreamUrls?.[0]) {
+      parsed.livestreamUrl = crawl.livestreamUrls[0];
+    }
+    if (!parsed.featuredYoutubeVideoId && crawl.embeddedYoutubeIds?.[0]) {
+      parsed.featuredYoutubeVideoId = crawl.embeddedYoutubeIds[0];
+    }
+    if (crawl.podcastLinks) {
+      parsed.podcast = {
+        ...crawl.podcastLinks,
+        ...(parsed.podcast && typeof parsed.podcast === 'object' ? parsed.podcast : {}),
+      };
+    }
+    if (detectedPrayerPath && parsed.hasPrayerPage === undefined) {
+      parsed.hasPrayerPage = true;
+    }
+    if (detectedBulletinOrNotesPath && parsed.hasBulletinOrNotesPage === undefined) {
+      parsed.hasBulletinOrNotesPage = true;
+    }
+    if (detectedServeOrNextStepsPath && parsed.hasAssessmentOrServePage === undefined) {
+      parsed.hasAssessmentOrServePage = true;
+    }
+    if ((!Array.isArray(parsed.customEmbeds) || parsed.customEmbeds.length === 0) && crawl.customEmbeds?.length) {
+      parsed.customEmbeds = crawl.customEmbeds.slice(0, 5).map(e => ({
+        pagePath: e.pagePath,
+        label: e.label,
+        sourceUrl: e.src,
+        html: `<iframe src="${e.src.replace(/"/g, '&quot;')}" style="width:100%;height:520px;border:0" loading="lazy" allowfullscreen></iframe>`,
+      }));
+    }
 
     return validateExtractedSitePayload(parsed, fallbackChurchName, crawl.combinedRawText);
   } catch (err: any) {
@@ -117,6 +180,18 @@ ${crawl.combinedRawText}`;
         socialLinks: crawl.socialLinks,
         givingUrl: crawl.givingUrls[0],
         youtubeChannelUrl: crawl.socialLinks.youtube,
+        featuredYoutubeVideoId: crawl.embeddedYoutubeIds?.[0],
+        livestreamUrl: crawl.livestreamUrls?.[0],
+        podcast: crawl.podcastLinks,
+        hasPrayerPage: detectedPrayerPath,
+        hasBulletinOrNotesPage: detectedBulletinOrNotesPath,
+        hasAssessmentOrServePage: detectedServeOrNextStepsPath,
+        customEmbeds: crawl.customEmbeds?.slice(0, 5).map(e => ({
+          pagePath: e.pagePath,
+          label: e.label,
+          sourceUrl: e.src,
+          html: `<iframe src="${e.src.replace(/"/g, '&quot;')}" style="width:100%;height:520px;border:0" loading="lazy" allowfullscreen></iframe>`,
+        })),
         logoUrl: crawl.logoCandidates[0],
         heroImageUrls: crawl.heroCandidates.slice(0, 4),
         galleryImageUrls: crawl.galleryCandidates.slice(0, 8),

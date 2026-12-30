@@ -2,7 +2,7 @@
  * Right-hand Contextual Inspector Panel for editing any selected Content Block or
  * Native Barnabas Website Tool Block (with Gemini AI Copy Polish & Media Picker).
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Sparkles,
   Trash2,
@@ -14,13 +14,21 @@ import {
   RefreshCw,
   X,
   Code2,
+  Video,
+  Upload,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
 import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
+import {
+  getBlockVideoConfig,
+  isBannerBackgroundBlock,
+  supportsBlockBackgroundImage,
+} from '../../shared/siteToolHelpers';
 import type { SiteBlock, SiteSermon, SiteYoutubePlaylist } from '../../types/siteBuilder';
 
 export interface StudioToolsInventory {
   forms: Array<{ id: string; title: string }>;
+  pcoForms?: Array<{ id: string; title: string }>;
   pledgeCampaigns: Array<{ id: string; title: string }>;
   newsletterWidgets: Array<{ id: string; title: string }>;
   photoAlbums: Array<{ id: string; title: string; publicGalleryToken: string }>;
@@ -28,6 +36,13 @@ export interface StudioToolsInventory {
   bulletins?: Array<{ id: string; title: string; status: string; publishedAt?: number }>;
   polls?: Array<{ id: string; title: string; status: string }>;
   notes?: Array<{ id: string; title: string; status: string; authorName?: string }>;
+  featuredEvent?: { eventId: string; eventSource: 'calendar' | 'registrations' };
+  hasPcoConnection?: boolean;
+  hasPcoEvents?: boolean;
+  hasPcoGroups?: boolean;
+  hasPcoRegistrations?: boolean;
+  hasPrayerWallActivity?: boolean;
+  churchGivingUrl?: string;
 }
 
 interface BlockInspectorPanelProps {
@@ -41,6 +56,7 @@ interface BlockInspectorPanelProps {
   onDelete: () => void;
   onClose: () => void;
   onOpenMediaPicker: (targetPath: string) => void;
+  onUploadVideo?: (file: File) => Promise<string | null>;
   onSyncSermons?: () => Promise<void>;
   onOpenYoutubePages?: () => void;
   onResolveYoutubeVideo?: (urlOrId: string) => Promise<SiteSermon | null>;
@@ -57,6 +73,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   onDelete,
   onClose,
   onOpenMediaPicker,
+  onUploadVideo,
   onSyncSermons,
   onOpenYoutubePages,
   onResolveYoutubeVideo,
@@ -66,6 +83,61 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   const [pinUrlInput, setPinUrlInput] = useState('');
   const [resolvingPin, setResolvingPin] = useState(false);
   const [pinError, setPinError] = useState('');
+  const [pickerEvents, setPickerEvents] = useState<Array<{ id: string; name: string; startsAt?: string }>>([]);
+  const [loadingPickerEvents, setLoadingPickerEvents] = useState(false);
+  const [hubForms, setHubForms] = useState<Array<{ id: string; name: string; source: string }>>([]);
+  const [loadingHubForms, setLoadingHubForms] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+
+  useEffect(() => {
+    if (block.type !== 'tool_featured_event') return;
+    let active = true;
+    setLoadingPickerEvents(true);
+    const ep = block.data?.source === 'registrations' ? 'registrations' : 'events';
+    fetch(`/api/public/${ep}/${encodeURIComponent(churchId)}`)
+      .then(r => (r.ok ? r.json() : []))
+      .then(data => {
+        if (!active) return;
+        const list = Array.isArray(data) ? data : [];
+        setPickerEvents(
+          list.slice(0, 60).map((e: any) => ({
+            id: String(e.id),
+            name: String(e.name || e.title || 'Event'),
+            startsAt: e.startsAt || e.starts_at || '',
+          }))
+        );
+      })
+      .catch(() => {
+        if (active) setPickerEvents([]);
+      })
+      .finally(() => {
+        if (active) setLoadingPickerEvents(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [block.type, block.data?.source, churchId]);
+
+  useEffect(() => {
+    if (block.type !== 'tool_forms_directory') return;
+    let active = true;
+    setLoadingHubForms(true);
+    fetch(`/api/public/site/${encodeURIComponent(churchId)}/forms-hub`)
+      .then(r => (r.ok ? r.json() : { forms: [] }))
+      .then(data => {
+        if (!active) return;
+        setHubForms(Array.isArray(data?.forms) ? data.forms : []);
+      })
+      .catch(() => {
+        if (active) setHubForms([]);
+      })
+      .finally(() => {
+        if (active) setLoadingHubForms(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [block.type, churchId]);
 
   const updateField = (key: keyof SiteBlock, value: any) => {
     onChange({ ...block, [key]: value });
@@ -103,6 +175,177 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   const inputCls =
     'w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500';
   const labelCls = 'block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1';
+
+  const parsedBlockVideo = getBlockVideoConfig(block);
+
+  const renderVideoControls = (sectionKind: 'hero' | 'split_feature') => {
+    const isHeroSection = sectionKind === 'hero';
+    const activeMode =
+      block.data?.videoMode === 'ambient' || block.data?.videoMode === 'playable'
+        ? block.data.videoMode
+        : isHeroSection
+        ? 'ambient'
+        : 'playable';
+    const providerLabel =
+      parsedBlockVideo?.provider === 'youtube'
+        ? 'YouTube'
+        : parsedBlockVideo?.provider === 'vimeo'
+        ? 'Vimeo'
+        : parsedBlockVideo?.provider === 'direct'
+        ? 'Uploaded / Direct Video'
+        : null;
+
+    return (
+      <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
+            <Video size={13} className="text-indigo-500" />
+            {isHeroSection ? 'Hero Video (Optional)' : 'Welcome Story Video (Optional)'}
+          </label>
+          {block.data?.videoUrl && (
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  ...block,
+                  data: { ...(block.data || {}), videoUrl: '', videoPosterUrl: '' },
+                })
+              }
+              className="text-[10px] font-bold text-red-500 hover:underline"
+            >
+              Remove
+            </button>
+          )}
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[10px] font-semibold text-slate-500">YouTube, Vimeo, or MP4 / WebM URL</span>
+            {providerLabel && (
+              <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                {providerLabel}
+              </span>
+            )}
+          </div>
+          <input
+            type="url"
+            value={block.data?.videoUrl || ''}
+            onChange={e => updateData('videoUrl', e.target.value)}
+            placeholder="https://youtu.be/... or https://vimeo.com/... or .mp4"
+            className={inputCls}
+          />
+        </div>
+
+        {onUploadVideo && (
+          <label className="w-full py-1.5 px-2.5 rounded-lg border border-dashed border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center gap-1.5 cursor-pointer transition">
+            {uploadingVideo ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+            {uploadingVideo ? 'Uploading Video...' : 'Upload Video File (MP4 / WebM, max 50 MB)'}
+            <input
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+              className="hidden"
+              disabled={uploadingVideo}
+              onChange={async e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setUploadingVideo(true);
+                try {
+                  const uploadedUrl = await onUploadVideo(file);
+                  if (uploadedUrl) updateData('videoUrl', uploadedUrl);
+                } finally {
+                  setUploadingVideo(false);
+                }
+              }}
+            />
+          </label>
+        )}
+
+        {sermons.length > 0 && (
+          <div>
+            <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+              Or pick from synced YouTube videos
+            </label>
+            <select
+              value={parsedBlockVideo?.provider === 'youtube' ? parsedBlockVideo.videoId || '' : ''}
+              onChange={e => {
+                if (e.target.value) {
+                  updateData('videoUrl', `https://www.youtube.com/watch?v=${e.target.value}`);
+                }
+              }}
+              className={inputCls}
+            >
+              <option value="">Choose a church YouTube video...</option>
+              {sermons.slice(0, 30).map(s => (
+                <option key={s.videoId} value={s.videoId}>
+                  {s.title}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {parsedBlockVideo && (
+          <>
+            <div>
+              <label className={labelCls}>Playback Mode</label>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => updateData('videoMode', 'ambient')}
+                  className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                    activeMode === 'ambient'
+                      ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                  }`}
+                >
+                  {isHeroSection ? 'Background Loop' : 'Ambient Loop'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateData('videoMode', 'playable')}
+                  className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                    activeMode === 'playable'
+                      ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                  }`}
+                >
+                  Playable (With Sound)
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-1 leading-relaxed">
+                {activeMode === 'ambient'
+                  ? 'Plays muted on a seamless loop. Automatically shows your poster photo for visitors with reduced motion.'
+                  : isHeroSection
+                  ? 'Plays with sound & full controls (inline on framed heroes, or via a Watch Video button on overlay heroes).'
+                  : 'Visitors click play to watch with full sound and video controls right beside your welcome story.'}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => onOpenMediaPicker('videoPosterUrl')}
+                className="flex-1 py-1.5 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1"
+              >
+                <ImageIcon size={11} /> {block.data?.videoPosterUrl ? 'Change Poster Photo' : 'Custom Poster Photo'}
+              </button>
+              {block.data?.videoPosterUrl && (
+                <button
+                  type="button"
+                  onClick={() => updateData('videoPosterUrl', '')}
+                  className="text-[10px] font-bold text-slate-400 hover:text-red-500 px-1"
+                  title="Reset poster to default"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
 
   return (
     <aside className="w-80 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full overflow-hidden">
@@ -224,13 +467,168 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           </div>
         </div>
 
+        {supportsBlockBackgroundImage(block.type) && (
+          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                {isBannerBackgroundBlock(block.type) ? 'Banner / Section Photo' : 'Section Background Photo'}
+              </label>
+              {block.data?.backgroundImageUrl && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...block,
+                      data: {
+                        ...(block.data || {}),
+                        backgroundImageUrl: '',
+                      },
+                    })
+                  }
+                  className="text-[10px] font-bold text-red-500 hover:underline"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+
+            {block.data?.backgroundImageUrl ? (
+              <>
+                <div className="relative aspect-[16/7] rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 group">
+                  <img
+                    src={block.data.backgroundImageUrl}
+                    alt="Section background preview"
+                    className="w-full h-full object-cover"
+                    style={{
+                      objectPosition:
+                        block.data?.backgroundPosition === 'top'
+                          ? 'center top'
+                          : block.data?.backgroundPosition === 'bottom'
+                          ? 'center bottom'
+                          : 'center center',
+                    }}
+                  />
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background:
+                        block.data?.backgroundOverlay === 'brand'
+                          ? 'var(--site-primary, #4f46e5)'
+                          : block.data?.backgroundOverlay === 'light'
+                          ? '#ffffff'
+                          : '#0f172a',
+                      opacity: Math.max(15, Math.min(90, Number(block.data?.backgroundOverlayOpacity ?? 60))) / 100,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onOpenMediaPicker('backgroundImageUrl')}
+                    className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 group-hover:opacity-100 transition text-white text-[11px] font-bold gap-1.5"
+                  >
+                    <ImageIcon size={13} /> Change Photo
+                  </button>
+                </div>
+
+                <div>
+                  <label className={labelCls}>Overlay Tint</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'dark', label: 'Dark Scrim' },
+                        { id: 'brand', label: 'Brand Tint' },
+                        { id: 'light', label: 'Soft Light' },
+                      ] as const
+                    ).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('backgroundOverlay', opt.id)}
+                        className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                          (block.data?.backgroundOverlay || 'dark') === opt.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Overlay Darkness</label>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      {Math.max(15, Math.min(90, Number(block.data?.backgroundOverlayOpacity ?? 60)))}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={15}
+                    max={90}
+                    step={5}
+                    value={Math.max(15, Math.min(90, Number(block.data?.backgroundOverlayOpacity ?? 60)))}
+                    onChange={e => updateData('backgroundOverlayOpacity', Number(e.target.value))}
+                    className="w-full accent-indigo-600 cursor-pointer"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelCls}>Focal Point</label>
+                    <select
+                      value={block.data?.backgroundPosition || 'center'}
+                      onChange={e => updateData('backgroundPosition', e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="top">Top</option>
+                      <option value="center">Center</option>
+                      <option value="bottom">Bottom</option>
+                    </select>
+                  </div>
+                  {isBannerBackgroundBlock(block.type) &&
+                    !(block.type === 'tool_assessment' && block.data?.displayMode === 'inline_embed') && (
+                      <div>
+                        <label className={labelCls}>Photo Area</label>
+                        <select
+                          value={block.data?.backgroundPlacement || 'card'}
+                          onChange={e => updateData('backgroundPlacement', e.target.value)}
+                          className={inputCls}
+                        >
+                          <option value="card">Banner Card</option>
+                          <option value="section">Full-Width Band</option>
+                        </select>
+                      </div>
+                    )}
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenMediaPicker('backgroundImageUrl')}
+                  className="w-full py-2 rounded-lg border border-dashed border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <ImageIcon size={13} /> Choose or Upload Photo
+                </button>
+                <p className="text-[10px] text-slate-500 leading-relaxed">
+                  {isBannerBackgroundBlock(block.type)
+                    ? 'Add a photo behind this banner with automatic text readability scrim.'
+                    : 'Add a full-width background photo behind this section while keeping cards crisp.'}
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
         <hr className="border-slate-200 dark:border-slate-800" />
 
         {/* ── Block-Specific Controls ──────────────────────────────── */}
         {block.type === 'hero' && (
           <div className="space-y-3">
+            {renderVideoControls('hero')}
             <div className="flex items-center justify-between">
-              <label className={labelCls}>Hero Slideshow Photos</label>
+              <label className={labelCls}>Hero Slideshow / Fallback Photos</label>
               <button
                 type="button"
                 onClick={() =>
@@ -333,15 +731,107 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 className={inputCls}
               />
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                onOpenMediaPicker(`images.${Math.min(3, (block.data?.images || []).length)}`)
-              }
-              className="w-full py-2 rounded-lg border border-dashed border-indigo-300 dark:border-indigo-700 text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center gap-1.5"
-            >
-              <ImageIcon size={13} /> Add / Swap Collage Photo
-            </button>
+
+            {renderVideoControls('split_feature')}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className={labelCls}>
+                  {parsedBlockVideo ? 'Fallback / Poster Photos' : 'Story Collage Photos'}
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenMediaPicker(`images.${Math.min(3, (block.data?.images || []).length)}`)
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600"
+                >
+                  <Plus size={12} /> Add Photo
+                </button>
+              </div>
+              {(block.data?.images || []).length > 0 && (
+                <div className="grid grid-cols-3 gap-2">
+                  {(block.data?.images || []).map((img: string, idx: number) => (
+                    <div key={idx} className="relative aspect-video rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 group">
+                      <img src={img} alt="" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateData(
+                            'images',
+                            (block.data?.images || []).filter((_: any, i: number) => i !== idx)
+                          )
+                        }
+                        className="absolute top-1 right-1 p-1 rounded bg-black/70 text-white opacity-0 group-hover:opacity-100"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenMediaPicker(`images.${Math.min(3, (block.data?.images || []).length)}`)
+                }
+                className="w-full py-2 rounded-lg border border-dashed border-indigo-300 dark:border-indigo-700 text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center gap-1.5"
+              >
+                <ImageIcon size={13} /> Add / Swap Collage Photo
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Button Text</label>
+                <input
+                  type="text"
+                  value={block.data?.cta?.label || ''}
+                  onChange={e => updateData('cta', { ...(block.data?.cta || {}), label: e.target.value })}
+                  placeholder="e.g. About Our Church"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Button Link</label>
+                <input
+                  type="text"
+                  value={block.data?.cta?.href || ''}
+                  onChange={e => updateData('cta', { ...(block.data?.cta || {}), href: e.target.value })}
+                  placeholder="/about"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {block.type === 'cta_banner' && (
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className={labelCls}>Button Text</label>
+              <input
+                type="text"
+                value={block.data?.primaryCta?.label || ''}
+                onChange={e =>
+                  updateData('primaryCta', { ...(block.data?.primaryCta || {}), label: e.target.value })
+                }
+                placeholder="e.g. Plan a Visit"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Button Link</label>
+              <input
+                type="text"
+                value={block.data?.primaryCta?.href || ''}
+                onChange={e =>
+                  updateData('primaryCta', { ...(block.data?.primaryCta || {}), href: e.target.value })
+                }
+                placeholder="/contact or https://..."
+                className={inputCls}
+              />
+            </div>
           </div>
         )}
 
@@ -358,88 +848,536 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
         )}
 
         {/* ── Native Barnabas Tool Block Configurations ────────────── */}
-        {(block.type === 'tool_events' || block.type === 'tool_registrations') && (
+        {block.type === 'tool_events' && (
           <div className="space-y-3">
-            {block.type === 'tool_events' && (
-              <>
-                <div>
-                  <label className={labelCls}>Planning Center Source</label>
-                  <select
-                    value={block.data?.source || 'calendar'}
-                    onChange={e => updateData('source', e.target.value)}
-                    className={inputCls}
-                  >
-                    <option value="calendar">PCO Calendar Events</option>
-                    <option value="registrations">PCO Registrations</option>
-                  </select>
-                </div>
-                <div>
-                  <label className={labelCls}>Display Layout</label>
-                  <select
-                    value={block.data?.layout || 'cards'}
-                    onChange={e => updateData('layout', e.target.value)}
-                    className={inputCls}
-                  >
-                    <option value="cards">Event Cards Grid</option>
-                    <option value="table">Upcoming Events List / Table</option>
-                    <option value="month">Interactive Month Calendar</option>
-                  </select>
-                </div>
-              </>
-            )}
             <div>
-              <label className={labelCls}>Max Items to Show</label>
-              <input
-                type="number"
-                min={1}
-                max={30}
-                value={block.data?.maxItems || 6}
-                onChange={e => updateData('maxItems', Number(e.target.value))}
+              <label className={labelCls}>Planning Center Source</label>
+              <select
+                value={block.data?.source || 'calendar'}
+                onChange={e => updateData('source', e.target.value)}
                 className={inputCls}
-              />
+              >
+                <option value="calendar">PCO Calendar Events</option>
+                <option value="registrations">PCO Registrations</option>
+              </select>
             </div>
             <div>
-              <label className={labelCls}>Action Button Text</label>
+              <label className={labelCls}>Display View / Layout</label>
+              <select
+                value={block.data?.layout || 'cards'}
+                onChange={e => updateData('layout', e.target.value)}
+                className={inputCls}
+              >
+                <option value="cards">Tiles / Event Cards Grid</option>
+                <option value="poster">Poster Gallery (Date &amp; Register Pills)</option>
+                <option value="list">Detailed Horizontal List</option>
+                <option value="table">Upcoming Events Table</option>
+                <option value="month">Interactive Month Calendar</option>
+              </select>
+            </div>
+
+            {(block.data?.layout === 'cards' || block.data?.layout === 'poster' || !block.data?.layout) && (
+              <div>
+                <label className={labelCls}>Grid Columns</label>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['2', '3', '4'] as const).map(cols => (
+                    <button
+                      key={cols}
+                      type="button"
+                      onClick={() => updateData('gridCols', cols)}
+                      className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                        String(block.data?.gridCols || '3') === cols
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                      }`}
+                    >
+                      {cols} Cols
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(block.data?.layout === 'cards' || block.data?.layout === 'poster' || block.data?.layout === 'list' || !block.data?.layout) && (
+              <div>
+                <label className={labelCls}>Image Ratio</label>
+                <div className="grid grid-cols-2 gap-1">
+                  {([
+                    { id: '16:9', label: '16:9 Widescreen' },
+                    { id: '1:1', label: '1:1 Square' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateData('imageRatio', opt.id)}
+                      className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                        (block.data?.imageRatio || '16:9') === opt.id
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {block.data?.layout === 'poster' && (
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 space-y-2">
+                <div>
+                  <label className={labelCls}>Poster Register Pill Label</label>
+                  <input
+                    type="text"
+                    value={block.data?.posterCtaText || 'Register'}
+                    onChange={e => updateData('posterCtaText', e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(block.data?.posterCtaAccent)}
+                    onChange={e => updateData('posterCtaAccent', e.target.checked)}
+                  />
+                  Use Brand Accent for Register Pill
+                </label>
+              </div>
+            )}
+
+            {block.data?.layout === 'table' && (
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  Table Styling &amp; Columns
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className={labelCls}>Table Style</label>
+                    <select
+                      value={block.data?.tableStyle || 'clean'}
+                      onChange={e => updateData('tableStyle', e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="clean">Clean</option>
+                      <option value="striped">Striped</option>
+                      <option value="bordered">Bordered</option>
+                      <option value="card">Card Rows</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelCls}>Header Style</label>
+                    <select
+                      value={block.data?.tableHeaderStyle || 'accent'}
+                      onChange={e => updateData('tableHeaderStyle', e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="accent">Solid Accent</option>
+                      <option value="tinted">Soft Tinted</option>
+                      <option value="minimal">Minimal</option>
+                      <option value="hidden">Hidden</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className={labelCls}>Row Density</label>
+                    <select
+                      value={block.data?.tableDensity || 'comfortable'}
+                      onChange={e => updateData('tableDensity', e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="compact">Compact</option>
+                      <option value="comfortable">Normal</option>
+                      <option value="spacious">Spacious</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelCls}>Date Format</label>
+                    <select
+                      value={block.data?.tableDateFormat || 'badge'}
+                      onChange={e => updateData('tableDateFormat', e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="badge">Calendar Badge</option>
+                      <option value="short">Short Text</option>
+                      <option value="numeric">Numeric (12/29/26)</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="space-y-1.5 pt-1">
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input type="checkbox" checked={block.data?.showTime !== false} onChange={e => updateData('showTime', e.target.checked)} />
+                    Show Event Time
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input type="checkbox" checked={block.data?.showLocation !== false} onChange={e => updateData('showLocation', e.target.checked)} />
+                    Show Location
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input type="checkbox" checked={Boolean(block.data?.showDescription)} onChange={e => updateData('showDescription', e.target.checked)} />
+                    Show Description Snippet
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input type="checkbox" checked={block.data?.showAction !== false} onChange={e => updateData('showAction', e.target.checked)} />
+                    Show Action Button
+                  </label>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Max Items (0 = All)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={block.data?.maxItems ?? 6}
+                  onChange={e => updateData('maxItems', Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Button Text</label>
+                <input
+                  type="text"
+                  value={block.data?.ctaText || 'Details'}
+                  onChange={e => updateData('ctaText', e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls}>Pre-Filter by Ministry / Tag</label>
               <input
                 type="text"
-                value={block.data?.ctaText || 'Details'}
-                onChange={e => updateData('ctaText', e.target.value)}
+                value={block.data?.tagFilter || ''}
+                onChange={e => updateData('tagFilter', e.target.value)}
+                placeholder="e.g. Youth, Women (optional)"
                 className={inputCls}
               />
             </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-700">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                Directory Features
+              </div>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(block.data?.showSearch || block.data?.showFilters)}
+                  onChange={e => updateData('showSearch', e.target.checked)}
+                />
+                Show Search &amp; Month Filter Bar
+              </label>
+              {(block.data?.showSearch || block.data?.showFilters) && (
+                <div className="pl-5 space-y-1">
+                  <label className="flex items-center gap-2 text-[11px] font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(block.data?.showTagFilters)}
+                      onChange={e => updateData('showTagFilters', e.target.checked)}
+                    />
+                    Show Ministry / Tag Pills
+                  </label>
+                  <label className="flex items-center gap-2 text-[11px] font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(block.data?.showLocationFilters)}
+                      onChange={e => updateData('showLocationFilters', e.target.checked)}
+                    />
+                    Show Campus / Location Pills
+                  </label>
+                </div>
+              )}
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(block.data?.allowViewSwitch)}
+                  onChange={e => updateData('allowViewSwitch', e.target.checked)}
+                />
+                Allow Visitor View Switcher
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(block.data?.showFeaturedHero)}
+                  onChange={e => updateData('showFeaturedHero', e.target.checked)}
+                />
+                Show Featured Event Hero Banner
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(block.data?.showCalendarLink)}
+                  onChange={e => updateData('showCalendarLink', e.target.checked)}
+                />
+                Show &ldquo;Open Live Calendar&rdquo; Link
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(block.data?.showWeeklyRhythm)}
+                  onChange={e => updateData('showWeeklyRhythm', e.target.checked)}
+                />
+                Show Weekly Rhythm / Service Times
+              </label>
+              {block.data?.showWeeklyRhythm && (
+                <div className="pl-5 space-y-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={block.data?.weeklyRhythmText || ''}
+                    onChange={e => updateData('weeklyRhythmText', e.target.value)}
+                    placeholder="Sundays: 9 & 11 AM | Wednesdays: 6 PM"
+                    className={inputCls}
+                  />
+                  <input
+                    type="text"
+                    value={block.data?.planVisitUrl || ''}
+                    onChange={e => updateData('planVisitUrl', e.target.value)}
+                    placeholder="Plan a Visit URL (e.g. /visit)"
+                    className={inputCls}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {block.type === 'tool_registrations' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Display View / Layout</label>
+              <select
+                value={block.data?.layout || 'cards'}
+                onChange={e => updateData('layout', e.target.value)}
+                className={inputCls}
+              >
+                <option value="cards">Tiles / Cards Grid</option>
+                <option value="list">Detailed Horizontal List</option>
+                <option value="simplified_list">Simplified Compact List</option>
+              </select>
+            </div>
+            {(block.data?.layout === 'cards' || !block.data?.layout) && (
+              <div>
+                <label className={labelCls}>Grid Columns</label>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['2', '3', '4'] as const).map(cols => (
+                    <button
+                      key={cols}
+                      type="button"
+                      onClick={() => updateData('gridCols', cols)}
+                      className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                        String(block.data?.gridCols || '3') === cols
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                      }`}
+                    >
+                      {cols} Cols
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {block.data?.layout !== 'simplified_list' && (
+              <div>
+                <label className={labelCls}>Image Ratio</label>
+                <div className="grid grid-cols-2 gap-1">
+                  {([
+                    { id: '16:9', label: '16:9 Widescreen' },
+                    { id: '1:1', label: '1:1 Square' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateData('imageRatio', opt.id)}
+                      className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                        (block.data?.imageRatio || '16:9') === opt.id
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>Date Filter</label>
+              <select
+                value={block.data?.dateFilter || 'future'}
+                onChange={e => updateData('dateFilter', e.target.value)}
+                className={inputCls}
+              >
+                <option value="future">Future Signups Only</option>
+                <option value="month">This Month Only</option>
+                <option value="all">All Registrations</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Filter by Keyword / Tag</label>
+              <input
+                type="text"
+                value={block.data?.tagFilter || ''}
+                onChange={e => updateData('tagFilter', e.target.value)}
+                placeholder="e.g. Women, Men, Kids (optional)"
+                className={inputCls}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Max Items (0 = All)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={block.data?.maxItems ?? 6}
+                  onChange={e => updateData('maxItems', Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Button Text</label>
+                <input
+                  type="text"
+                  value={block.data?.ctaText || 'Register Now'}
+                  onChange={e => updateData('ctaText', e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.showSearch !== false}
+                onChange={e => updateData('showSearch', e.target.checked)}
+              />
+              Show Search &amp; Month Filter Bar
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(block.data?.includeArchived)}
+                onChange={e => updateData('includeArchived', e.target.checked)}
+              />
+              Include Archived Registrations
+            </label>
           </div>
         )}
 
         {block.type === 'tool_groups' && (
           <div className="space-y-3">
             <div>
+              <label className={labelCls}>Display View / Layout</label>
+              <div className="grid grid-cols-2 gap-1">
+                {([
+                  { id: 'grid', label: 'Grid / Cards' },
+                  { id: 'list', label: 'Horizontal List' },
+                ] as const).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateData('layout', opt.id)}
+                    className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                      (block.data?.layout || 'grid') === opt.id
+                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(block.data?.layout || 'grid') === 'grid' && (
+              <div>
+                <label className={labelCls}>Grid Columns</label>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['2', '3', '4'] as const).map(cols => (
+                    <button
+                      key={cols}
+                      type="button"
+                      onClick={() => updateData('gridCols', cols)}
+                      className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                        String(block.data?.gridCols || '3') === cols
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                      }`}
+                    >
+                      {cols} Cols
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>Group Photo Ratio</label>
+              <div className="grid grid-cols-2 gap-1">
+                {([
+                  { id: '16:9', label: '16:9 Widescreen' },
+                  { id: '1:1', label: '1:1 Square' },
+                ] as const).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateData('imageRatio', opt.id)}
+                    className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                      (block.data?.imageRatio || '16:9') === opt.id
+                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
               <label className={labelCls}>Filter by Group Type (Optional)</label>
               <input
                 type="text"
                 value={block.data?.groupType || ''}
                 onChange={e => updateData('groupType', e.target.value)}
-                placeholder="Leave blank for all open groups"
+                placeholder="e.g. Adult, Youth (blank = all)"
                 className={inputCls}
               />
             </div>
             <div>
-              <label className={labelCls}>Max Groups to Show</label>
+              <label className={labelCls}>Max Groups to Show (0 = All)</label>
               <input
                 type="number"
-                min={1}
-                max={40}
-                value={block.data?.maxItems || 12}
+                min={0}
+                max={60}
+                value={block.data?.maxItems ?? 12}
                 onChange={e => updateData('maxItems', Number(e.target.value))}
                 className={inputCls}
               />
             </div>
-            <label className="flex items-center gap-2 text-xs font-medium">
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.showTags !== false}
+                onChange={e => updateData('showTags', e.target.checked)}
+              />
+              Show Group Type &amp; Online/In-Person Tags
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.showSchedule !== false}
+                onChange={e => updateData('showSchedule', e.target.checked)}
+              />
+              Show Meeting Schedule
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={block.data?.showSearch !== false}
                 onChange={e => updateData('showSearch', e.target.checked)}
               />
-              Show live search filter
+              Show Search &amp; Type Filter Bar
             </label>
           </div>
         )}
@@ -909,23 +1847,322 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           </div>
         )}
 
-        {block.type === 'tool_pledge_campaign' && (
-          <div>
-            <label className={labelCls}>Select Pledge Campaign</label>
-            <select
-              value={block.data?.campaignId || ''}
-              onChange={e => updateData('campaignId', e.target.value)}
-              className={inputCls}
-            >
-              <option value="">Auto-select active campaign</option>
-              {tools.pledgeCampaigns.map(c => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        {block.type === 'tool_pledge_campaign' && (() => {
+          const customBtns: Array<{ id: string; label: string; href: string; style?: string; openInNewTab?: boolean }> =
+            Array.isArray(block.data?.customButtons) ? block.data.customButtons : [];
+          const updateBtns = (next: typeof customBtns) => updateData('customButtons', next);
+          return (
+            <div className="space-y-3.5">
+              <div>
+                <label className={labelCls}>Select Pledge Campaign</label>
+                <select
+                  value={block.data?.campaignId || ''}
+                  onChange={e => updateData('campaignId', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">Auto-select active campaign</option>
+                  {tools.pledgeCampaigns.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className={labelCls}>Layout / View Style</label>
+                <select
+                  value={block.data?.viewMode || 'campaign_card'}
+                  onChange={e => updateData('viewMode', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="campaign_card">Designed Campaign Card (Banner + Countdown + Milestones)</option>
+                  <option value="studio_native">Theme-Native Website Card (Supports Background Photo)</option>
+                  <option value="embed_widget">Exact Campaign Pledges Embed Widget</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={labelCls}>Visual Graphic Style</label>
+                  <select
+                    value={block.data?.graphicStyle || 'auto'}
+                    onChange={e => updateData('graphicStyle', e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="auto">Auto (Campaign Default)</option>
+                    <option value="progress_bar">Progress Bar</option>
+                    <option value="thermometer">Thermometer</option>
+                    <option value="radial_gauge">Radial Gauge</option>
+                    <option value="card_hero">Hero Card</option>
+                    <option value="minimal">Minimal Bar</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Progress Focus</label>
+                  <select
+                    value={block.data?.progressBasis || 'auto'}
+                    onChange={e => updateData('progressBasis', e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="auto">Auto (Campaign Default)</option>
+                    <option value="both">Combined (Given &amp; Pledged)</option>
+                    <option value="received">Money Given Only</option>
+                    <option value="pledged">Pledges Only</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={labelCls}>Color Accent</label>
+                  <select
+                    value={block.data?.colorTheme || 'auto'}
+                    onChange={e => updateData('colorTheme', e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="auto">Auto (Campaign Color)</option>
+                    <option value="site">Match Site Theme</option>
+                    <option value="indigo">Indigo</option>
+                    <option value="blue">Blue</option>
+                    <option value="emerald">Emerald</option>
+                    <option value="amber">Amber</option>
+                    <option value="rose">Rose</option>
+                    <option value="violet">Violet</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Card Surface Theme</label>
+                  <select
+                    value={block.data?.themeMode || 'auto'}
+                    onChange={e => updateData('themeMode', e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="auto">Auto (Campaign Default)</option>
+                    <option value="site">Match Site Theme</option>
+                    <option value="light">Light Card</option>
+                    <option value="dark">Dark Card</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <label className="flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={block.data?.showBanner !== false}
+                    onChange={e => updateData('showBanner', e.target.checked)}
+                  />
+                  Hero Banner
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={block.data?.showCountdown !== false}
+                    onChange={e => updateData('showCountdown', e.target.checked)}
+                  />
+                  Live Countdown
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={block.data?.showDates !== false}
+                    onChange={e => updateData('showDates', e.target.checked)}
+                  />
+                  Campaign Dates
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={block.data?.showMilestones !== false}
+                    onChange={e => updateData('showMilestones', e.target.checked)}
+                  />
+                  Milestones
+                </label>
+              </div>
+
+              {/* Giving & Pledge Action Controls */}
+              <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Built-In Action Buttons
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={block.data?.showGivingButton !== false}
+                      onChange={e => updateData('showGivingButton', e.target.checked)}
+                    />
+                    Show Give Button
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={block.data?.allowOnlinePledging !== false}
+                      onChange={e => updateData('allowOnlinePledging', e.target.checked)}
+                    />
+                    Online Pledges
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelCls}>Give Button Text</label>
+                    <input
+                      type="text"
+                      value={block.data?.givingButtonText || ''}
+                      onChange={e => updateData('givingButtonText', e.target.value)}
+                      placeholder="Campaign default"
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Pledge Button Text</label>
+                    <input
+                      type="text"
+                      value={block.data?.pledgeButtonText || ''}
+                      onChange={e => updateData('pledgeButtonText', e.target.value)}
+                      placeholder="Campaign default"
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+                {block.data?.showGivingButton !== false && (
+                  <div className="space-y-2">
+                    <div>
+                      <label className={labelCls}>Custom Give Link (Optional)</label>
+                      <input
+                        type="text"
+                        value={block.data?.givingButtonUrl || ''}
+                        onChange={e => updateData('givingButtonUrl', e.target.value)}
+                        placeholder="Blank = PCO Church Center Giving"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Give Button Behavior</label>
+                      <select
+                        value={block.data?.givingEmbedMode || 'auto'}
+                        onChange={e => updateData('givingEmbedMode', e.target.value)}
+                        className={inputCls}
+                      >
+                        <option value="auto">Auto (Campaign Setting)</option>
+                        <option value="modal">Church Center Modal Popup</option>
+                        <option value="direct_link">Open Direct Link</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Custom Buttons & Links Builder */}
+              <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    Custom Buttons &amp; Links ({customBtns.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateBtns([
+                        ...customBtns,
+                        {
+                          id: `pbtn_${Date.now()}`,
+                          label: 'Learn More',
+                          href: '/about',
+                          style: 'outline',
+                          openInNewTab: false,
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    <Plus size={12} /> Add Button
+                  </button>
+                </div>
+
+                {customBtns.length === 0 ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] text-slate-500 leading-snug">
+                      Add custom buttons or links (e.g., Vision Video, Brochure PDF, Campaign FAQ, or internal pages). When empty, any buttons configured in Campaign Pledges appear automatically.
+                    </p>
+                    <label className="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(block.data?.hideCampaignCustomButtons)}
+                        onChange={e => updateData('hideCampaignCustomButtons', e.target.checked)}
+                      />
+                      Hide campaign-level custom buttons
+                    </label>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {customBtns.map((btn, idx) => (
+                      <div
+                        key={btn.id || idx}
+                        className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-1.5"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={btn.label || ''}
+                            onChange={e =>
+                              updateBtns(customBtns.map((b, i) => (i === idx ? { ...b, label: e.target.value } : b)))
+                            }
+                            placeholder="Label (e.g. Watch Vision Video)"
+                            className={inputCls}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => updateBtns(customBtns.filter((_, i) => i !== idx))}
+                            className="p-1.5 text-slate-400 hover:text-red-500 shrink-0"
+                            title="Remove button"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={btn.href || ''}
+                          onChange={e =>
+                            updateBtns(customBtns.map((b, i) => (i === idx ? { ...b, href: e.target.value } : b)))
+                          }
+                          placeholder="/visit, https://..., mailto:..."
+                          className={inputCls}
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <select
+                            value={btn.style || 'outline'}
+                            onChange={e =>
+                              updateBtns(customBtns.map((b, i) => (i === idx ? { ...b, style: e.target.value } : b)))
+                            }
+                            className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                          >
+                            <option value="primary">Primary Button</option>
+                            <option value="secondary">Secondary Button</option>
+                            <option value="outline">Outline Button</option>
+                            <option value="link">Text Link</option>
+                          </select>
+                          <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(btn.openInNewTab)}
+                              onChange={e =>
+                                updateBtns(
+                                  customBtns.map((b, i) => (i === idx ? { ...b, openInNewTab: e.target.checked } : b))
+                                )
+                              }
+                            />
+                            New tab
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {block.type === 'tool_newsletter' && (
           <div className="space-y-3">
@@ -1015,6 +2252,16 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 type="text"
                 value={block.data?.ctaLabel || 'Give Online'}
                 onChange={e => updateData('ctaLabel', e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Footnote / Tax-Deductible Note (Optional)</label>
+              <input
+                type="text"
+                value={block.data?.secondaryNote || ''}
+                onChange={e => updateData('secondaryNote', e.target.value)}
+                placeholder="e.g. All gifts are tax-deductible and secure."
                 className={inputCls}
               />
             </div>
@@ -1176,21 +2423,73 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 onChange={e => updateData('source', e.target.value)}
                 className={inputCls}
               >
-                <option value="auto">Auto (Featured Event / Next Upcoming)</option>
+                <option value="auto">Auto (Dynamic Featured Event / Next Upcoming)</option>
                 <option value="calendar">PCO Calendar Events</option>
                 <option value="registrations">PCO Registrations</option>
               </select>
             </div>
             <div>
-              <label className={labelCls}>Pin Specific Event ID (Optional)</label>
-              <input
-                type="text"
+              <label className={labelCls}>Select Event {loadingPickerEvents ? '(Loading...)' : ''}</label>
+              <select
                 value={block.data?.eventId || ''}
                 onChange={e => updateData('eventId', e.target.value)}
-                placeholder="Leave blank to auto-pick featured event"
                 className={inputCls}
-              />
+              >
+                <option value="">Auto — Dynamic Featured / Next Event</option>
+                {pickerEvents.map(ev => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.name}{ev.startsAt ? ` (${new Date(ev.startsAt).toLocaleDateString()})` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
+            <div>
+              <label className={labelCls}>Card Style</label>
+              <div className="grid grid-cols-3 gap-1">
+                {([
+                  { id: 'hero', label: 'Hero' },
+                  { id: 'card', label: 'Card' },
+                  { id: 'compact', label: 'Compact' },
+                ] as const).map(st => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => updateData('eventStyle', st.id)}
+                    className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                      (block.data?.eventStyle || 'card') === st.id
+                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(block.data?.eventStyle || 'card') === 'card' && (
+              <div>
+                <label className={labelCls}>Image Ratio</label>
+                <div className="grid grid-cols-2 gap-1">
+                  {([
+                    { id: '16:9', label: '16:9 Widescreen' },
+                    { id: '1:1', label: '1:1 Square' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateData('imageRatio', opt.id)}
+                      className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                        (block.data?.imageRatio || '16:9') === opt.id
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
               <label className={labelCls}>Action Button Label</label>
               <input
@@ -1206,7 +2505,15 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 checked={block.data?.showCountdown !== false}
                 onChange={e => updateData('showCountdown', e.target.checked)}
               />
-              Show live countdown timer
+              Show Live Countdown Ticker
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.showLocation !== false}
+                onChange={e => updateData('showLocation', e.target.checked)}
+              />
+              Show Location / Address
             </label>
           </div>
         )}
@@ -1395,24 +2702,69 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
         {block.type === 'tool_forms_directory' && (
           <div className="space-y-3">
             <div>
-              <label className={labelCls}>Max Forms to Show</label>
-              <input
-                type="number"
-                min={2}
-                max={40}
-                value={block.data?.maxItems || 12}
-                onChange={e => updateData('maxItems', Number(e.target.value))}
-                className={inputCls}
-              />
+              <label className={labelCls}>Display View / Layout</label>
+              <div className="grid grid-cols-2 gap-1">
+                {([
+                  { id: 'grid', label: 'Tiles / Grid' },
+                  { id: 'list', label: 'Detailed List' },
+                ] as const).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateData('layout', opt.id)}
+                    className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                      (block.data?.layout || 'grid') === opt.id
+                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div>
-              <label className={labelCls}>Button Text</label>
-              <input
-                type="text"
-                value={block.data?.ctaLabel || 'Open Form'}
-                onChange={e => updateData('ctaLabel', e.target.value)}
-                className={inputCls}
-              />
+            {(block.data?.layout || 'grid') === 'grid' && (
+              <div>
+                <label className={labelCls}>Grid Columns</label>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['2', '3', '4'] as const).map(cols => (
+                    <button
+                      key={cols}
+                      type="button"
+                      onClick={() => updateData('gridCols', cols)}
+                      className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                        String(block.data?.gridCols || '3') === cols
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                      }`}
+                    >
+                      {cols} Cols
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Max Forms (0 = All)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={40}
+                  value={block.data?.maxItems ?? 12}
+                  onChange={e => updateData('maxItems', Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Button Text</label>
+                <input
+                  type="text"
+                  value={block.data?.ctaLabel || 'Open Form'}
+                  onChange={e => updateData('ctaLabel', e.target.value)}
+                  className={inputCls}
+                />
+              </div>
             </div>
             <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
               <input
@@ -1420,8 +2772,61 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 checked={block.data?.showSearch !== false}
                 onChange={e => updateData('showSearch', e.target.checked)}
               />
-              Show search bar
+              Show Search Bar
             </label>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={block.data?.openInModal !== false}
+                onChange={e => updateData('openInModal', e.target.checked)}
+              />
+              Open Forms in Modal Popup
+            </label>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  Show / Hide Specific Forms {loadingHubForms ? '...' : ''}
+                </label>
+                {hubForms.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => updateData('visibleFormIds', [])}
+                    className="text-[10px] font-bold text-indigo-600 hover:underline"
+                  >
+                    Show All
+                  </button>
+                )}
+              </div>
+              {hubForms.length > 0 ? (
+                <div className="max-h-40 overflow-y-auto space-y-1 p-2 rounded-lg border border-slate-200 dark:border-slate-700">
+                  {hubForms.map(f => {
+                    const selected: string[] = Array.isArray(block.data?.visibleFormIds) ? block.data.visibleFormIds : [];
+                    const isAllMode = selected.length === 0;
+                    const checked = isAllMode || selected.includes(f.id);
+                    return (
+                      <label key={f.id} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={e => {
+                            const base = isAllMode ? hubForms.map(x => x.id) : selected;
+                            const next = e.target.checked
+                              ? Array.from(new Set([...base, f.id]))
+                              : base.filter(id => id !== f.id);
+                            updateData('visibleFormIds', next.length === hubForms.length ? [] : next);
+                          }}
+                        />
+                        <span className="truncate flex-1">{f.name}</span>
+                        <span className="text-[9px] uppercase text-slate-400 shrink-0">{f.source}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[10px] text-slate-500">Leave unchecked to show all active forms automatically.</p>
+              )}
+            </div>
           </div>
         )}
 

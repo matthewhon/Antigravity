@@ -12,6 +12,7 @@ import {
   AlertCircle,
   ArrowRight,
   LayoutTemplate,
+  Wand2,
   X,
 } from 'lucide-react';
 import { SITE_THEME_LIST } from '../../constants/siteThemes';
@@ -25,6 +26,7 @@ interface SiteScannerOnboardingProps {
   isModal?: boolean;
   onClose?: () => void;
   onCompleted: () => void;
+  onOpenAiPageBuilder?: (initialUrl?: string) => void;
 }
 
 export const SiteScannerOnboarding: React.FC<SiteScannerOnboardingProps> = ({
@@ -34,9 +36,12 @@ export const SiteScannerOnboarding: React.FC<SiteScannerOnboardingProps> = ({
   isModal = false,
   onClose,
   onCompleted,
+  onOpenAiPageBuilder,
 }) => {
   const [urlInput, setUrlInput] = useState(defaultUrl);
   const [themeId, setThemeId] = useState<SiteThemeId>('beacon');
+  const [buildSmartPages, setBuildSmartPages] = useState(true);
+  const [preserveCustomPages, setPreserveCustomPages] = useState(true);
   const [starting, setStarting] = useState(false);
   const [creatingStarter, setCreatingStarter] = useState(false);
   const [job, setJob] = useState<SiteScanJob | null>(null);
@@ -88,6 +93,10 @@ export const SiteScannerOnboarding: React.FC<SiteScannerOnboardingProps> = ({
           churchId,
           sourceUrl: urlInput.trim(),
           themeId,
+          options: {
+            buildSmartPages,
+            preserveCustomPages,
+          },
         }),
       });
       const json = await resp.json();
@@ -142,14 +151,32 @@ export const SiteScannerOnboarding: React.FC<SiteScannerOnboardingProps> = ({
           Scan &amp; Recreate {churchName ? `${churchName}'s` : 'Your'} Website in Minutes
         </h2>
         <p className="text-sm text-indigo-100 mt-1.5 max-w-xl">
-          Paste your existing church URL. Our AI imports your text, photos, staff, beliefs, and YouTube
-          sermons — and automatically connects your live Planning Center events, groups, forms, and website tools.
+          Paste your existing church URL. Our AI imports your text, photos, staff, beliefs, YouTube sermons,
+          Shorts, playlists, podcast &amp; livestream — and automatically binds all 23 live Barnabas widgets
+          (Events, Featured Event, Groups, Forms Hub, Digital Bulletin, Sermon Notes, Prayer Wall, Polls,
+          Assessments, Pledge Campaigns, Galleries &amp; more).
         </p>
       </div>
 
       <div className="p-6 sm:p-8 space-y-6">
         {!job || job.status === 'failed' ? (
           <>
+            {isModal && onOpenAiPageBuilder && (
+              <div className="p-3.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="text-xs text-violet-900 dark:text-violet-200">
+                  <strong>Just want to build or import one page?</strong> Use the AI Page Builder to create a single
+                  page from a prompt or URL without rebuilding your whole site.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenAiPageBuilder(urlInput.trim() || undefined)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shrink-0 transition"
+                >
+                  <Wand2 size={13} /> Build a Page Instead
+                </button>
+              </div>
+            )}
+
             <form onSubmit={handleStartScan} className="space-y-5">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
@@ -178,6 +205,27 @@ export const SiteScannerOnboarding: React.FC<SiteScannerOnboardingProps> = ({
                 <p className="text-[11px] text-slate-500 mt-1.5">
                   Non-destructive: your current live website stays completely untouched until you publish and connect your domain.
                 </p>
+
+                <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={buildSmartPages}
+                      onChange={e => setBuildSmartPages(e.target.checked)}
+                    />
+                    <span>Auto-build smart pages for active widgets &amp; discovered subpages</span>
+                  </label>
+                  {isModal && (
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={preserveCustomPages}
+                        onChange={e => setPreserveCustomPages(e.target.checked)}
+                      />
+                      <span>Preserve existing custom pages</span>
+                    </label>
+                  )}
+                </div>
               </div>
 
               <div>
@@ -253,10 +301,16 @@ export const SiteScannerOnboarding: React.FC<SiteScannerOnboardingProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
-                { label: 'Pages Crawled', val: job.stats.pagesCrawled },
+                { label: 'Pages Built', val: job.stats.pagesBuilt || job.stats.pagesCrawled },
                 { label: 'Photos Hosted', val: job.stats.imagesImported },
-                { label: 'YouTube Sermons', val: job.stats.sermonsImported },
-                { label: 'Staff & Beliefs', val: job.stats.staffFound + job.stats.beliefsFound },
+                {
+                  label: 'YouTube Media',
+                  val:
+                    (job.stats.sermonsImported || 0) +
+                    (job.stats.shortsImported || 0) +
+                    (job.stats.playlistsImported || 0),
+                },
+                { label: 'Live Widgets Bound', val: job.stats.toolsBound.length },
               ].map((stat, idx) => (
                 <div
                   key={idx}
@@ -332,9 +386,9 @@ export const SiteScannerOnboarding: React.FC<SiteScannerOnboardingProps> = ({
                 { key: 'crawling', label: '1. Crawl pages & links' },
                 { key: 'extracting', label: '2. AI content extraction' },
                 { key: 'importing_media', label: '3. Host logo & photos' },
-                { key: 'importing_sermons', label: '4. Import YouTube sermons' },
-                { key: 'binding_tools', label: '5. Connect Barnabas tools' },
-                { key: 'assembling', label: '6. Build 8-page draft' },
+                { key: 'importing_sermons', label: '4. Sync YouTube & media' },
+                { key: 'binding_tools', label: '5. Bind all live widgets' },
+                { key: 'assembling', label: '6. Build pages & nav' },
               ].map((s, idx) => {
                 const order = ['queued', 'crawling', 'extracting', 'importing_media', 'importing_sermons', 'binding_tools', 'assembling', 'completed'];
                 const curIdx = order.indexOf(job.status);

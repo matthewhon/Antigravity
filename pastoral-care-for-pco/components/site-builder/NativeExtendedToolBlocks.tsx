@@ -42,7 +42,13 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
-import { computeNextServiceOccurrence, type ParsedPodcastEpisode, type ParsedPodcastFeed } from '../../shared/siteToolHelpers';
+import {
+  computeNextServiceOccurrence,
+  getBlockBackgroundConfig,
+  type ParsedPodcastEpisode,
+  type ParsedPodcastFeed,
+} from '../../shared/siteToolHelpers';
+import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import type { SiteBlock, SiteChurchInfo, SiteSermon, SiteThemeId, SiteYoutubePlaylist, SiteYoutubeSettings } from '../../types/siteBuilder';
 
 export interface ExtendedToolBlockProps {
@@ -56,13 +62,14 @@ export interface ExtendedToolBlockProps {
   apiBaseUrl?: string;
   onNavigate?: (href: string) => void;
   editable?: boolean;
+  onRequestImagePicker?: (blockId: string, targetPath: string) => void;
 }
 
 const sectionTitleStyle: React.CSSProperties = {
   fontFamily: 'var(--site-font-heading)',
   textTransform: 'var(--site-heading-transform)' as any,
   letterSpacing: 'var(--site-heading-tracking)',
-  color: 'var(--site-text)',
+  color: 'var(--site-section-fg, var(--site-text))',
 };
 
 const cardStyle: React.CSSProperties = {
@@ -70,7 +77,10 @@ const cardStyle: React.CSSProperties = {
   borderColor: 'var(--site-border)',
   borderRadius: 'var(--site-radius-card)',
   color: 'var(--site-text)',
-};
+  '--site-section-fg': 'var(--site-text)',
+  '--site-section-muted': 'var(--site-muted)',
+  '--site-section-eyebrow': 'var(--site-primary)',
+} as React.CSSProperties;
 
 const primaryBtnStyle: React.CSSProperties = {
   background: 'var(--site-primary)',
@@ -88,7 +98,7 @@ const SectionHeading: React.FC<{ block: SiteBlock; viewAllHref?: string; onNavig
     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
       <div className="max-w-2xl">
         {block.eyebrow && (
-          <p className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }}>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}>
             {block.eyebrow}
           </p>
         )}
@@ -98,7 +108,7 @@ const SectionHeading: React.FC<{ block: SiteBlock; viewAllHref?: string; onNavig
           </h2>
         )}
         {block.subheading && (
-          <p className="mt-2.5 text-base leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+          <p className="mt-2.5 text-base leading-relaxed" style={{ color: 'var(--site-section-muted, var(--site-muted))' }}>
             {block.subheading}
           </p>
         )}
@@ -113,7 +123,7 @@ const SectionHeading: React.FC<{ block: SiteBlock; viewAllHref?: string; onNavig
             }
           }}
           className="inline-flex items-center gap-1.5 text-sm font-semibold hover:opacity-80 transition shrink-0"
-          style={{ color: 'var(--site-primary)' }}
+          style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
         >
           View all <ArrowRight size={15} />
         </a>
@@ -214,6 +224,9 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
   const countdown = validStart && block.data?.showCountdown !== false ? formatCountdownParts(validStart.getTime(), nowMs) : null;
   const href = event?.publicUrl || event?.public_url || event?.registrationUrl || event?.registration_url || event?.url || '';
   const imageUrl = event?.imageUrl || event?.image_url || event?.logoUrl || event?.logo_url || '';
+  const eventStyle = String(block.data?.eventStyle || 'card'); // 'hero' | 'card' | 'compact'
+  const showLocation = block.data?.showLocation !== false;
+  const ratioCls = block.data?.imageRatio === '1:1' ? 'aspect-square' : 'aspect-video';
 
   return (
     <div>
@@ -228,9 +241,113 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
             Publish an upcoming event or registration in Planning Center to spotlight it here automatically.
           </p>
         </div>
+      ) : eventStyle === 'hero' ? (
+        <article
+          className="relative overflow-hidden min-h-[360px] flex flex-col justify-end p-6 sm:p-10 text-white shadow-xl"
+          style={{ borderRadius: 'var(--site-radius-card)', background: '#0f172a' }}
+        >
+          {imageUrl ? (
+            <>
+              <img src={imageUrl} alt={event.name || 'Featured Event'} className="absolute inset-0 w-full h-full object-cover opacity-55" />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-slate-950/25" />
+            </>
+          ) : (
+            <div className="absolute inset-0" style={{ background: 'linear-gradient(135deg, var(--site-primary), #0f172a)' }} />
+          )}
+          <div className="relative z-10 max-w-2xl space-y-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-white/15 backdrop-blur-sm">
+                <Sparkles size={12} /> Featured Event
+              </span>
+              {validStart && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-black/45">
+                  <Calendar size={12} /> {validStart.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · {validStart.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                </span>
+              )}
+            </div>
+            <h3 className="text-3xl sm:text-4xl font-extrabold leading-tight" style={{ fontFamily: 'var(--site-font-heading)' }}>
+              {event.name || event.title}
+            </h3>
+            {showLocation && event.location && (
+              <p className="text-sm text-white/85 flex items-center gap-1.5">
+                <MapPin size={15} /> {event.location}
+              </p>
+            )}
+            {event.description && (
+              <p className="text-sm text-white/80 line-clamp-2 leading-relaxed">
+                {String(event.description).replace(/<[^>]+>/g, '')}
+              </p>
+            )}
+            {countdown && (
+              <div className="grid grid-cols-4 gap-2 max-w-xs pt-1">
+                {[
+                  { label: 'Days', val: countdown.days },
+                  { label: 'Hours', val: countdown.hours },
+                  { label: 'Min', val: countdown.mins },
+                  { label: 'Sec', val: countdown.secs },
+                ].map(unit => (
+                  <div key={unit.label} className="p-2 rounded-xl bg-white/15 backdrop-blur-sm text-center">
+                    <div className="text-lg font-extrabold tabular-nums leading-none">{String(unit.val).padStart(2, '0')}</div>
+                    <div className="text-[9px] font-bold uppercase tracking-wider opacity-80 mt-1">{unit.label}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {href && (
+              <div className="pt-2">
+                <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold shadow-lg hover:opacity-90 transition" style={primaryBtnStyle}>
+                  {block.data?.ctaText || 'Register Now'} <ExternalLink size={14} />
+                </a>
+              </div>
+            )}
+          </div>
+        </article>
+      ) : eventStyle === 'compact' ? (
+        <article className="p-4 sm:p-5 border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4" style={cardStyle}>
+          <div className="flex items-center gap-4 min-w-0">
+            {imageUrl ? (
+              <img src={imageUrl} alt={event.name} className="w-16 h-16 rounded-xl object-cover shrink-0" />
+            ) : (
+              <div className="w-14 h-14 rounded-xl flex flex-col items-center justify-center shrink-0 font-bold" style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}>
+                {validStart ? (
+                  <>
+                    <span className="text-[10px] uppercase">{validStart.toLocaleDateString('en-US', { month: 'short' })}</span>
+                    <span className="text-xl leading-none">{validStart.getDate()}</span>
+                  </>
+                ) : (
+                  <Calendar size={20} />
+                )}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold" style={{ color: 'var(--site-primary)' }}>
+                <span className="uppercase tracking-wider text-[10px] px-2 py-0.5 rounded" style={{ background: 'var(--site-surface-alt)' }}>Featured</span>
+                {validStart && <span>{validStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · {validStart.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>}
+              </div>
+              <h3 className="font-bold text-base sm:text-lg truncate mt-0.5">{event.name || event.title}</h3>
+              {showLocation && event.location && (
+                <p className="text-xs truncate flex items-center gap-1 mt-0.5" style={{ color: 'var(--site-muted)' }}>
+                  <MapPin size={12} /> {event.location}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            {countdown && (
+              <div className="hidden md:flex items-center gap-1.5 text-xs font-mono font-bold px-3 py-1.5 rounded-lg border" style={{ background: 'var(--site-surface-alt)', borderColor: 'var(--site-border)' }}>
+                <span>{countdown.days}d</span>:<span>{String(countdown.hours).padStart(2, '0')}h</span>:<span>{String(countdown.mins).padStart(2, '0')}m</span>
+              </div>
+            )}
+            {href && (
+              <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold hover:opacity-90 transition" style={primaryBtnStyle}>
+                {block.data?.ctaText || 'Register Now'} <ExternalLink size={12} />
+              </a>
+            )}
+          </div>
+        </article>
       ) : (
         <article className="overflow-hidden border shadow-sm grid md:grid-cols-12" style={cardStyle}>
-          <div className="md:col-span-5 relative min-h-[240px]" style={{ background: 'var(--site-surface-alt)' }}>
+          <div className={`md:col-span-5 relative min-h-[240px] ${ratioCls} md:aspect-auto`} style={{ background: 'var(--site-surface-alt)' }}>
             {imageUrl ? (
               <img src={imageUrl} alt={event.name || 'Featured Event'} className="w-full h-full object-cover" />
             ) : (
@@ -270,7 +387,7 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
                   {validStart.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
                 </span>
               )}
-              {event.location && (
+              {showLocation && event.location && (
                 <span className="inline-flex items-center gap-1.5 font-medium">
                   <MapPin size={15} style={{ color: 'var(--site-primary)' }} /> {event.location}
                 </span>
@@ -762,12 +879,17 @@ export const NativeAssessmentBlock: React.FC<ExtendedToolBlockProps> = ({
   block,
   apiBaseUrl = '',
   onNavigate,
+  editable,
+  onRequestImagePicker,
 }) => {
   const key = String(block.data?.assessmentType || 'gifts');
   const meta = ASSESSMENT_CATALOG[key] || ASSESSMENT_CATALOG.gifts;
   const displayMode = block.data?.displayMode === 'inline_embed' ? 'inline_embed' : 'card';
   const height = Math.max(480, Math.min(1800, Number(block.data?.height || 760)));
   const [modalOpen, setModalOpen] = useState(false);
+  const bg = getBlockBackgroundConfig(block);
+  const hasCardBg = Boolean(bg && bg.placement === 'card' && displayMode === 'card');
+  const useLightText = Boolean(hasCardBg && !bg!.isLightOverlay);
 
   const origin = getBarnabasOrigin(apiBaseUrl);
   const embedUrl = `${origin}${meta.path(churchId)}`;
@@ -804,44 +926,82 @@ export const NativeAssessmentBlock: React.FC<ExtendedToolBlockProps> = ({
           />
         </div>
       ) : (
-        <div className="p-7 sm:p-10 border shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6" style={cardStyle}>
-          <div className="max-w-xl space-y-2.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
-                style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}
-              >
-                {meta.badge}
-              </span>
-              <span className="text-xs font-medium" style={{ color: 'var(--site-muted)' }}>
-                · {meta.duration}
-              </span>
-            </div>
-            <h3 className="text-2xl font-bold" style={sectionTitleStyle}>
-              {meta.title}
-            </h3>
-            <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
-              {meta.summary}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3 shrink-0">
+        <div
+          className="p-7 sm:p-10 border shadow-sm relative overflow-hidden isolate"
+          style={
+            hasCardBg
+              ? {
+                  borderColor: 'transparent',
+                  borderRadius: 'var(--site-radius-card)',
+                  color: useLightText ? '#ffffff' : '#0f172a',
+                }
+              : cardStyle
+          }
+        >
+          {hasCardBg && bg && <BlockBackgroundLayers bg={bg} />}
+          {editable && onRequestImagePicker && (
             <button
               type="button"
-              onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold hover:opacity-90 transition"
-              style={primaryBtnStyle}
+              onClick={e => {
+                e.stopPropagation();
+                onRequestImagePicker(block.id, 'backgroundImageUrl');
+              }}
+              className="absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-xs opacity-0 group-hover:opacity-100 focus:opacity-100 transition"
             >
-              {block.data?.ctaLabel || 'Start Assessment'} <ArrowRight size={15} />
+              <ImageIcon size={13} /> {bg ? 'Change Photo' : 'Background Photo'}
             </button>
-            <a
-              href={fullUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-3 text-xs font-bold border hover:opacity-80 transition"
-              style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
-            >
-              New Tab <ExternalLink size={13} />
-            </a>
+          )}
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="max-w-xl space-y-2.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                  style={
+                    useLightText
+                      ? { background: 'rgba(255,255,255,0.2)', color: '#ffffff' }
+                      : { background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }
+                  }
+                >
+                  {meta.badge}
+                </span>
+                <span className="text-xs font-medium" style={{ color: useLightText ? 'rgba(255,255,255,0.85)' : hasCardBg ? '#334155' : 'var(--site-muted)' }}>
+                  · {meta.duration}
+                </span>
+              </div>
+              <h3 className="text-2xl font-bold" style={{ ...sectionTitleStyle, color: hasCardBg ? (useLightText ? '#ffffff' : '#0f172a') : 'var(--site-text)' }}>
+                {meta.title}
+              </h3>
+              <p className="text-sm leading-relaxed" style={{ color: useLightText ? 'rgba(255,255,255,0.88)' : hasCardBg ? '#334155' : 'var(--site-muted)' }}>
+                {meta.summary}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold hover:opacity-90 transition shadow"
+                style={
+                  useLightText
+                    ? { background: '#ffffff', color: '#0f172a', borderRadius: 'var(--site-radius-btn)' }
+                    : primaryBtnStyle
+                }
+              >
+                {block.data?.ctaLabel || 'Start Assessment'} <ArrowRight size={15} />
+              </button>
+              <a
+                href={fullUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-3 text-xs font-bold border hover:opacity-80 transition"
+                style={
+                  useLightText
+                    ? { borderColor: 'rgba(255,255,255,0.65)', color: '#ffffff', borderRadius: 'var(--site-radius-btn)' }
+                    : { borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }
+                }
+              >
+                New Tab <ExternalLink size={13} />
+              </a>
+            </div>
           </div>
         </div>
       )}
@@ -1219,18 +1379,31 @@ export const NativeFormsDirectoryBlock: React.FC<ExtendedToolBlockProps> = ({
     };
   }, [churchId, apiBaseUrl]);
 
-  const maxItems = Number(block.data?.maxItems || 12);
-  const filtered = forms
+  const rawMax = Number(block.data?.maxItems ?? 12);
+  const maxItems = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 0;
+  const layout = block.data?.layout === 'list' ? 'list' : 'grid';
+  const gridCols = String(block.data?.gridCols || '3');
+  const openInModal = block.data?.openInModal !== false;
+  const visibleIds: string[] = Array.isArray(block.data?.visibleFormIds) ? block.data.visibleFormIds.filter(Boolean) : [];
+  const colsCls =
+    gridCols === '2'
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : gridCols === '4'
+      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+
+  const preFiltered = visibleIds.length > 0 ? forms.filter(f => visibleIds.includes(String(f.id))) : forms;
+  const filtered = preFiltered
     .filter(f => {
       if (!search.trim()) return true;
       return `${f.name || ''} ${f.description || ''}`.toLowerCase().includes(search.toLowerCase());
     })
-    .slice(0, maxItems);
+    .slice(0, maxItems > 0 ? maxItems : undefined);
 
   return (
     <div>
       <SectionHeading block={block} onNavigate={onNavigate} />
-      {block.data?.showSearch !== false && forms.length > 4 && (
+      {block.data?.showSearch !== false && preFiltered.length > 3 && (
         <div className="relative max-w-md mb-6">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50" />
           <input
@@ -1258,8 +1431,45 @@ export const NativeFormsDirectoryBlock: React.FC<ExtendedToolBlockProps> = ({
             Forms created in Barnabas Forms or Planning Center People will populate here automatically.
           </p>
         </div>
+      ) : layout === 'list' ? (
+        <div className="space-y-3">
+          {filtered.map((f: any) => (
+            <article key={f.id} className="p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm" style={cardStyle}>
+              <div className="min-w-0">
+                <h3 className="font-bold text-lg">{f.name}</h3>
+                {f.description && (
+                  <p className="text-sm leading-relaxed mt-1 line-clamp-2" style={{ color: 'var(--site-muted)' }}>
+                    {f.description}
+                  </p>
+                )}
+              </div>
+              <div className="shrink-0">
+                {openInModal && f.embedUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveEmbed({ name: f.name, url: f.embedUrl })}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold hover:opacity-90 transition"
+                    style={primaryBtnStyle}
+                  >
+                    {block.data?.ctaLabel || 'Open Form'} <ArrowRight size={13} />
+                  </button>
+                ) : (
+                  <a
+                    href={f.publicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold hover:opacity-90 transition"
+                    style={primaryBtnStyle}
+                  >
+                    {block.data?.ctaLabel || 'Open Form'} <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className={`grid gap-5 ${colsCls}`}>
           {filtered.map((f: any) => (
             <article key={f.id} className="p-6 border flex flex-col shadow-sm" style={cardStyle}>
               <h3 className="font-bold text-lg mb-2">{f.name}</h3>
@@ -1269,7 +1479,7 @@ export const NativeFormsDirectoryBlock: React.FC<ExtendedToolBlockProps> = ({
                 </p>
               )}
               <div className="mt-auto pt-2 flex items-center gap-2">
-                {f.embedUrl ? (
+                {openInModal && f.embedUrl ? (
                   <button
                     type="button"
                     onClick={() => setActiveEmbed({ name: f.name, url: f.embedUrl })}
@@ -1325,6 +1535,8 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
   churchInfo,
   apiBaseUrl = '',
   onNavigate,
+  editable,
+  onRequestImagePicker,
 }) => {
   const [liveStatus, setLiveStatus] = useState<{ isLive: boolean; liveVideoId?: string; liveTitle?: string; watchUrl?: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1352,19 +1564,44 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
   const nextService = useMemo(() => computeNextServiceOccurrence(churchInfo?.serviceTimes, new Date(nowMs)), [churchInfo?.serviceTimes, Math.floor(nowMs / 60000)]);
   const countdown = nextService && block.data?.showCountdown !== false ? formatCountdownParts(nextService.targetDate.getTime(), nowMs) : null;
   const watchUrl = block.data?.streamUrl || liveStatus?.watchUrl || churchInfo?.youtubeChannelUrl || '/sermons';
+  const bg = getBlockBackgroundConfig(block);
+  const hasCardBg = Boolean(bg && bg.placement === 'card');
+  const hasSectionBg = Boolean(bg && bg.placement === 'section');
+  const useLightText = hasCardBg || hasSectionBg ? !bg!.isLightOverlay : isLive || block.variant === 'accent';
 
   return (
     <div
-      className="p-7 sm:p-10 border shadow-sm relative overflow-hidden"
+      className={`p-7 sm:p-10 relative overflow-hidden isolate ${hasSectionBg ? '' : 'border shadow-sm'}`}
       style={
-        isLive
+        hasSectionBg
+          ? { background: 'transparent', color: useLightText ? '#ffffff' : '#0f172a' }
+          : hasCardBg
+          ? {
+              borderColor: isLive ? '#dc2626' : 'transparent',
+              borderRadius: 'var(--site-radius-card)',
+              color: useLightText ? '#ffffff' : '#0f172a',
+            }
+          : isLive
           ? { background: '#991b1b', color: '#ffffff', borderColor: '#dc2626', borderRadius: 'var(--site-radius-card)' }
           : block.variant === 'accent'
           ? { background: 'var(--site-primary)', color: 'var(--site-primary-fg)', borderColor: 'transparent', borderRadius: 'var(--site-radius-card)' }
           : cardStyle
       }
     >
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      {hasCardBg && bg && <BlockBackgroundLayers bg={bg} extraDarken={isLive} />}
+      {editable && onRequestImagePicker && (
+        <button
+          type="button"
+          onClick={e => {
+            e.stopPropagation();
+            onRequestImagePicker(block.id, 'backgroundImageUrl');
+          }}
+          className="absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-xs opacity-0 group-hover:opacity-100 focus:opacity-100 transition"
+        >
+          <ImageIcon size={13} /> {bg ? 'Change Photo' : 'Background Photo'}
+        </button>
+      )}
+      <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-2 max-w-2xl">
           <div className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.18em]">
             {isLive ? (
@@ -1400,7 +1637,13 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
                 { label: 'Min', val: countdown.mins },
                 { label: 'Sec', val: countdown.secs },
               ].map(u => (
-                <div key={u.label} className="px-3 py-2 rounded-xl bg-black/20 backdrop-blur-xs text-center min-w-[58px]">
+                <div
+                  key={u.label}
+                  className="px-3 py-2 rounded-xl backdrop-blur-xs text-center min-w-[58px]"
+                  style={{
+                    background: useLightText ? 'rgba(0,0,0,0.28)' : 'rgba(15,23,42,0.08)',
+                  }}
+                >
                   <div className="text-xl font-extrabold tabular-nums leading-none">{String(u.val).padStart(2, '0')}</div>
                   <div className="text-[10px] font-bold uppercase tracking-wider opacity-80 mt-1">{u.label}</div>
                 </div>
@@ -1431,7 +1674,7 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
               rel={(isLive ? watchUrl : block.data?.offlineHref || '').startsWith('http') ? 'noopener noreferrer' : undefined}
               className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold shadow hover:opacity-90 transition"
               style={
-                isLive || block.variant === 'accent'
+                useLightText
                   ? { background: '#ffffff', color: '#0f172a', borderRadius: 'var(--site-radius-btn)' }
                   : primaryBtnStyle
               }
@@ -1711,9 +1954,17 @@ export const NativePodcastBlock: React.FC<ExtendedToolBlockProps> = ({
   apiBaseUrl = '',
   onNavigate,
 }) => {
-  const rssFeedUrl = String(block.data?.rssFeedUrl || churchInfo?.socialLinks?.podcast || '').trim();
-  const appleUrl = String(block.data?.applePodcastsUrl || '').trim();
-  const spotifyUrl = String(block.data?.spotifyUrl || '').trim();
+  const fallbackSocialPodcast = String(churchInfo?.socialLinks?.podcast || '').trim();
+  const fallbackLooksLikeWebDirectory = /podcasts\.apple\.com|open\.spotify\.com/i.test(fallbackSocialPodcast);
+  const rssFeedUrl = String(
+    block.data?.rssFeedUrl || (!fallbackLooksLikeWebDirectory ? fallbackSocialPodcast : '')
+  ).trim();
+  const appleUrl = String(
+    block.data?.applePodcastsUrl || (/podcasts\.apple\.com/i.test(fallbackSocialPodcast) ? fallbackSocialPodcast : '')
+  ).trim();
+  const spotifyUrl = String(
+    block.data?.spotifyUrl || (/open\.spotify\.com/i.test(fallbackSocialPodcast) ? fallbackSocialPodcast : '')
+  ).trim();
   const maxEpisodes = Math.max(1, Math.min(24, Number(block.data?.maxEpisodes || 8)));
 
   const [feed, setFeed] = useState<ParsedPodcastFeed | null>(null);

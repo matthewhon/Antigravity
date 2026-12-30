@@ -581,9 +581,57 @@ export function getSiteThemeCssVars(
   };
 }
 
+export type BarnabasToolGroupId =
+  | 'events_groups'
+  | 'media_sermons'
+  | 'sunday_care'
+  | 'forms_connect'
+  | 'giving'
+  | 'photos_embeds';
+
+export interface BarnabasToolGroupDefinition {
+  id: BarnabasToolGroupId;
+  label: string;
+  description: string;
+}
+
+export const BARNABAS_TOOL_GROUPS: BarnabasToolGroupDefinition[] = [
+  {
+    id: 'events_groups',
+    label: 'Events & Groups',
+    description: 'Live Planning Center calendars, registrations & small groups',
+  },
+  {
+    id: 'media_sermons',
+    label: 'Sermons & Media',
+    description: 'Livestream countdown, YouTube sermons, Shorts, playlists & podcast',
+  },
+  {
+    id: 'sunday_care',
+    label: 'Sunday, Prayer & Care',
+    description: 'Digital bulletin, sermon notes, prayer wall, polls & assessments',
+  },
+  {
+    id: 'forms_connect',
+    label: 'Forms & Newsletter',
+    description: 'Connect cards, forms directory hub & email signups',
+  },
+  {
+    id: 'giving',
+    label: 'Giving & Campaigns',
+    description: 'Online giving & interactive pledge campaign trackers',
+  },
+  {
+    id: 'photos_embeds',
+    label: 'Photos & Custom Code',
+    description: 'Photo galleries, guest photo uploader & custom HTML embeds',
+  },
+];
+
 export interface SiteBlockCatalogItem {
   type: SiteBlockType;
   category: 'content' | 'barnabas_tool';
+  toolGroup?: BarnabasToolGroupId;
   label: string;
   description: string;
   createDefault: () => SiteBlock;
@@ -597,7 +645,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
     type: 'hero',
     category: 'content',
     label: 'Hero Banner',
-    description: 'Layout-adaptive hero section (framed, split Polaroids, Bento hub, editorial, Swiss poster, etc.).',
+    description: 'Layout-adaptive photo or video hero section (framed, split, Bento hub, editorial, Swiss poster, etc.).',
     createDefault: () => ({
       id: makeId('hero'),
       type: 'hero',
@@ -616,8 +664,8 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'split_feature',
     category: 'content',
-    label: 'Welcome / Photo Story',
-    description: 'Split text and photo collage introducing your church story.',
+    label: 'Welcome / Photo & Video Story',
+    description: 'Split text with photo collage or welcome video introducing your church story.',
     createDefault: () => ({
       id: makeId('split'),
       type: 'split_feature',
@@ -765,8 +813,9 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_events',
     category: 'barnabas_tool',
+    toolGroup: 'events_groups',
     label: 'Live PCO Events & Calendar',
-    description: 'Live upcoming Planning Center events displayed as cards, a table, or an interactive monthly calendar.',
+    description: 'Live Planning Center events in Tiles, Poster, Detailed List, Customizable Table, or Month Calendar views.',
     createDefault: () => ({
       id: makeId('tevents'),
       type: 'tool_events',
@@ -777,10 +826,30 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       variant: 'default',
       data: {
         source: 'calendar',
-        layout: 'cards',
+        layout: 'cards', // 'cards' | 'poster' | 'list' | 'table' | 'month'
+        gridCols: '3',
+        imageRatio: '16:9',
         maxItems: 6,
         showLocation: true,
         showTime: true,
+        showDescription: false,
+        showAction: true,
+        showSearch: false,
+        showTagFilters: false,
+        showLocationFilters: false,
+        showFeaturedHero: false,
+        allowViewSwitch: false,
+        showCalendarLink: false,
+        showWeeklyRhythm: false,
+        weeklyRhythmText: 'Sundays: 9:00 AM & 11:00 AM | Wednesdays: 6:00 PM',
+        planVisitUrl: '/visit',
+        tagFilter: '',
+        posterCtaText: 'Register',
+        posterCtaAccent: false,
+        tableStyle: 'clean', // 'clean' | 'striped' | 'bordered' | 'card'
+        tableHeaderStyle: 'accent', // 'accent' | 'tinted' | 'minimal' | 'hidden'
+        tableDensity: 'comfortable', // 'compact' | 'comfortable' | 'spacious'
+        tableDateFormat: 'badge', // 'badge' | 'short' | 'numeric'
         ctaText: 'Details',
         viewAllHref: '/events',
       },
@@ -789,8 +858,9 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_featured_event',
     category: 'barnabas_tool',
+    toolGroup: 'events_groups',
     label: 'Featured Single Event',
-    description: 'Spotlight one marquee church event (Easter, VBS, Retreat) with countdown and registration CTA.',
+    description: 'Spotlight one marquee church event in Hero, Card, or Compact style with live countdown and CTA.',
     createDefault: () => ({
       id: makeId('tfeatev'),
       type: 'tool_featured_event',
@@ -802,7 +872,10 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       data: {
         source: 'auto', // 'auto' | 'calendar' | 'registrations'
         eventId: '',
+        eventStyle: 'card', // 'hero' | 'card' | 'compact'
+        imageRatio: '16:9',
         showCountdown: true,
+        showLocation: true,
         ctaText: 'Register Now',
       },
     }),
@@ -810,8 +883,9 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_registrations',
     category: 'barnabas_tool',
+    toolGroup: 'events_groups',
     label: 'Live PCO Registrations',
-    description: 'Live Planning Center event signups and registrations with direct signup links.',
+    description: 'Live Planning Center signups in Tiles, Detailed List, or Simplified List views with date & tag filters.',
     createDefault: () => ({
       id: makeId('tregs'),
       type: 'tool_registrations',
@@ -821,6 +895,12 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'Register online for upcoming classes, camps, and special events.',
       variant: 'default',
       data: {
+        layout: 'cards', // 'cards' | 'list' | 'simplified_list'
+        gridCols: '3',
+        imageRatio: '16:9',
+        dateFilter: 'future', // 'future' | 'month' | 'all'
+        includeArchived: false,
+        tagFilter: '',
         maxItems: 6,
         showSearch: true,
         ctaText: 'Register Now',
@@ -830,8 +910,9 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_groups',
     category: 'barnabas_tool',
+    toolGroup: 'events_groups',
     label: 'Live PCO Groups Directory',
-    description: 'Searchable Planning Center small groups and Bible classes directory.',
+    description: 'Planning Center small groups & Bible classes in Grid or List view with group photos, tags, and filters.',
     createDefault: () => ({
       id: makeId('tgroups'),
       type: 'tool_groups',
@@ -841,8 +922,12 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'Grow in faith and friendship through weekly Bible classes and small groups.',
       variant: 'default',
       data: {
+        layout: 'grid', // 'grid' | 'list'
+        gridCols: '3',
+        imageRatio: '16:9',
         groupType: '',
-        maxItems: 9,
+        maxItems: 12,
+        showTags: true,
         showSearch: true,
         showSchedule: true,
       },
@@ -851,6 +936,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_livestream_banner',
     category: 'barnabas_tool',
+    toolGroup: 'media_sermons',
     label: 'Livestream & Service Countdown',
     description: 'Counts down to your next weekly service and flips to a pulsing LIVE NOW banner when streaming.',
     createDefault: () => ({
@@ -874,6 +960,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_sermons',
     category: 'barnabas_tool',
+    toolGroup: 'media_sermons',
     label: 'YouTube Recent Sermons',
     description: 'Latest single sermon spotlight, featured grid, recent strip, or searchable sermon archive.',
     createDefault: () => ({
@@ -897,6 +984,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_youtube_featured',
     category: 'barnabas_tool',
+    toolGroup: 'media_sermons',
     label: 'YouTube Highlighted Sermon',
     description: 'Pin any specific sermon, Easter service, or welcome video with a custom spotlight note.',
     createDefault: () => ({
@@ -920,6 +1008,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_youtube_shorts',
     category: 'barnabas_tool',
+    toolGroup: 'media_sermons',
     label: 'YouTube Shorts Shelf',
     description: 'Vertical 9:16 sermon clips and short encouragements in a swipeable rail or grid.',
     createDefault: () => ({
@@ -941,6 +1030,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_youtube_playlists',
     category: 'barnabas_tool',
+    toolGroup: 'media_sermons',
     label: 'YouTube Playlists & Series',
     description: 'Show sermon series and playlists as cover cards, interactive tabs, stacked shelves, or a queue player.',
     createDefault: () => ({
@@ -964,6 +1054,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_podcast',
     category: 'barnabas_tool',
+    toolGroup: 'media_sermons',
     label: 'Sermon Podcast Player',
     description: 'Built-in audio player from your RSS podcast feed plus Spotify & Apple Podcasts subscribe links.',
     createDefault: () => ({
@@ -985,6 +1076,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_bulletin',
     category: 'barnabas_tool',
+    toolGroup: 'sunday_care',
     label: 'Live Digital Bulletin',
     description: 'Automatically displays your latest published Barnabas Digital Bulletin (or a pinned issue).',
     createDefault: () => ({
@@ -1005,6 +1097,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_sermon_notes',
     category: 'barnabas_tool',
+    toolGroup: 'sunday_care',
     label: 'Sermon Notes & Study Guide',
     description: 'Displays a published Barnabas Church Note with print/copy and personal takeaway scratchpad.',
     createDefault: () => ({
@@ -1024,6 +1117,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_prayer_request',
     category: 'barnabas_tool',
+    toolGroup: 'sunday_care',
     label: 'Prayer Request & Prayer Wall',
     description: 'Receive private pastoral prayer requests and optionally display an interactive church prayer wall.',
     createDefault: () => ({
@@ -1046,6 +1140,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_poll',
     category: 'barnabas_tool',
+    toolGroup: 'sunday_care',
     label: 'Live Poll / Survey',
     description: 'Interactive Barnabas poll with instant voting and optional live results chart.',
     createDefault: () => ({
@@ -1064,6 +1159,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_assessment',
     category: 'barnabas_tool',
+    toolGroup: 'sunday_care',
     label: 'Church Assessment (Gifts / DISC / MBTI)',
     description: 'Embed Spiritual Gifts, Faith-Based DISC, Myers-Briggs, or Life Season Check-In assessments.',
     createDefault: () => ({
@@ -1085,6 +1181,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_form',
     category: 'barnabas_tool',
+    toolGroup: 'forms_connect',
     label: 'Barnabas Form (Plan a Visit / Contact)',
     description: 'Native form synced directly to Planning Center and Email/SMS follow-ups.',
     createDefault: () => ({
@@ -1105,8 +1202,9 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_forms_directory',
     category: 'barnabas_tool',
+    toolGroup: 'forms_connect',
     label: 'Church Forms Directory Hub',
-    description: 'Searchable hub of all active Barnabas & Planning Center forms (baptism, volunteering, care, etc.).',
+    description: 'Searchable Grid or List hub of active Barnabas & Planning Center forms with show/hide selection.',
     createDefault: () => ({
       id: makeId('tformsdir'),
       type: 'tool_forms_directory',
@@ -1116,7 +1214,11 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'Find volunteer applications, baptism requests, facility forms, and more.',
       variant: 'default',
       data: {
+        layout: 'grid', // 'grid' | 'list'
+        gridCols: '3',
         showSearch: true,
+        openInModal: true,
+        visibleFormIds: [], // empty = show all
         maxItems: 12,
         ctaLabel: 'Open Form',
       },
@@ -1125,6 +1227,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_giving',
     category: 'barnabas_tool',
+    toolGroup: 'giving',
     label: 'Online Giving Section',
     description: 'Generosity section linked to your Church Center or online giving portal.',
     createDefault: () => ({
@@ -1145,8 +1248,9 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_pledge_campaign',
     category: 'barnabas_tool',
+    toolGroup: 'giving',
     label: 'Live Pledge Campaign',
-    description: 'Interactive capital campaign goal thermometer & online pledge card.',
+    description: 'Interactive capital campaign goal tracker (Designed Campaign Card, Theme-Native, or Exact Embed) with Bar, Thermometer, Radial Gauge, Hero, or Minimal layouts + custom buttons & links.',
     createDefault: () => ({
       id: makeId('tpledge'),
       type: 'tool_pledge_campaign',
@@ -1157,6 +1261,22 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       variant: 'default',
       data: {
         campaignId: '',
+        viewMode: 'campaign_card', // 'campaign_card' | 'studio_native' | 'embed_widget'
+        graphicStyle: 'auto', // 'auto' | 'progress_bar' | 'thermometer' | 'radial_gauge' | 'card_hero' | 'minimal'
+        progressBasis: 'auto', // 'auto' | 'both' | 'received' | 'pledged'
+        colorTheme: 'auto', // 'auto' | 'site' | 'indigo' | 'blue' | 'emerald' | 'amber' | 'rose' | 'violet'
+        themeMode: 'auto', // 'auto' | 'site' | 'light' | 'dark'
+        showBanner: true,
+        showCountdown: true,
+        showDates: true,
+        showMilestones: true,
+        showGivingButton: true,
+        givingButtonUrl: '',
+        givingEmbedMode: 'auto', // 'auto' | 'modal' | 'direct_link'
+        allowOnlinePledging: true,
+        givingButtonText: '',
+        pledgeButtonText: '',
+        customButtons: [],
         showThermometer: true,
         showRecentPledges: false,
       },
@@ -1165,6 +1285,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_newsletter',
     category: 'barnabas_tool',
+    toolGroup: 'forms_connect',
     label: 'Newsletter Signup',
     description: 'Connected directly to your Barnabas Email & Newsletter subscriber list.',
     createDefault: () => ({
@@ -1184,6 +1305,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_photo_gallery',
     category: 'barnabas_tool',
+    toolGroup: 'photos_embeds',
     label: 'Live Photo Gallery',
     description: 'Displays a public church Photo Album from your Barnabas File Manager.',
     createDefault: () => ({
@@ -1204,6 +1326,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_photo_upload',
     category: 'barnabas_tool',
+    toolGroup: 'photos_embeds',
     label: 'Guest Photo Uploader',
     description: 'Let congregation members upload photos from VBS, camp, or baptisms directly into a church album.',
     createDefault: () => ({
@@ -1223,6 +1346,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'tool_custom_html',
     category: 'barnabas_tool',
+    toolGroup: 'photos_embeds',
     label: 'Custom HTML / Embed Code',
     description: 'Paste custom HTML, iframes, CSS, or third-party embed scripts (giving widgets, calendars, podcasts, livestreams).',
     createDefault: () => ({

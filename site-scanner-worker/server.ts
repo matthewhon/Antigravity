@@ -18,14 +18,17 @@ const MAX_PAGES_HARD_CAP = 15;
 
 const HIGH_SIGNAL = [
   /visit|new-?here|plan|sunday|welcome|connect/i,
-  /about|belief|faith|doctrine|story|mission/i,
-  /staff|team|leader|pastor/i,
-  /ministr|kid|child|youth|student|single|outreach/i,
+  /about|belief|faith|doctrine|story|mission|vision/i,
+  /staff|team|leader|pastor|elder/i,
+  /ministr|kid|child|youth|student|teen|single|outreach|preschool|school/i,
   /group|class|bible|small-?group/i,
-  /sermon|watch|message|live/i,
-  /event|calendar|upcoming/i,
-  /contact|location/i,
-  /give|giving|donat/i,
+  /sermon|watch|message|media|live|stream|podcast|audio|playlist|series|shorts/i,
+  /event|calendar|upcoming|registrat|camp|vbs/i,
+  /prayer|pray|care|bulletin|notes|study-?guide/i,
+  /next-?step|serve|volunteer|baptism|growth-?track|gifts|form|sign-?up/i,
+  /photo|gallery|album/i,
+  /contact|location|direction/i,
+  /give|giving|donat|generos|pledge|campaign/i,
 ];
 
 function isPrivateIp(ip: string): boolean {
@@ -147,6 +150,8 @@ app.post('/crawl', async (req: Request, res: Response) => {
             document.querySelector('meta[property="og:description"]')?.getAttribute('content') ||
             '';
           const ogImage = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '';
+          const themeColor = document.querySelector('meta[name="theme-color"]')?.getAttribute('content') || '';
+          const primaryColorHint = /^#[0-9a-f]{6}$/i.test(themeColor.trim()) ? themeColor.trim() : undefined;
           const headings = Array.from(document.querySelectorAll('h1,h2,h3'))
             .map(el => (el.textContent || '').replace(/\s+/g, ' ').trim())
             .filter(Boolean)
@@ -158,6 +163,28 @@ app.post('/crawl', async (req: Request, res: Response) => {
             }))
             .filter(l => l.href.startsWith('http'))
             .slice(0, 200);
+
+          const rssFeeds = Array.from(
+            document.querySelectorAll('link[rel~="alternate"][type*="rss+xml"], link[rel~="alternate"][type*="atom+xml"]')
+          )
+            .map(el => ({
+              href: (el as HTMLLinkElement).href,
+              title: el.getAttribute('title') || 'RSS Feed',
+            }))
+            .filter(r => r.href && r.href.startsWith('http') && !/comments\/feed/i.test(r.href))
+            .slice(0, 8);
+
+          const iframes = Array.from(document.querySelectorAll('iframe[src]'))
+            .map(el => ({
+              src: (el as HTMLIFrameElement).src,
+              title: (el.getAttribute('title') || '').slice(0, 100),
+            }))
+            .filter(
+              f =>
+                f.src.startsWith('http') &&
+                !/googletagmanager|doubleclick|recaptcha|hcaptcha|turnstile/i.test(f.src)
+            )
+            .slice(0, 20);
 
           const images: Array<{ url: string; alt: string; context: 'logo' | 'hero' | 'content' }> = [];
           const seen = new Set<string>();
@@ -182,13 +209,15 @@ app.post('/crawl', async (req: Request, res: Response) => {
           if (ogImage) pushImg(ogImage, title, 'hero');
 
           const text = (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 18_000);
-          return { title, metaDescription: metaDesc, headings, text, images, links };
+          return { title, metaDescription: metaDesc, headings, text, images, links, iframes, rssFeeds, primaryColorHint };
         });
 
+        const { primaryColorHint: pageColorHint, ...pageRest } = extracted;
         return {
           url: finalUrl,
           path: new URL(finalUrl).pathname || '/',
-          ...extracted,
+          ...pageRest,
+          primaryColorHint: pageColorHint,
         };
       } finally {
         await page.close();
@@ -231,17 +260,65 @@ app.post('/crawl', async (req: Request, res: Response) => {
 
     const socialLinks: Record<string, string> = {};
     const givingSet = new Set<string>();
+    const podcastLinks: { rssFeedUrl?: string; applePodcastsUrl?: string; spotifyUrl?: string } = {};
+    const livestreamSet = new Set<string>();
+    const embeddedYtSet = new Set<string>();
+    const customEmbeds: Array<{ pagePath: string; label: string; src: string }> = [];
+    const seenEmbedSrc = new Set<string>();
     const logoCandidates: string[] = [];
     const heroCandidates: string[] = [];
     const galleryCandidates: string[] = [];
     const seenImg = new Set<string>();
 
+    const podcastRssRe =
+      /(anchor\.fm\/s\/.*\/rss|feeds\.buzzsprout\.com|feeds\.transistor\.fm|feed\.podbean\.com|feeds\.captivate\.fm|feeds\.simplecast\.com|libsyn\.com\/rss|subsplash\.com\/.*\/rss|feedburner\.com|\/feed\/podcast|podcast.*\.xml$|rss\.xml$)/i;
+    const liveRe =
+      /(online\.church|live\.church|boxcast\.tv|restream\.io|resi\.io|churchstreaming\.tv|vimeo\.com\/event|youtube\.com\/(?:@[^/]+\/live|channel\/[^/]+\/live|live\/)|subsplash\.com\/.*live|facebook\.com\/.*\/live)/i;
+    const givingRe =
+      /(churchcenter\.com\/giving|tithe\.ly|pushpay\.com|subsplash\.com\/.*give|easytithe\.com|secure\.anedot|givebutter|breezechms\.com\/give|kindrid\.com|vancopayments|shelbygiving|mogiv\.com|faithstreet|paypal\.com\/donate)/i;
+    const ytIdRe = /(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/;
+
     for (const p of pages) {
+      for (const rss of p.rssFeeds || []) {
+        if (!podcastLinks.rssFeedUrl && (/podcast|sermon|audio|media/i.test(`${rss.title} ${rss.href}`) || podcastRssRe.test(rss.href))) {
+          podcastLinks.rssFeedUrl = rss.href;
+        }
+      }
+      for (const iframe of p.iframes || []) {
+        const ytM = /youtube|youtu\.be/i.test(iframe.src) ? iframe.src.match(ytIdRe) : null;
+        if (ytM) {
+          embeddedYtSet.add(ytM[1]);
+          continue;
+        }
+        if (liveRe.test(iframe.src)) {
+          livestreamSet.add(iframe.src);
+          continue;
+        }
+        if (!/(google\.com\/maps|maps\.google\.com)/i.test(iframe.src) && !seenEmbedSrc.has(iframe.src) && customEmbeds.length < 8) {
+          seenEmbedSrc.add(iframe.src);
+          customEmbeds.push({
+            pagePath: p.path || '/',
+            label: iframe.title || 'Embedded Widget',
+            src: iframe.src,
+          });
+        }
+      }
       for (const l of p.links) {
         if (!socialLinks.youtube && /youtube\.com\/(@|channel\/|c\/|user\/)/i.test(l.href)) socialLinks.youtube = l.href;
-        if (!socialLinks.facebook && /facebook\.com\/(?!sharer)/i.test(l.href)) socialLinks.facebook = l.href;
+        if (!socialLinks.facebook && /facebook\.com\/(?!sharer|share\.php)/i.test(l.href)) socialLinks.facebook = l.href;
         if (!socialLinks.instagram && /instagram\.com\//i.test(l.href)) socialLinks.instagram = l.href;
-        if (/(churchcenter\.com\/giving|tithe\.ly|pushpay\.com|subsplash\.com\/.*give|easytithe)/i.test(l.href)) {
+        if (!socialLinks.tiktok && /tiktok\.com\/@/i.test(l.href)) socialLinks.tiktok = l.href;
+        if (!podcastLinks.applePodcastsUrl && /podcasts\.apple\.com/i.test(l.href)) podcastLinks.applePodcastsUrl = l.href;
+        if (!podcastLinks.spotifyUrl && /open\.spotify\.com\/show/i.test(l.href)) podcastLinks.spotifyUrl = l.href;
+        if (!podcastLinks.rssFeedUrl && podcastRssRe.test(l.href)) podcastLinks.rssFeedUrl = l.href;
+        const bestPodcastUrl = podcastLinks.rssFeedUrl || podcastLinks.applePodcastsUrl || podcastLinks.spotifyUrl;
+        if (!socialLinks.podcast && bestPodcastUrl) {
+          socialLinks.podcast = bestPodcastUrl;
+        }
+        if (liveRe.test(l.href) || (/watch\s*live|livestream/i.test(l.text) && !l.href.startsWith(origin))) {
+          livestreamSet.add(l.href);
+        }
+        if (givingRe.test(l.href) || (/give|donate|generos/i.test(l.text) && !l.href.startsWith(origin))) {
           givingSet.add(l.href);
         }
       }
@@ -259,16 +336,23 @@ app.post('/crawl', async (req: Request, res: Response) => {
       .join('\n\n')
       .slice(0, 85_000);
 
+    const hasPodcast = Boolean(podcastLinks.rssFeedUrl || podcastLinks.applePodcastsUrl || podcastLinks.spotifyUrl);
+
     return res.json({
       origin,
       rootUrl: homePage.url,
-      pages,
+      pages: pages.map(({ primaryColorHint: _c, ...rest }) => rest),
       discoveredUrls: pages.map(p => p.url),
       socialLinks,
       givingUrls: Array.from(givingSet),
+      ...(hasPodcast ? { podcastLinks } : {}),
+      ...(livestreamSet.size > 0 ? { livestreamUrls: Array.from(livestreamSet).slice(0, 4) } : {}),
+      ...(embeddedYtSet.size > 0 ? { embeddedYoutubeIds: Array.from(embeddedYtSet).slice(0, 6) } : {}),
+      ...(customEmbeds.length > 0 ? { customEmbeds } : {}),
       logoCandidates: logoCandidates.slice(0, 6),
       heroCandidates: heroCandidates.slice(0, 10),
       galleryCandidates: galleryCandidates.slice(0, 30),
+      ...(homePage.primaryColorHint ? { primaryColorHint: homePage.primaryColorHint } : {}),
       combinedRawText,
     });
   } catch (err: any) {

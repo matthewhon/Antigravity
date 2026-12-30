@@ -8,6 +8,7 @@ import {
 import { ref as storageRef, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { storage } from '../services/firebase';
 import { Church } from '../types';
+import type { PledgeCampaignCustomButton } from '../types/siteBuilder';
 import { PledgeCampaignWidget, formatShortDate } from './widgets/PledgeCampaignWidget';
 
 const apiBaseUrl = typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
@@ -45,8 +46,11 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>('light');
   const [allowOnlinePledging, setAllowOnlinePledging] = useState(true);
   const [pledgeButtonText, setPledgeButtonText] = useState('Pledge Now');
+  const [showGivingButton, setShowGivingButton] = useState(true);
   const [givingEmbedMode, setGivingEmbedMode] = useState<'modal' | 'direct_link' | 'inline'>('modal');
   const [givingButtonText, setGivingButtonText] = useState('Give to Campaign');
+  const [givingButtonUrl, setGivingButtonUrl] = useState('');
+  const [customButtons, setCustomButtons] = useState<PledgeCampaignCustomButton[]>([]);
   const [defaultFundId, setDefaultFundId] = useState('');
   const [milestones, setMilestones] = useState<{ amount: string; title: string }[]>([]);
   const [autoHeight, setAutoHeight] = useState(true);
@@ -136,8 +140,11 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
       setDefaultFundId(camp.defaultFundId || camp.fundId || '');
       setAllowOnlinePledging(camp.allowOnlinePledging !== false);
       setPledgeButtonText(camp.pledgeButtonText || 'Pledge Now');
+      setShowGivingButton(camp.showGivingButton !== false);
       setGivingEmbedMode(camp.givingEmbedMode || 'modal');
       setGivingButtonText(camp.givingButtonText || 'Give to Campaign');
+      setGivingButtonUrl(camp.givingButtonUrl || '');
+      setCustomButtons(Array.isArray(camp.customButtons) ? camp.customButtons : []);
       setMilestones(camp.milestones || []);
     }
   }, [selectedCampaignId, campaigns]);
@@ -233,8 +240,11 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
         defaultFundId: defaultFundId || null,
         allowOnlinePledging,
         pledgeButtonText,
+        showGivingButton,
         givingEmbedMode,
         givingButtonText,
+        givingButtonUrl: givingButtonUrl.trim() || '',
+        customButtons,
         milestones
       };
 
@@ -269,6 +279,26 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
     setMilestones(milestones.filter((_, i) => i !== idx));
   };
 
+  // Custom Buttons / Links manipulation
+  const addCustomButton = () => {
+    setCustomButtons(prev => [
+      ...prev,
+      {
+        id: `pbtn_${Date.now()}_${prev.length}`,
+        label: 'Learn More',
+        href: '',
+        style: 'outline',
+        openInNewTab: false,
+      },
+    ]);
+  };
+  const updateCustomButton = (idx: number, patch: Partial<PledgeCampaignCustomButton>) => {
+    setCustomButtons(prev => prev.map((b, i) => (i === idx ? { ...b, ...patch } : b)));
+  };
+  const removeCustomButton = (idx: number) => {
+    setCustomButtons(prev => prev.filter((_, i) => i !== idx));
+  };
+
   // Selected Campaign Details
   const selectedCampaign = campaigns.find(c => String(c.id) === String(selectedCampaignId)) || campaigns[0];
 
@@ -277,7 +307,11 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
     ? 'https://pastoralcare.barnabassoftware.com'
     : window.location.origin;
 
+  const validCustomButtons = customButtons.filter(b => b.label.trim() && b.href.trim());
   const embedParams = `type=pledge_campaign&churchId=${churchId}&campaignId=${selectedCampaignId}&graphicStyle=${graphicStyle}&color=${colorTheme}&theme=${themeMode}&progressBasis=${progressBasis}&givingMode=${givingEmbedMode}&givingBtnText=${encodeURIComponent(givingButtonText)}&pledgeBtnText=${encodeURIComponent(pledgeButtonText)}&allowPledges=${allowOnlinePledging}`
+    + (!showGivingButton ? '&showGivingButton=false' : '')
+    + (givingButtonUrl.trim() ? `&givingButtonUrl=${encodeURIComponent(givingButtonUrl.trim())}` : '')
+    + (validCustomButtons.length > 0 ? `&customButtons=${encodeURIComponent(JSON.stringify(validCustomButtons))}` : '')
     + (autoHeight ? '&autoHeight=true' : '')
     + (scale !== 1 ? `&scale=${scale}` : '');
 
@@ -664,6 +698,7 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
                   { id: 'thermometer',  label: 'Thermometer' },
                   { id: 'radial_gauge', label: 'Radial Gauge' },
                   { id: 'card_hero',    label: 'Hero Card' },
+                  { id: 'minimal',      label: 'Minimal Bar' },
                 ].map(st => (
                   <button
                     key={st.id}
@@ -756,37 +791,63 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
 
             {/* Giving Integration Settings */}
             <div className="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-3">
-              <label className="block text-xs font-black uppercase tracking-wider text-slate-500">Planning Center Giving Integration</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-black uppercase tracking-wider text-slate-500">Giving Button</label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showGivingButton}
+                    onChange={e => setShowGivingButton(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                  />
+                  Show
+                </label>
+              </div>
               
-              <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl">
-                <button
-                  onClick={() => setGivingEmbedMode('modal')}
-                  className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition ${
-                    givingEmbedMode === 'modal' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-slate-500'
-                  }`}
-                >
-                  Modal Popup
-                </button>
-                <button
-                  onClick={() => setGivingEmbedMode('direct_link')}
-                  className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition ${
-                    givingEmbedMode === 'direct_link' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-slate-500'
-                  }`}
-                >
-                  Direct Link
-                </button>
-              </div>
+              {showGivingButton && (
+                <>
+                  <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl">
+                    <button
+                      onClick={() => setGivingEmbedMode('modal')}
+                      className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition ${
+                        givingEmbedMode === 'modal' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Modal Popup
+                    </button>
+                    <button
+                      onClick={() => setGivingEmbedMode('direct_link')}
+                      className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition ${
+                        givingEmbedMode === 'direct_link' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Direct Link
+                    </button>
+                  </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Giving Button Text</label>
-                <input
-                  type="text"
-                  value={givingButtonText}
-                  onChange={e => setGivingButtonText(e.target.value)}
-                  placeholder="Give to Campaign"
-                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-medium"
-                />
-              </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Giving Button Text</label>
+                    <input
+                      type="text"
+                      value={givingButtonText}
+                      onChange={e => setGivingButtonText(e.target.value)}
+                      placeholder="Give to Campaign"
+                      className="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Custom Giving URL (Optional)</label>
+                    <input
+                      type="text"
+                      value={givingButtonUrl}
+                      onChange={e => setGivingButtonUrl(e.target.value)}
+                      placeholder="Blank = Planning Center Giving"
+                      className="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+                </>
+              )}
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1 flex items-center justify-between">
@@ -809,6 +870,75 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
                   When donors click &quot;Give to Campaign&quot;, the Church Center form will automatically open with this fund pre-selected.
                 </p>
               </div>
+            </div>
+
+            {/* Custom Buttons & Links Builder */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-black uppercase tracking-wider text-slate-500">Custom Buttons &amp; Links</label>
+                <button
+                  type="button"
+                  onClick={addCustomButton}
+                  className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
+                >
+                  <Plus size={13} /> Add Button
+                </button>
+              </div>
+
+              {customButtons.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">Add extra buttons or links (e.g., Vision Video, Brochure PDF, FAQ, Volunteer).</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {customButtons.map((btn, idx) => (
+                    <div key={btn.id || idx} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          placeholder="Button label"
+                          value={btn.label}
+                          onChange={e => updateCustomButton(idx, { label: e.target.value })}
+                          className="flex-1 px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs bg-white dark:bg-slate-900 font-bold text-slate-900 dark:text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeCustomButton(idx)}
+                          className="text-slate-400 hover:text-rose-500 p-1 transition"
+                          title="Remove button"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="URL (/about, https://...)"
+                        value={btn.href}
+                        onChange={e => updateCustomButton(idx, { href: e.target.value })}
+                        className="w-full px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <select
+                          value={btn.style || 'outline'}
+                          onChange={e => updateCustomButton(idx, { style: e.target.value as any })}
+                          className="px-2 py-1 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          <option value="primary">Primary Button</option>
+                          <option value="secondary">Secondary Button</option>
+                          <option value="outline">Outline Button</option>
+                          <option value="link">Text Link</option>
+                        </select>
+                        <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(btn.openInNewTab)}
+                            onChange={e => updateCustomButton(idx, { openInNewTab: e.target.checked })}
+                          />
+                          New tab
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Campaign Milestones Builder */}
@@ -898,7 +1028,7 @@ export const CampaignPledgesManager: React.FC<CampaignPledgesManagerProps> = ({ 
             <div className={`w-full transition-all duration-300 ${previewDevice === 'mobile' ? 'max-w-sm' : 'max-w-4xl'}`}>
               <iframe
                 id="pledge-widget-preview"
-                key={`${selectedCampaignId}-${themeMode}-${colorTheme}-${graphicStyle}-${progressBasis}-${givingEmbedMode}-${allowOnlinePledging}-${givingButtonText}-${pledgeButtonText}-${scale}`}
+                key={`${selectedCampaignId}-${themeMode}-${colorTheme}-${graphicStyle}-${progressBasis}-${showGivingButton}-${givingEmbedMode}-${givingButtonUrl}-${allowOnlinePledging}-${givingButtonText}-${pledgeButtonText}-${JSON.stringify(validCustomButtons)}-${scale}`}
                 src={iframeUrl}
                 title="Pledge Campaign Widget Preview"
                 className="w-full border-none rounded-3xl overflow-hidden shadow-2xl transition-all"

@@ -3,7 +3,16 @@
  * and unit tests (Podcast RSS XML parser, Service Time countdown parser,
  * and Announcement Bar expiration checks).
  */
-import type { SiteAnnouncementBar, SiteServiceTime } from '../types/siteBuilder';
+import type {
+  PledgeCampaignCustomButton,
+  PledgeCampaignGraphicStyle,
+  PledgeCampaignProgressBasis,
+  PledgeCampaignViewMode,
+  SiteAnnouncementBar,
+  SiteBlock,
+  SiteBlockType,
+  SiteServiceTime,
+} from '../types/siteBuilder';
 
 export interface ParsedPodcastEpisode {
   id: string;
@@ -218,4 +227,462 @@ export function isAnnouncementBarActive(bar?: SiteAnnouncementBar | null, now: D
     }
   }
   return true;
+}
+
+export const BANNER_BG_BLOCK_TYPES = new Set<SiteBlockType>([
+  'tool_giving',
+  'cta_banner',
+  'tool_livestream_banner',
+  'tool_newsletter',
+  'tool_pledge_campaign',
+  'tool_assessment',
+]);
+
+export const NO_SECTION_BG_BLOCK_TYPES = new Set<SiteBlockType>([
+  'hero',
+  'tool_photo_gallery',
+  'tool_custom_html',
+]);
+
+export type BlockBackgroundOverlay = 'dark' | 'brand' | 'light';
+export type BlockBackgroundPosition = 'center' | 'top' | 'bottom';
+export type BlockBackgroundPlacement = 'card' | 'section';
+
+export interface BlockBackgroundConfig {
+  imageUrl: string;
+  overlay: BlockBackgroundOverlay;
+  opacity: number;
+  opacityPct: number;
+  objectPosition: BlockBackgroundPosition;
+  placement: BlockBackgroundPlacement;
+  isLightOverlay: boolean;
+}
+
+export function supportsBlockBackgroundImage(type: SiteBlockType): boolean {
+  return !NO_SECTION_BG_BLOCK_TYPES.has(type);
+}
+
+export function isBannerBackgroundBlock(type: SiteBlockType): boolean {
+  return BANNER_BG_BLOCK_TYPES.has(type);
+}
+
+export function getBlockBackgroundConfig(block?: Pick<SiteBlock, 'type' | 'data'> | null): BlockBackgroundConfig | null {
+  if (!block || !supportsBlockBackgroundImage(block.type)) return null;
+  const rawUrl = typeof block.data?.backgroundImageUrl === 'string' ? block.data.backgroundImageUrl.trim() : '';
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return null;
+
+  const overlay: BlockBackgroundOverlay =
+    block.data?.backgroundOverlay === 'brand' || block.data?.backgroundOverlay === 'light'
+      ? block.data.backgroundOverlay
+      : 'dark';
+  const rawPct = Number(block.data?.backgroundOverlayOpacity);
+  const opacityPct = Number.isFinite(rawPct) ? Math.max(15, Math.min(90, Math.round(rawPct))) : 60;
+  const objectPosition: BlockBackgroundPosition =
+    block.data?.backgroundPosition === 'top' || block.data?.backgroundPosition === 'bottom'
+      ? block.data.backgroundPosition
+      : 'center';
+
+  const canUseCard =
+    isBannerBackgroundBlock(block.type) &&
+    !(block.type === 'tool_assessment' && block.data?.displayMode === 'inline_embed') &&
+    !(block.type === 'tool_pledge_campaign' && block.data?.viewMode === 'embed_widget');
+  const placement: BlockBackgroundPlacement =
+    canUseCard && block.data?.backgroundPlacement !== 'section' ? 'card' : 'section';
+
+  return {
+    imageUrl: rawUrl,
+    overlay,
+    opacity: opacityPct / 100,
+    opacityPct,
+    objectPosition,
+    placement,
+    isLightOverlay: overlay === 'light',
+  };
+}
+
+export function getBlockSectionContrastVars(
+  bg: BlockBackgroundConfig | null,
+  variant?: SiteBlock['variant']
+): Record<string, string> {
+  if (bg && bg.placement === 'section') {
+    return bg.isLightOverlay
+      ? {
+          '--site-section-fg': '#0f172a',
+          '--site-section-muted': '#334155',
+          '--site-section-eyebrow': 'var(--site-primary)',
+        }
+      : {
+          '--site-section-fg': '#ffffff',
+          '--site-section-muted': 'rgba(255,255,255,0.88)',
+          '--site-section-eyebrow': 'rgba(255,255,255,0.92)',
+        };
+  }
+  if (variant === 'dark') {
+    return {
+      '--site-section-fg': 'var(--site-footer-fg)',
+      '--site-section-muted': 'rgba(248,250,252,0.78)',
+      '--site-section-eyebrow': 'var(--site-footer-fg)',
+    };
+  }
+  return {};
+}
+
+export type BlockVideoProvider = 'youtube' | 'vimeo' | 'direct';
+export type BlockVideoMode = 'ambient' | 'playable';
+
+export interface ParsedBlockVideo {
+  rawUrl: string;
+  provider: BlockVideoProvider;
+  videoId?: string;
+  vimeoHash?: string;
+  directUrl?: string;
+  embedAmbientUrl?: string;
+  embedPlayableUrl?: string;
+  posterUrl?: string;
+  mode: BlockVideoMode;
+}
+
+export function extractVimeoVideoInfo(raw?: string): { id: string; hash?: string } | null {
+  const s = (raw || '').trim();
+  if (!s) return null;
+  try {
+    const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    const u = new URL(withProto);
+    const host = u.hostname.toLowerCase();
+    if (!/(^|\.)vimeo\.com$/.test(host)) return null;
+    const hParam = u.searchParams.get('h') || undefined;
+    const segs = u.pathname.split('/').filter(Boolean);
+    // Formats: /123456789, /123456789/abcdef, /video/123456789, /channels/staffpicks/123456789
+    for (let i = 0; i < segs.length; i++) {
+      if (/^\d{5,14}$/.test(segs[i])) {
+        const nextSeg = segs[i + 1];
+        const pathHash = nextSeg && /^[a-z0-9]{6,20}$/i.test(nextSeg) ? nextSeg : undefined;
+        return { id: segs[i], ...(hParam || pathHash ? { hash: hParam || pathHash } : {}) };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function extractYoutubeIdLoose(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const u = new URL(withProto);
+    const host = u.hostname.toLowerCase();
+    if (!/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(host)) return null;
+    if (host.endsWith('youtu.be')) {
+      const seg = u.pathname.replace(/^\/+/, '').split('/')[0];
+      return /^[A-Za-z0-9_-]{11}$/.test(seg) ? seg : null;
+    }
+    const vParam = u.searchParams.get('v');
+    if (vParam && /^[A-Za-z0-9_-]{11}$/.test(vParam)) return vParam;
+    const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
+    if (m) return m[1];
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function getBlockVideoConfig(
+  block?: Pick<SiteBlock, 'type' | 'data'> | null
+): ParsedBlockVideo | null {
+  if (!block || (block.type !== 'hero' && block.type !== 'split_feature')) return null;
+  const rawUrl = typeof block.data?.videoUrl === 'string' ? block.data.videoUrl.trim() : '';
+  if (!rawUrl) return null;
+
+  const defaultMode: BlockVideoMode = block.type === 'hero' ? 'ambient' : 'playable';
+  const mode: BlockVideoMode =
+    block.data?.videoMode === 'ambient' || block.data?.videoMode === 'playable'
+      ? block.data.videoMode
+      : defaultMode;
+
+  const explicitPoster =
+    typeof block.data?.videoPosterUrl === 'string' && /^https?:\/\//i.test(block.data.videoPosterUrl.trim())
+      ? block.data.videoPosterUrl.trim()
+      : undefined;
+  const firstImg =
+    Array.isArray(block.data?.images) && typeof block.data.images[0] === 'string' && /^https?:\/\//i.test(block.data.images[0])
+      ? block.data.images[0]
+      : undefined;
+
+  const ytId = extractYoutubeIdLoose(rawUrl);
+  if (ytId) {
+    const enc = encodeURIComponent(ytId);
+    return {
+      rawUrl,
+      provider: 'youtube',
+      videoId: ytId,
+      embedAmbientUrl: `https://www.youtube-nocookie.com/embed/${enc}?autoplay=1&mute=1&loop=1&playlist=${enc}&controls=0&showinfo=0&rel=0&modestbranding=1&playsinline=1&disablekb=1`,
+      embedPlayableUrl: `https://www.youtube-nocookie.com/embed/${enc}?autoplay=1&rel=0&modestbranding=1&playsinline=1`,
+      posterUrl: explicitPoster || firstImg || `https://i.ytimg.com/vi/${enc}/hqdefault.jpg`,
+      mode,
+    };
+  }
+
+  const vimeo = extractVimeoVideoInfo(rawUrl);
+  if (vimeo) {
+    const hashQ = vimeo.hash ? `h=${encodeURIComponent(vimeo.hash)}&` : '';
+    return {
+      rawUrl,
+      provider: 'vimeo',
+      videoId: vimeo.id,
+      ...(vimeo.hash ? { vimeoHash: vimeo.hash } : {}),
+      embedAmbientUrl: `https://player.vimeo.com/video/${encodeURIComponent(vimeo.id)}?${hashQ}background=1&autoplay=1&loop=1&muted=1&autopause=0&dnt=1`,
+      embedPlayableUrl: `https://player.vimeo.com/video/${encodeURIComponent(vimeo.id)}?${hashQ}autoplay=1&dnt=1`,
+      posterUrl: explicitPoster || firstImg,
+      mode,
+    };
+  }
+
+  if (/^https?:\/\//i.test(rawUrl)) {
+    return {
+      rawUrl,
+      provider: 'direct',
+      directUrl: rawUrl,
+      posterUrl: explicitPoster || firstImg,
+      mode,
+    };
+  }
+
+  return null;
+}
+
+export const PLEDGE_ACCENT_PALETTES: Record<
+  string,
+  { primary: string; gradientEnd: string; softBg: string; softText: string; pledgedBar: string }
+> = {
+  indigo: { primary: '#4f46e5', gradientEnd: '#818cf8', softBg: 'rgba(79,70,229,0.12)', softText: '#4338ca', pledgedBar: 'rgba(99,102,241,0.42)' },
+  blue: { primary: '#2563eb', gradientEnd: '#60a5fa', softBg: 'rgba(37,99,235,0.12)', softText: '#1d4ed8', pledgedBar: 'rgba(59,130,246,0.42)' },
+  emerald: { primary: '#059669', gradientEnd: '#34d399', softBg: 'rgba(5,150,105,0.12)', softText: '#047857', pledgedBar: 'rgba(16,185,129,0.38)' },
+  amber: { primary: '#d97706', gradientEnd: '#fbbf24', softBg: 'rgba(217,119,6,0.12)', softText: '#b45309', pledgedBar: 'rgba(245,158,11,0.38)' },
+  rose: { primary: '#e11d48', gradientEnd: '#fb7185', softBg: 'rgba(225,29,72,0.12)', softText: '#be123c', pledgedBar: 'rgba(244,63,94,0.38)' },
+  violet: { primary: '#7c3aed', gradientEnd: '#a78bfa', softBg: 'rgba(124,58,237,0.12)', softText: '#6d28d9', pledgedBar: 'rgba(139,92,246,0.42)' },
+};
+
+export function sanitizePledgeActionHref(raw?: unknown): string {
+  const trimmed = typeof raw === 'string' ? raw.trim().slice(0, 600) : '';
+  if (!trimmed) return '';
+  if (/^(https?:\/\/|\/|#|mailto:|tel:)/i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(\/|$)/i.test(trimmed)) return `https://${trimmed}`;
+  return '';
+}
+
+export function sanitizePledgeCustomButtons(raw: unknown): PledgeCampaignCustomButton[] {
+  if (!Array.isArray(raw)) return [];
+  const validStyles = new Set(['primary', 'secondary', 'outline', 'link']);
+  const out: PledgeCampaignCustomButton[] = [];
+  for (let i = 0; i < raw.length && out.length < 8; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const label = String((item as any).label || '').trim().slice(0, 60);
+    const href = sanitizePledgeActionHref((item as any).href);
+    if (!label || !href) continue;
+    const rawStyle = String((item as any).style || 'outline').trim();
+    const style = (validStyles.has(rawStyle) ? rawStyle : 'outline') as PledgeCampaignCustomButton['style'];
+    const id =
+      typeof (item as any).id === 'string' && (item as any).id.trim()
+        ? (item as any).id.trim().slice(0, 64)
+        : `pbtn_${i + 1}`;
+    const isExternal = /^https?:\/\//i.test(href);
+    out.push({
+      id,
+      label,
+      href,
+      style,
+      openInNewTab:
+        typeof (item as any).openInNewTab === 'boolean' ? (item as any).openInNewTab : isExternal,
+    });
+  }
+  return out;
+}
+
+export interface ResolvedPledgeCampaignDisplay {
+  viewMode: PledgeCampaignViewMode;
+  graphicStyle: Exclude<PledgeCampaignGraphicStyle, 'auto'>;
+  progressBasis: Exclude<PledgeCampaignProgressBasis, 'auto'>;
+  colorTheme: string; // 'site' | 'indigo' | 'blue' | 'emerald' | 'amber' | 'rose' | 'violet'
+  themeMode: 'site' | 'light' | 'dark';
+  showBanner: boolean;
+  showCountdown: boolean;
+  showDates: boolean;
+  showMilestones: boolean;
+  showGivingButton: boolean;
+  givingButtonText: string;
+  givingUrl: string;
+  givingEmbedMode: 'modal' | 'direct_link';
+  allowOnlinePledging: boolean;
+  pledgeButtonText: string;
+  customButtons: PledgeCampaignCustomButton[];
+  goalDollars: number;
+  receivedDollars: number;
+  pledgedDollars: number;
+  receivedPctNum: number;
+  pledgedPctNum: number;
+  receivedPctStr: string;
+  pledgedPctStr: string;
+  primaryDollars: number;
+  primaryPctNum: number;
+  primaryPctStr: string;
+  primaryLabel: string;
+}
+
+const VALID_PLEDGE_GRAPHICS = new Set(['progress_bar', 'thermometer', 'radial_gauge', 'card_hero', 'minimal']);
+const VALID_PLEDGE_BASIS = new Set(['both', 'received', 'pledged']);
+const VALID_PLEDGE_VIEWS = new Set(['campaign_card', 'studio_native', 'embed_widget']);
+
+/**
+ * Resolves effective layout, visual graphic style, metric focus, colors, and action buttons
+ * by combining Website Studio block settings with the campaign's saved Campaign Pledges config.
+ */
+export function resolvePledgeCampaignDisplayConfig(
+  blockData: Record<string, any> | undefined | null,
+  campaign: Record<string, any> | undefined | null
+): ResolvedPledgeCampaignDisplay {
+  const d = blockData || {};
+  const c = campaign || {};
+
+  const rawView = String(d.viewMode || 'campaign_card');
+  const viewMode = (VALID_PLEDGE_VIEWS.has(rawView) ? rawView : 'campaign_card') as PledgeCampaignViewMode;
+
+  const rawGraphic = String(d.graphicStyle || 'auto');
+  const campGraphic = String(c.graphicStyle || 'progress_bar');
+  const graphicStyle = (
+    rawGraphic !== 'auto' && VALID_PLEDGE_GRAPHICS.has(rawGraphic)
+      ? rawGraphic
+      : VALID_PLEDGE_GRAPHICS.has(campGraphic)
+      ? campGraphic
+      : 'progress_bar'
+  ) as Exclude<PledgeCampaignGraphicStyle, 'auto'>;
+
+  const rawBasis = String(d.progressBasis || 'auto');
+  const campBasis = String(c.progressBasis || 'both');
+  const progressBasis = (
+    rawBasis !== 'auto' && VALID_PLEDGE_BASIS.has(rawBasis)
+      ? rawBasis
+      : VALID_PLEDGE_BASIS.has(campBasis)
+      ? campBasis
+      : 'both'
+  ) as Exclude<PledgeCampaignProgressBasis, 'auto'>;
+
+  const rawColor = String(d.colorTheme || 'auto');
+  const colorTheme =
+    rawColor === 'auto'
+      ? c.colorTheme && PLEDGE_ACCENT_PALETTES[String(c.colorTheme)]
+        ? String(c.colorTheme)
+        : viewMode === 'studio_native'
+        ? 'site'
+        : 'indigo'
+      : rawColor === 'site' || PLEDGE_ACCENT_PALETTES[rawColor]
+      ? rawColor
+      : 'site';
+
+  const rawTheme = String(d.themeMode || 'auto');
+  const themeMode: 'site' | 'light' | 'dark' =
+    rawTheme === 'light' || rawTheme === 'dark' || rawTheme === 'site'
+      ? rawTheme
+      : viewMode === 'studio_native'
+      ? 'site'
+      : c.themeMode === 'dark' || c.theme === 'dark'
+      ? 'dark'
+      : 'light';
+
+  const goalDollars = Number(
+    c.goalCents != null
+      ? Number(c.goalCents) / 100
+      : c.goalAmount || c.goal || 0
+  );
+  const receivedDollars = Number(
+    c.totalReceivedCents != null
+      ? Number(c.totalReceivedCents) / 100
+      : c.totalRaised || 0
+  );
+  const pledgedDollars = Number(
+    c.totalPledgedCents != null
+      ? Number(c.totalPledgedCents) / 100
+      : c.totalPledged || 0
+  );
+
+  const receivedPctExact = goalDollars > 0 ? (receivedDollars / goalDollars) * 100 : 0;
+  const pledgedPctExact = goalDollars > 0 ? (pledgedDollars / goalDollars) * 100 : 0;
+  const receivedPctNum = Math.min(100, Math.max(0, Math.round(receivedPctExact)));
+  const pledgedPctNum = Math.min(100, Math.max(0, Math.round(pledgedPctExact)));
+  const receivedPctStr = goalDollars > 0 ? receivedPctExact.toFixed(1) : '0';
+  const pledgedPctStr = goalDollars > 0 ? pledgedPctExact.toFixed(1) : '0';
+
+  const isPledgedPrimary = progressBasis === 'pledged' || (receivedDollars === 0 && pledgedDollars > 0 && progressBasis !== 'received');
+  const primaryDollars = isPledgedPrimary ? pledgedDollars : receivedDollars;
+  const primaryPctNum = isPledgedPrimary ? pledgedPctNum : receivedPctNum;
+  const primaryPctStr = isPledgedPrimary ? pledgedPctStr : receivedPctStr;
+  const primaryLabel = isPledgedPrimary ? 'Pledged' : 'Given';
+
+  const blockGiveUrl = sanitizePledgeActionHref(d.givingButtonUrl);
+  const campGiveUrl = sanitizePledgeActionHref(c.givingButtonUrl);
+  const pcoGiveUrl = sanitizePledgeActionHref(c.churchCenterUrl);
+  const givingUrl = blockGiveUrl || campGiveUrl || pcoGiveUrl;
+
+  const showGivingButton =
+    typeof d.showGivingButton === 'boolean'
+      ? d.showGivingButton
+      : c.showGivingButton !== false;
+
+  const allowOnlinePledging =
+    typeof d.allowOnlinePledging === 'boolean'
+      ? d.allowOnlinePledging
+      : c.allowOnlinePledging !== false;
+
+  const givingEmbedMode: 'modal' | 'direct_link' =
+    blockGiveUrl
+      ? d.givingEmbedMode === 'modal' && /churchcenter\.com/i.test(blockGiveUrl)
+        ? 'modal'
+        : 'direct_link'
+      : d.givingEmbedMode === 'modal' || d.givingEmbedMode === 'direct_link'
+      ? d.givingEmbedMode
+      : c.givingEmbedMode === 'direct_link'
+      ? 'direct_link'
+      : 'modal';
+
+  const blockCustomButtons = sanitizePledgeCustomButtons(d.customButtons);
+  const campaignCustomButtons = sanitizePledgeCustomButtons(c.customButtons);
+  const customButtons =
+    Array.isArray(d.customButtons) && d.customButtons.length > 0
+      ? blockCustomButtons
+      : d.hideCampaignCustomButtons
+      ? []
+      : campaignCustomButtons;
+
+  return {
+    viewMode,
+    graphicStyle,
+    progressBasis,
+    colorTheme,
+    themeMode,
+    showBanner: d.showBanner !== false,
+    showCountdown: d.showCountdown !== false,
+    showDates: d.showDates !== false,
+    showMilestones: d.showMilestones !== false,
+    showGivingButton: showGivingButton && Boolean(givingUrl),
+    givingButtonText: String(d.givingButtonText || c.givingButtonText || 'Give Toward Campaign').trim() || 'Give Toward Campaign',
+    givingUrl,
+    givingEmbedMode,
+    allowOnlinePledging: allowOnlinePledging && Boolean(c.id || d.campaignId),
+    pledgeButtonText: String(d.pledgeButtonText || c.pledgeButtonText || 'Make a Faith Pledge').trim() || 'Make a Faith Pledge',
+    customButtons,
+    goalDollars,
+    receivedDollars,
+    pledgedDollars,
+    receivedPctNum,
+    pledgedPctNum,
+    receivedPctStr,
+    pledgedPctStr,
+    primaryDollars,
+    primaryPctNum,
+    primaryPctStr,
+    primaryLabel,
+  };
 }

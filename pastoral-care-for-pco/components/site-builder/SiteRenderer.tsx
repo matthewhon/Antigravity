@@ -8,8 +8,13 @@
 import React, { useEffect, useState } from 'react';
 import { X, Phone, MapPin, ArrowRight } from 'lucide-react';
 import { getSiteThemeCssVars, getThemeGoogleFontsUrl, resolveSiteThemeId } from '../../constants/siteThemes';
-import { isAnnouncementBarActive } from '../../shared/siteToolHelpers';
+import {
+  getBlockBackgroundConfig,
+  getBlockSectionContrastVars,
+  isAnnouncementBarActive,
+} from '../../shared/siteToolHelpers';
 import type { SitePublishedSnapshot, SiteThemeId } from '../../types/siteBuilder';
+import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { SiteBlockRenderer } from './SiteBlockRenderer';
 import { SiteHeader } from './SiteHeader';
 import { NativeFormBlock } from './NativeToolBlocks';
@@ -175,6 +180,9 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
           .filter(b => b.visible !== false)
           .map((block, idx) => {
             const isHero = block.type === 'hero';
+            const blockBg = getBlockBackgroundConfig(block);
+            const hasSectionBg = Boolean(blockBg && blockBg.placement === 'section');
+            const contrastVars = getBlockSectionContrastVars(blockBg, block.variant);
             const sectionBg =
               block.variant === 'alt'
                 ? 'var(--site-surface-alt)'
@@ -184,18 +192,28 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
             return (
               <section
                 key={block.id || idx}
-                className={isHero ? 'py-6 sm:py-8 px-4 sm:px-6' : 'py-14 sm:py-20 px-4 sm:px-6'}
+                className={`${hasSectionBg ? 'relative overflow-hidden isolate ' : ''}${
+                  isHero ? 'py-6 sm:py-8 px-4 sm:px-6' : 'py-14 sm:py-20 px-4 sm:px-6'
+                }`}
                 style={{
-                  background: isHero ? 'transparent' : sectionBg,
-                  color: block.variant === 'dark' ? 'var(--site-footer-fg)' : undefined,
+                  ...(contrastVars as React.CSSProperties),
+                  background: isHero || hasSectionBg ? 'transparent' : sectionBg,
+                  color: hasSectionBg
+                    ? blockBg!.isLightOverlay
+                      ? '#0f172a'
+                      : '#ffffff'
+                    : block.variant === 'dark'
+                    ? 'var(--site-footer-fg)'
+                    : undefined,
                 }}
               >
+                {hasSectionBg && blockBg && <BlockBackgroundLayers bg={blockBg} />}
                 <div
-                  className={
+                  className={`relative z-10 ${
                     block.type === 'tool_custom_html' && block.data?.containerWidth === 'full'
                       ? 'w-full'
                       : 'max-w-6xl mx-auto'
-                  }
+                  }`}
                 >
                   <SiteBlockRenderer
                     churchId={snapshot.churchId}
@@ -331,9 +349,13 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
           <button
             type="button"
             onClick={() => setWelcomeMatOpen(true)}
+            title={snapshot.floatingWidget.hoverLabel || snapshot.floatingWidget.label || 'Plan a Visit'}
+            aria-label={snapshot.floatingWidget.label || 'Plan a Visit'}
             className={`fixed bottom-6 ${
               snapshot.floatingWidget.position === 'left' ? 'left-6' : 'right-6'
-            } z-40 inline-flex items-center gap-2 px-5 py-3 text-sm font-bold shadow-xl hover:scale-105 transition`}
+            } z-40 inline-flex items-center justify-center gap-2 font-bold shadow-xl hover:scale-105 transition ${
+              snapshot.floatingWidget.mode === 'icon' ? 'w-14 h-14 text-2xl' : 'px-5 py-3 text-sm'
+            }`}
             style={{
               background: 'var(--site-primary)',
               color: 'var(--site-primary-fg)',
@@ -341,7 +363,9 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
             }}
           >
             <span>{snapshot.floatingWidget.icon || '👋'}</span>
-            <span>{snapshot.floatingWidget.label || 'Plan a Visit'}</span>
+            {snapshot.floatingWidget.mode !== 'icon' && (
+              <span>{snapshot.floatingWidget.label || 'Plan a Visit'}</span>
+            )}
           </button>
 
           {welcomeMatOpen && (

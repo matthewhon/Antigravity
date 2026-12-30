@@ -15,6 +15,7 @@ import { getDb } from './firebase';
 import { fetchYoutubeChannelData } from './siteExtractor';
 import { purgeCloudflareSiteCache } from './siteDomainService';
 import { normalizePageSlug, normalizeYoutubeSettings } from '../shared/siteValidation';
+import { isHomeNavItem } from '../shared/siteNavigation';
 import type {
   ChurchSiteConfig,
   SiteNavChildItem,
@@ -479,7 +480,11 @@ export function reconcileYoutubePagesAndNav(params: {
     }
   }
 
-  const insertAt = firstYtIndex >= 0 ? Math.min(firstYtIndex, nonYtNav.length) : Math.min(1, nonYtNav.length);
+  const defaultInsertIdx = nonYtNav.length > 0 && isHomeNavItem(nonYtNav[0]) ? 2 : 1;
+  const insertAt =
+    firstYtIndex >= 0
+      ? Math.min(firstYtIndex, nonYtNav.length)
+      : Math.min(defaultInsertIdx, nonYtNav.length);
   const nextNavigation = [...nonYtNav];
   nextNavigation.splice(insertAt, 0, ...newYtNavItems);
 

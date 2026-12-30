@@ -65,6 +65,24 @@ export interface SiteCta {
   style?: 'primary' | 'secondary' | 'outline';
 }
 
+export type PledgeCampaignViewMode = 'campaign_card' | 'studio_native' | 'embed_widget';
+export type PledgeCampaignGraphicStyle =
+  | 'auto'
+  | 'progress_bar'
+  | 'thermometer'
+  | 'radial_gauge'
+  | 'card_hero'
+  | 'minimal';
+export type PledgeCampaignProgressBasis = 'auto' | 'both' | 'received' | 'pledged';
+
+export interface PledgeCampaignCustomButton {
+  id: string;
+  label: string;
+  href: string;
+  style?: 'primary' | 'secondary' | 'outline' | 'link';
+  openInNewTab?: boolean;
+}
+
 export interface SiteServiceTime {
   id: string;
   day: string;          // e.g. "Sundays", "Wednesdays"
@@ -201,6 +219,7 @@ export interface SiteNavItem {
 
 export interface SiteFloatingWidget {
   enabled: boolean;
+  mode?: 'text' | 'icon';
   label: string;
   hoverLabel?: string;
   icon?: string;
@@ -395,6 +414,7 @@ export interface SiteScanJob {
   discoveredUrls: string[];
   stats: {
     pagesCrawled: number;
+    pagesBuilt?: number;
     imagesImported: number;
     sermonsImported: number;
     shortsImported?: number;
@@ -409,6 +429,40 @@ export interface SiteScanJob {
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
+}
+
+export interface SiteScanOptions {
+  /** Auto-build smart pages for discovered content & active Barnabas tools (default true) */
+  buildSmartPages?: boolean;
+  /** Preserve existing custom pages not overwritten by the scan (default true) */
+  preserveCustomPages?: boolean;
+}
+
+export interface ExtractedPodcastInfo {
+  rssFeedUrl?: string;
+  applePodcastsUrl?: string;
+  spotifyUrl?: string;
+}
+
+export interface ExtractedCustomEmbed {
+  pagePath: string;
+  label: string;
+  html: string;
+  sourceUrl?: string;
+}
+
+export interface ExtractedCustomPage {
+  slug: string;
+  title: string;
+  navLabel?: string;
+  metaDescription?: string;
+  eyebrow?: string;
+  heading?: string;
+  subheading?: string;
+  bodyHtml: string;
+  sourcePath?: string;
+  imageUrls?: string[];
+  suggestedWidgets?: SiteBlockType[];
 }
 
 export interface ExtractedSitePayload {
@@ -435,11 +489,39 @@ export interface ExtractedSitePayload {
   staff: Array<{ name: string; role: string; bio?: string; email?: string; sourceImageUrl?: string }>;
   beliefs: Array<{ title: string; body: string; scripture?: string }>;
   groups: Array<{ name: string; schedule?: string; description: string }>;
+  nextSteps?: Array<{ stepNumber: string; title: string; description: string; ctaLabel: string; ctaHref: string }>;
   socialLinks: SiteSocialLinks;
   givingUrl?: string;
   youtubeChannelUrl?: string;
+  featuredYoutubeVideoId?: string;
+  livestreamUrl?: string;
+  podcast?: ExtractedPodcastInfo;
+  hasPrayerPage?: boolean;
+  hasBulletinOrNotesPage?: boolean;
+  hasAssessmentOrServePage?: boolean;
+  announcementBanner?: {
+    message: string;
+    ctaLabel?: string;
+    ctaHref?: string;
+    style?: 'brand' | 'info' | 'warm' | 'urgent';
+  };
+  customEmbeds?: ExtractedCustomEmbed[];
+  customPages?: ExtractedCustomPage[];
   logoUrl?: string;
   heroImageUrls: string[];
   galleryImageUrls: string[];
   legacyRedirects: Array<{ fromPath: string; toPath: string }>;
+}
+
+export interface AiPageBlueprintSuggestion {
+  id: string;
+  title: string;
+  slug: string;
+  navLabel: string;
+  tagline: string;
+  reason: string;
+  prompt: string;
+  recommendedWidgets: SiteBlockType[];
+  alreadyExists?: boolean;
+  priority: 'high' | 'medium' | 'low';
 }

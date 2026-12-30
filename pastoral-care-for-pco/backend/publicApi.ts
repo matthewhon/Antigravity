@@ -1,4 +1,8 @@
 import { getDb } from './firebase.js';
+import {
+  sanitizePledgeActionHref,
+  sanitizePledgeCustomButtons,
+} from '../shared/siteToolHelpers.js';
 
 // Simple in-memory cache: { "churchId_type": { data: any, timestamp: number } }
 const cache: Record<string, { data: any; timestamp: number }> = {};
@@ -538,9 +542,12 @@ export async function getPublicPledgeCampaigns(req: any, res: any) {
         },
         milestones: customConfig.milestones || [],
         allowOnlinePledging: customConfig.allowOnlinePledging !== false,
+        showGivingButton: customConfig.showGivingButton !== false,
+        givingButtonUrl: sanitizePledgeActionHref(customConfig.givingButtonUrl) || '',
         givingEmbedMode: customConfig.givingEmbedMode || 'modal',
         givingButtonText: customConfig.givingButtonText || 'Give to Campaign',
         pledgeButtonText: customConfig.pledgeButtonText || 'Pledge Now',
+        customButtons: sanitizePledgeCustomButtons(customConfig.customButtons),
         updatedAt: customConfig.updatedAt || null,
       };
     }));
@@ -735,9 +742,12 @@ export async function getPublicPledgeCampaign(req: any, res: any) {
       },
       milestones: customConfig.milestones || [],
       allowOnlinePledging: customConfig.allowOnlinePledging !== false,
+      showGivingButton: customConfig.showGivingButton !== false,
+      givingButtonUrl: sanitizePledgeActionHref(customConfig.givingButtonUrl) || '',
       givingEmbedMode: customConfig.givingEmbedMode || 'modal',
       givingButtonText: customConfig.givingButtonText || 'Give to Campaign',
       pledgeButtonText: customConfig.pledgeButtonText || 'Pledge Now',
+      customButtons: sanitizePledgeCustomButtons(customConfig.customButtons),
     };
 
     res.json(campaign);
@@ -988,14 +998,21 @@ export async function submitPublicPledge(req: any, res: any) {
 
 export async function savePledgeCampaignConfig(req: any, res: any) {
   const { churchId, campaignId } = req.params;
-  const config = req.body;
+  const config = req.body || {};
 
   try {
     const db = getDb();
-    await db.collection('churches').doc(churchId).collection('pledge_campaign_configs').doc(campaignId).set({
+    const safePayload = {
       ...config,
+      ...(typeof config.givingButtonUrl === 'string'
+        ? { givingButtonUrl: sanitizePledgeActionHref(config.givingButtonUrl) }
+        : {}),
+      ...(Array.isArray(config.customButtons)
+        ? { customButtons: sanitizePledgeCustomButtons(config.customButtons) }
+        : {}),
       updatedAt: Date.now()
-    }, { merge: true });
+    };
+    await db.collection('churches').doc(churchId).collection('pledge_campaign_configs').doc(campaignId).set(safePayload, { merge: true });
 
     invalidatePledgeCampaignCache(churchId);
 

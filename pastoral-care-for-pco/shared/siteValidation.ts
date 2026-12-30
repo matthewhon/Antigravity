@@ -2,7 +2,14 @@
  * Shared validation, SSRF safety, address normalization, and schema guards
  * for the AI Website Scanner, Site Builder, and Multi-Tenant Domain Router.
  */
+import {
+  sanitizePledgeActionHref,
+  sanitizePledgeCustomButtons,
+} from './siteToolHelpers';
 import type {
+  ExtractedCustomEmbed,
+  ExtractedCustomPage,
+  ExtractedPodcastInfo,
   ExtractedSitePayload,
   SiteAddress,
   SiteAnnouncementBar,
@@ -553,6 +560,111 @@ export function validateExtractedSitePayload(
 
   const socialRaw = safeObj.socialLinks && typeof safeObj.socialLinks === 'object' ? safeObj.socialLinks : {};
 
+  const nextSteps = Array.isArray(safeObj.nextSteps)
+    ? safeObj.nextSteps
+        .filter((st: any) => st && typeof st.title === 'string' && st.title.trim())
+        .slice(0, 6)
+        .map((st: any, idx: number) => ({
+          stepNumber: cleanStr(st.stepNumber, 8) || String(idx + 1).padStart(2, '0'),
+          title: cleanStr(st.title, 80)!,
+          description: cleanStr(st.description, 320) || '',
+          ctaLabel: cleanStr(st.ctaLabel, 40) || 'Learn More',
+          ctaHref:
+            typeof st.ctaHref === 'string' && /^(https?:\/\/|\/|#)/i.test(st.ctaHref.trim())
+              ? st.ctaHref.trim().slice(0, 300)
+              : '/visit',
+        }))
+    : undefined;
+
+  const podcastRaw = safeObj.podcast && typeof safeObj.podcast === 'object' ? safeObj.podcast : {};
+  const podcast: ExtractedPodcastInfo | undefined = (() => {
+    const rssFeedUrl = cleanUrl(podcastRaw.rssFeedUrl);
+    const applePodcastsUrl =
+      cleanUrl(podcastRaw.applePodcastsUrl) ||
+      (cleanUrl(socialRaw.podcast)?.includes('podcasts.apple.com') ? cleanUrl(socialRaw.podcast) : undefined);
+    const spotifyUrl =
+      cleanUrl(podcastRaw.spotifyUrl) ||
+      (cleanUrl(socialRaw.podcast)?.includes('spotify.com') ? cleanUrl(socialRaw.podcast) : undefined);
+    if (!rssFeedUrl && !applePodcastsUrl && !spotifyUrl) return undefined;
+    return {
+      ...(rssFeedUrl ? { rssFeedUrl } : {}),
+      ...(applePodcastsUrl ? { applePodcastsUrl } : {}),
+      ...(spotifyUrl ? { spotifyUrl } : {}),
+    };
+  })();
+
+  const featuredYoutubeVideoId = extractYoutubeVideoId(safeObj.featuredYoutubeVideoId) || undefined;
+  const livestreamUrl = cleanUrl(safeObj.livestreamUrl);
+
+  const announcementRaw =
+    safeObj.announcementBanner && typeof safeObj.announcementBanner === 'object'
+      ? safeObj.announcementBanner
+      : null;
+  const announcementBanner =
+    announcementRaw && typeof announcementRaw.message === 'string' && announcementRaw.message.trim()
+      ? (() => {
+          const norm = normalizeAnnouncementBar({ ...announcementRaw, enabled: true });
+          return {
+            message: norm.message,
+            ...(norm.ctaLabel ? { ctaLabel: norm.ctaLabel } : {}),
+            ...(norm.ctaHref ? { ctaHref: norm.ctaHref } : {}),
+            style: norm.style,
+          };
+        })()
+      : undefined;
+
+  const customEmbeds: ExtractedCustomEmbed[] | undefined = Array.isArray(safeObj.customEmbeds)
+    ? safeObj.customEmbeds
+        .filter((e: any) => e && (typeof e.html === 'string' || typeof e.sourceUrl === 'string'))
+        .slice(0, 8)
+        .map((e: any) => {
+          const srcUrl = cleanUrl(e.sourceUrl);
+          const rawHtml = typeof e.html === 'string' ? e.html.trim().slice(0, MAX_CUSTOM_HTML_LENGTH) : '';
+          const safeHtml =
+            rawHtml ||
+            (srcUrl
+              ? `<iframe src="${srcUrl.replace(/"/g, '&quot;')}" style="width:100%;height:520px;border:0" loading="lazy" allowfullscreen></iframe>`
+              : '');
+          return {
+            pagePath: normalizePageSlug(typeof e.pagePath === 'string' ? e.pagePath : '/'),
+            label: cleanStr(e.label, 80) || 'Embedded Widget',
+            html: safeHtml,
+            ...(srcUrl ? { sourceUrl: srcUrl } : {}),
+          };
+        })
+        .filter((e: ExtractedCustomEmbed) => Boolean(e.html))
+    : undefined;
+
+  const customPages: ExtractedCustomPage[] | undefined = Array.isArray(safeObj.customPages)
+    ? safeObj.customPages
+        .filter((p: any) => p && typeof p.title === 'string' && p.title.trim())
+        .slice(0, 8)
+        .map((p: any) => {
+          const slug = normalizePageSlug(
+            typeof p.slug === 'string' && p.slug.trim() ? p.slug : p.title.replace(/\s+/g, '-')
+          );
+          const suggestedWidgets = Array.isArray(p.suggestedWidgets)
+            ? (p.suggestedWidgets.filter((w: any) => typeof w === 'string' && isValidBlockType(w)) as SiteBlockType[]).slice(0, 4)
+            : undefined;
+          return {
+            slug,
+            title: cleanStr(p.title, 100)!,
+            navLabel: cleanStr(p.navLabel || p.title, 36),
+            metaDescription: cleanStr(p.metaDescription, 280),
+            eyebrow: cleanStr(p.eyebrow, 80),
+            heading: cleanStr(p.heading || p.title, 140),
+            subheading: cleanStr(p.subheading, 320),
+            bodyHtml: typeof p.bodyHtml === 'string' ? p.bodyHtml.trim().slice(0, 8000) : '',
+            sourcePath: typeof p.sourcePath === 'string' ? normalizePageSlug(p.sourcePath) : undefined,
+            imageUrls: Array.isArray(p.imageUrls)
+              ? (p.imageUrls.map(cleanUrl).filter(Boolean).slice(0, 4) as string[])
+              : undefined,
+            ...(suggestedWidgets && suggestedWidgets.length > 0 ? { suggestedWidgets } : {}),
+          };
+        })
+        .filter((p: ExtractedCustomPage) => p.slug !== '/' && Boolean(p.bodyHtml || (p.suggestedWidgets && p.suggestedWidgets.length > 0)))
+    : undefined;
+
   const legacyRedirects = Array.isArray(safeObj.legacyRedirects)
     ? safeObj.legacyRedirects
         .filter((r: any) => r && typeof r.fromPath === 'string' && typeof r.toPath === 'string')
@@ -583,15 +695,25 @@ export function validateExtractedSitePayload(
     staff,
     beliefs,
     groups,
+    ...(nextSteps && nextSteps.length > 0 ? { nextSteps } : {}),
     socialLinks: {
       facebook: cleanUrl(socialRaw.facebook),
       instagram: cleanUrl(socialRaw.instagram),
       youtube: cleanUrl(socialRaw.youtube),
-      podcast: cleanUrl(socialRaw.podcast),
+      podcast: cleanUrl(socialRaw.podcast) || podcast?.rssFeedUrl || podcast?.applePodcastsUrl || podcast?.spotifyUrl,
       tiktok: cleanUrl(socialRaw.tiktok),
     },
     givingUrl: cleanUrl(safeObj.givingUrl),
     youtubeChannelUrl: cleanUrl(safeObj.youtubeChannelUrl || socialRaw.youtube),
+    ...(featuredYoutubeVideoId ? { featuredYoutubeVideoId } : {}),
+    ...(livestreamUrl ? { livestreamUrl } : {}),
+    ...(podcast ? { podcast } : {}),
+    ...(safeObj.hasPrayerPage ? { hasPrayerPage: true } : {}),
+    ...(safeObj.hasBulletinOrNotesPage ? { hasBulletinOrNotesPage: true } : {}),
+    ...(safeObj.hasAssessmentOrServePage ? { hasAssessmentOrServePage: true } : {}),
+    ...(announcementBanner ? { announcementBanner } : {}),
+    ...(customEmbeds && customEmbeds.length > 0 ? { customEmbeds } : {}),
+    ...(customPages && customPages.length > 0 ? { customPages } : {}),
     logoUrl: cleanUrl(safeObj.logoUrl),
     heroImageUrls: Array.isArray(safeObj.heroImageUrls)
       ? safeObj.heroImageUrls.map(cleanUrl).filter(Boolean).slice(0, 6) as string[]
@@ -700,6 +822,16 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
       data:
         b.type === 'tool_custom_html'
           ? normalizeCustomHtmlBlockData(b.data)
+          : b.type === 'tool_pledge_campaign' && b.data && typeof b.data === 'object'
+          ? {
+              ...b.data,
+              ...(typeof b.data.givingButtonUrl === 'string'
+                ? { givingButtonUrl: sanitizePledgeActionHref(b.data.givingButtonUrl) }
+                : {}),
+              ...(Array.isArray(b.data.customButtons)
+                ? { customButtons: sanitizePledgeCustomButtons(b.data.customButtons) }
+                : {}),
+            }
           : b.data && typeof b.data === 'object'
           ? b.data
           : {},

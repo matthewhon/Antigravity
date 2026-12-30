@@ -24,8 +24,16 @@ import {
 } from './siteValidation';
 import {
   computeNextServiceOccurrence,
+  extractVimeoVideoInfo,
+  getBlockBackgroundConfig,
+  getBlockVideoConfig,
   isAnnouncementBarActive,
+  isBannerBackgroundBlock,
   parsePodcastRssXml,
+  resolvePledgeCampaignDisplayConfig,
+  sanitizePledgeActionHref,
+  sanitizePledgeCustomButtons,
+  supportsBlockBackgroundImage,
 } from './siteToolHelpers';
 
 // 1. SSRF Private IP & Hostname Protection
@@ -221,5 +229,248 @@ assert.ok(nextSvc);
 assert.equal(nextSvc.targetDate.getDay(), 0); // Sunday
 assert.equal(nextSvc.targetDate.getHours(), 9);
 assert.equal(nextSvc.targetDate.getMinutes(), 0);
+
+// Section & banner background image helper tests
+assert.equal(supportsBlockBackgroundImage('tool_giving'), true);
+assert.equal(supportsBlockBackgroundImage('cta_banner'), true);
+assert.equal(supportsBlockBackgroundImage('next_steps'), true);
+assert.equal(supportsBlockBackgroundImage('hero'), false);
+assert.equal(isBannerBackgroundBlock('tool_giving'), true);
+assert.equal(isBannerBackgroundBlock('next_steps'), false);
+
+const givingBg = getBlockBackgroundConfig({
+  type: 'tool_giving',
+  data: {
+    backgroundImageUrl: 'https://cdn.example.com/giving.jpg',
+    backgroundOverlay: 'brand',
+    backgroundOverlayOpacity: 120,
+    backgroundPosition: 'top',
+  },
+});
+assert.ok(givingBg);
+assert.equal(givingBg.placement, 'card');
+assert.equal(givingBg.overlay, 'brand');
+assert.equal(givingBg.opacityPct, 90);
+assert.equal(givingBg.objectPosition, 'top');
+
+const fullBleedGivingBg = getBlockBackgroundConfig({
+  type: 'tool_giving',
+  data: {
+    backgroundImageUrl: 'https://cdn.example.com/giving.jpg',
+    backgroundPlacement: 'section',
+    backgroundOverlay: 'light',
+    backgroundOverlayOpacity: 5,
+  },
+});
+assert.ok(fullBleedGivingBg);
+assert.equal(fullBleedGivingBg.placement, 'section');
+assert.equal(fullBleedGivingBg.isLightOverlay, true);
+assert.equal(fullBleedGivingBg.opacityPct, 15);
+
+const nextStepsBg = getBlockBackgroundConfig({
+  type: 'next_steps',
+  data: { backgroundImageUrl: 'https://cdn.example.com/church.jpg', backgroundPlacement: 'card' },
+});
+assert.ok(nextStepsBg);
+assert.equal(nextStepsBg.placement, 'section'); // Non-banner blocks always render full-width section bg
+
+const unsafeBg = getBlockBackgroundConfig({
+  type: 'tool_giving',
+  data: { backgroundImageUrl: 'javascript:alert(1)' },
+});
+assert.equal(unsafeBg, null);
+
+// Hero & Welcome Story video config parser tests
+const ytHeroVid = getBlockVideoConfig({
+  type: 'hero',
+  data: { videoUrl: 'https://youtu.be/dQw4w9WgXcQ' },
+});
+assert.ok(ytHeroVid);
+assert.equal(ytHeroVid.provider, 'youtube');
+assert.equal(ytHeroVid.videoId, 'dQw4w9WgXcQ');
+assert.equal(ytHeroVid.mode, 'ambient');
+assert.ok(ytHeroVid.embedAmbientUrl?.includes('youtube-nocookie.com/embed/dQw4w9WgXcQ'));
+
+const vimeoStoryVid = getBlockVideoConfig({
+  type: 'split_feature',
+  data: { videoUrl: 'https://vimeo.com/123456789/ab12cd34' },
+});
+assert.ok(vimeoStoryVid);
+assert.equal(vimeoStoryVid.provider, 'vimeo');
+assert.equal(vimeoStoryVid.videoId, '123456789');
+assert.equal(vimeoStoryVid.vimeoHash, 'ab12cd34');
+assert.equal(vimeoStoryVid.mode, 'playable');
+assert.ok(vimeoStoryVid.embedPlayableUrl?.includes('h=ab12cd34'));
+
+const mp4HeroVid = getBlockVideoConfig({
+  type: 'hero',
+  data: {
+    videoUrl: 'https://storage.googleapis.com/bucket/sunday-loop.mp4',
+    images: ['https://cdn.example.com/poster.jpg'],
+  },
+});
+assert.ok(mp4HeroVid);
+assert.equal(mp4HeroVid.provider, 'direct');
+assert.equal(mp4HeroVid.posterUrl, 'https://cdn.example.com/poster.jpg');
+assert.equal(extractVimeoVideoInfo('https://example.com/123456'), null);
+
+const unsafeVid = getBlockVideoConfig({
+  type: 'hero',
+  data: { videoUrl: 'javascript:alert(1)' },
+});
+assert.equal(unsafeVid, null);
+
+// 8. Extended ExtractedSitePayload Validation (Podcast, Livestream, Featured Video, Custom Embeds & Pages)
+const richPayload = validateExtractedSitePayload(
+  {
+    churchName: 'Grace Fellowship',
+    address: { street: '400 Oak St', city: 'Plano', state: 'tx', zip: '75024' },
+    featuredYoutubeVideoId: 'https://youtu.be/dQw4w9WgXcQ',
+    livestreamUrl: 'https://grace.online.church/',
+    podcast: {
+      rssFeedUrl: 'https://feeds.buzzsprout.com/12345.rss',
+      applePodcastsUrl: 'https://podcasts.apple.com/us/podcast/grace/id123',
+      spotifyUrl: 'https://open.spotify.com/show/abc123',
+    },
+    hasPrayerPage: true,
+    hasBulletinOrNotesPage: true,
+    hasAssessmentOrServePage: true,
+    announcementBanner: {
+      message: '  Easter Sunday Services at 9 & 11 AM  ',
+      ctaLabel: 'Plan a Visit',
+      ctaHref: 'visit',
+      style: 'warm',
+    },
+    nextSteps: [
+      { title: 'Visit Sunday', description: 'Meet our team.', ctaLabel: 'Plan Visit', ctaHref: '/visit' },
+    ],
+    customEmbeds: [
+      { pagePath: '/missions', label: 'Missions Map', sourceUrl: 'https://example.org/embed/map' },
+      { pagePath: '/', label: 'Bad JS', sourceUrl: 'javascript:alert(1)' },
+    ],
+    customPages: [
+      {
+        slug: 'missions',
+        title: 'Global Missions',
+        bodyHtml: '<p>Serving locally and globally.</p>',
+        suggestedWidgets: ['tool_giving', 'invalid_widget_xyz', 'tool_photo_gallery'],
+      },
+    ],
+  },
+  'Grace Fellowship'
+);
+assert.equal(richPayload.featuredYoutubeVideoId, 'dQw4w9WgXcQ');
+assert.equal(richPayload.livestreamUrl, 'https://grace.online.church/');
+assert.equal(richPayload.podcast?.rssFeedUrl, 'https://feeds.buzzsprout.com/12345.rss');
+assert.equal(richPayload.podcast?.applePodcastsUrl, 'https://podcasts.apple.com/us/podcast/grace/id123');
+assert.equal(richPayload.podcast?.spotifyUrl, 'https://open.spotify.com/show/abc123');
+assert.equal(richPayload.hasPrayerPage, true);
+assert.equal(richPayload.announcementBanner?.ctaHref, '/visit');
+assert.equal(richPayload.announcementBanner?.style, 'warm');
+assert.equal(richPayload.nextSteps?.length, 1);
+assert.equal(richPayload.customEmbeds?.length, 1); // javascript: URL filtered out
+assert.ok(richPayload.customEmbeds?.[0].html.includes('https://example.org/embed/map'));
+assert.equal(richPayload.customPages?.length, 1);
+assert.equal(richPayload.customPages?.[0].slug, '/missions');
+assert.deepEqual(richPayload.customPages?.[0].suggestedWidgets, ['tool_giving', 'tool_photo_gallery']);
+
+// 9. Pledge Campaign Layouts, Progress Basis, Custom Giving Link & Custom Buttons
+assert.equal(sanitizePledgeActionHref('/building-faq'), '/building-faq');
+assert.equal(sanitizePledgeActionHref('gracechurch.org/vision'), 'https://gracechurch.org/vision');
+assert.equal(sanitizePledgeActionHref('javascript:alert(1)'), '');
+
+const safeBtns = sanitizePledgeCustomButtons([
+  { id: 'b1', label: 'Watch Vision Video', href: 'https://youtu.be/abc12345678', style: 'primary' },
+  { id: 'b2', label: 'Campaign FAQ', href: '/faq', style: 'link', openInNewTab: false },
+  { id: 'b3', label: 'Bad XSS', href: 'javascript:evil()', style: 'outline' },
+  { id: 'b4', label: 'Weird Style', href: '/visit', style: 'unknown_style' },
+]);
+assert.equal(safeBtns.length, 3);
+assert.equal(safeBtns[0].openInNewTab, true);
+assert.equal(safeBtns[1].style, 'link');
+assert.equal(safeBtns[1].openInNewTab, false);
+assert.equal(safeBtns[2].style, 'outline');
+
+const sampleCampaign = {
+  id: 'camp_1',
+  name: 'Building Forward',
+  goalCents: 10000000, // $100,000
+  totalReceivedCents: 4500000, // $45,000 (45.0%)
+  totalPledgedCents: 7250000, // $72,500 (72.5%)
+  graphicStyle: 'thermometer',
+  progressBasis: 'pledged',
+  colorTheme: 'emerald',
+  themeMode: 'dark',
+  churchCenterUrl: 'https://grace.churchcenter.com/giving?campaign=camp_1',
+  givingEmbedMode: 'modal',
+  givingButtonText: 'Give Now',
+  pledgeButtonText: 'Commit Today',
+  customButtons: [{ id: 'cb_1', label: 'Download Brochure', href: 'https://cdn.example.com/brochure.pdf', style: 'secondary' }],
+};
+
+// Auto-inherits saved Campaign Pledges settings & custom buttons
+const inheritedPledge = resolvePledgeCampaignDisplayConfig(
+  { campaignId: 'camp_1', viewMode: 'campaign_card', graphicStyle: 'auto', progressBasis: 'auto', colorTheme: 'auto', themeMode: 'auto' },
+  sampleCampaign
+);
+assert.equal(inheritedPledge.graphicStyle, 'thermometer');
+assert.equal(inheritedPledge.progressBasis, 'pledged');
+assert.equal(inheritedPledge.colorTheme, 'emerald');
+assert.equal(inheritedPledge.themeMode, 'dark');
+assert.equal(inheritedPledge.primaryDollars, 72500);
+assert.equal(inheritedPledge.primaryPctStr, '72.5');
+assert.equal(inheritedPledge.primaryLabel, 'Pledged');
+assert.equal(inheritedPledge.givingEmbedMode, 'modal');
+assert.equal(inheritedPledge.customButtons.length, 1);
+assert.equal(inheritedPledge.customButtons[0].label, 'Download Brochure');
+
+// Block-level overrides (custom give URL switches non-ChurchCenter URL to direct_link, overrides buttons)
+const overriddenPledge = resolvePledgeCampaignDisplayConfig(
+  {
+    campaignId: 'camp_1',
+    viewMode: 'studio_native',
+    graphicStyle: 'radial_gauge',
+    progressBasis: 'received',
+    givingButtonUrl: 'https://give.mychurch.org/building',
+    givingEmbedMode: 'modal',
+    customButtons: [{ id: 'blk_1', label: 'Learn More', href: '/building', style: 'outline', openInNewTab: false }],
+  },
+  sampleCampaign
+);
+assert.equal(overriddenPledge.viewMode, 'studio_native');
+assert.equal(overriddenPledge.graphicStyle, 'radial_gauge');
+assert.equal(overriddenPledge.progressBasis, 'received');
+assert.equal(overriddenPledge.primaryDollars, 45000);
+assert.equal(overriddenPledge.primaryLabel, 'Given');
+assert.equal(overriddenPledge.givingUrl, 'https://give.mychurch.org/building');
+assert.equal(overriddenPledge.givingEmbedMode, 'direct_link');
+assert.equal(overriddenPledge.customButtons.length, 1);
+assert.equal(overriddenPledge.customButtons[0].href, '/building');
+
+// Embed widget view keeps section placement for background images
+const embedPledgeBg = getBlockBackgroundConfig({
+  type: 'tool_pledge_campaign',
+  data: { viewMode: 'embed_widget', backgroundImageUrl: 'https://cdn.example.com/bg.jpg' },
+});
+assert.equal(embedPledgeBg?.placement, 'section');
+
+// sanitizeSiteBlocks cleans tool_pledge_campaign customButtons and givingButtonUrl
+const cleanedPledgeBlocks = sanitizeSiteBlocks([
+  {
+    id: 'p_1',
+    type: 'tool_pledge_campaign',
+    visible: true,
+    data: {
+      givingButtonUrl: 'javascript:bad()',
+      customButtons: [
+        { label: 'Valid', href: '/give', style: 'primary' },
+        { label: 'Evil', href: 'javascript:alert(1)', style: 'primary' },
+      ],
+    },
+  },
+]);
+assert.equal(cleanedPledgeBlocks[0].data.givingButtonUrl, '');
+assert.equal(cleanedPledgeBlocks[0].data.customButtons.length, 1);
+assert.equal(cleanedPledgeBlocks[0].data.customButtons[0].href, '/give');
 
 console.log('✓ All siteValidation tests passed!');

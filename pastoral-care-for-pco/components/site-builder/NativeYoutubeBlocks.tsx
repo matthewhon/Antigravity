@@ -46,7 +46,7 @@ const sectionTitleStyle: React.CSSProperties = {
   fontFamily: 'var(--site-font-heading)',
   textTransform: 'var(--site-heading-transform)' as any,
   letterSpacing: 'var(--site-heading-tracking)',
-  color: 'var(--site-text)',
+  color: 'var(--site-section-fg, var(--site-text))',
 };
 
 const cardStyle: React.CSSProperties = {
@@ -54,7 +54,10 @@ const cardStyle: React.CSSProperties = {
   borderColor: 'var(--site-border)',
   borderRadius: 'var(--site-radius-card)',
   color: 'var(--site-text)',
-};
+  '--site-section-fg': 'var(--site-text)',
+  '--site-section-muted': 'var(--site-muted)',
+  '--site-section-eyebrow': 'var(--site-primary)',
+} as React.CSSProperties;
 
 const primaryBtnStyle: React.CSSProperties = {
   background: 'var(--site-primary)',
@@ -101,7 +104,7 @@ const SectionHeading: React.FC<{
       {block.eyebrow && (
         <p
           className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
-          style={{ color: 'var(--site-primary)' }}
+          style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
         >
           {block.eyebrow}
         </p>
@@ -112,7 +115,7 @@ const SectionHeading: React.FC<{
         </h2>
       )}
       {block.subheading && (
-        <p className="mt-2.5 text-base leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+        <p className="mt-2.5 text-base leading-relaxed" style={{ color: 'var(--site-section-muted, var(--site-muted))' }}>
           {block.subheading}
         </p>
       )}

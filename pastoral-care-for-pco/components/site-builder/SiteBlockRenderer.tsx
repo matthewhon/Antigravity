@@ -20,6 +20,9 @@ import {
 } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
+import { getBlockBackgroundConfig, getBlockVideoConfig } from '../../shared/siteToolHelpers';
+import { BlockBackgroundLayers } from './BlockBackgroundLayers';
+import { BlockAmbientVideoLayer, BlockPlayableVideoPlayer, BlockVideoModal } from './BlockVideoMedia';
 import type {
   SiteBlock,
   SiteChurchInfo,
@@ -136,6 +139,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   const hv = theme.layout.heroVariant;
   const cv = theme.layout.cardVariant;
   const [heroIdx, setHeroIdx] = useState(0);
+  const [heroVideoModalOpen, setHeroVideoModalOpen] = useState(false);
 
   const heroImages: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean) : [];
   useEffect(() => {
@@ -164,18 +168,24 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
   const isDarkCardSurface = cv === 'contrast_dark';
   const cardStyle: React.CSSProperties = isDarkCardSurface
-    ? {
+    ? ({
         background: '#1C1D22',
         borderColor: '#2E3038',
         borderRadius: 'var(--site-radius-card)',
         color: '#F8FAFC',
-      }
-    : {
+        '--site-section-fg': '#F8FAFC',
+        '--site-section-muted': '#A1A6B3',
+        '--site-section-eyebrow': 'var(--site-accent)',
+      } as React.CSSProperties)
+    : ({
         background: 'var(--site-surface)',
         borderColor: 'var(--site-border)',
         borderRadius: 'var(--site-radius-card)',
         color: 'var(--site-text)',
-      };
+        '--site-section-fg': 'var(--site-text)',
+        '--site-section-muted': 'var(--site-muted)',
+        '--site-section-eyebrow': 'var(--site-primary)',
+      } as React.CSSProperties);
 
   const cardMutedColor = isDarkCardSurface ? '#A1A6B3' : 'var(--site-muted)';
 
@@ -198,6 +208,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       apiBaseUrl,
       onNavigate,
       editable,
+      onRequestImagePicker,
     };
     switch (block.type) {
       case 'tool_events':
@@ -254,6 +265,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     // ═══════════════════════════════════════════════════════════════════
     case 'hero': {
       const currentImg = heroImages[heroIdx % Math.max(1, heroImages.length)];
+      const heroVideo = getBlockVideoConfig(block);
       const cityState = [churchInfo?.address?.city, churchInfo?.address?.state].filter(Boolean).join(', ');
       const serviceTimes = churchInfo?.serviceTimes || [];
       const latestSermon = sermons.find(s => !s.isShort) || sermons[0];
@@ -261,16 +273,64 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       const swapHeroBtn = editable && onRequestImagePicker ? (
         <button
           type="button"
-          onClick={() => onRequestImagePicker(block.id, 'images.0')}
+          onClick={e => {
+            e.stopPropagation();
+            onRequestImagePicker(block.id, heroVideo ? 'videoPosterUrl' : 'images.0');
+          }}
           className="absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-sm transition"
         >
-          <ImageIcon size={13} /> Swap Hero Photo
+          <ImageIcon size={13} /> {heroVideo ? 'Poster Photo' : 'Swap Hero Photo'}
         </button>
       ) : null;
 
-      // 1. CATHEDRAL — Typographic-First Editorial Split Hero ABOVE the Photo
+      const watchHeroVideoBtn =
+        heroVideo && heroVideo.mode === 'playable' ? (
+          <button
+            type="button"
+            onClick={e => {
+              e.stopPropagation();
+              setHeroVideoModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold bg-white/95 hover:bg-white text-slate-900 shadow-lg transition"
+            style={{ borderRadius: 'var(--site-radius-btn)' }}
+          >
+            <Play size={14} fill="currentColor" /> Watch Video
+          </button>
+        ) : null;
+
+      const renderHeroBackdrop = (opacityClass = '') =>
+        heroVideo ? (
+          <BlockAmbientVideoLayer
+            video={heroVideo}
+            aboveFold
+            opacityClass={opacityClass}
+            showPauseControl={heroVideo.mode === 'ambient'}
+          />
+        ) : currentImg ? (
+          <img
+            src={currentImg}
+            alt={block.heading || 'Hero'}
+            fetchPriority="high"
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${opacityClass}`}
+          />
+        ) : null;
+
+      const wrapHero = (content: React.ReactNode) => (
+        <>
+          {content}
+          {heroVideoModalOpen && heroVideo && (
+            <BlockVideoModal
+              video={heroVideo}
+              title={block.heading || 'Hero Video'}
+              onClose={() => setHeroVideoModalOpen(false)}
+            />
+          )}
+        </>
+      );
+
+      // 1. CATHEDRAL — Typographic-First Editorial Split Hero ABOVE the Photo / Video
       if (hv === 'editorial_above') {
-        return (
+        return wrapHero(
           <div className="space-y-8 pt-4">
             <div className="grid lg:grid-cols-12 gap-8 pb-8 border-b" style={{ borderColor: 'var(--site-border)' }}>
               <div className="lg:col-span-4 lg:border-r lg:pr-6 space-y-3" style={{ borderColor: 'var(--site-border)' }}>
@@ -335,18 +395,29 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </div>
             </div>
 
-            <div className="relative aspect-[21/9] min-h-[260px] overflow-hidden border" style={{ borderColor: 'var(--site-border)', background: '#192921' }}>
-              {currentImg && <img src={currentImg} alt={block.heading || 'Sanctuary'} fetchPriority="high" className="w-full h-full object-cover" />}
-              {swapHeroBtn}
-            </div>
+            {heroVideo && heroVideo.mode === 'playable' ? (
+              <div className="relative border overflow-hidden" style={{ borderColor: 'var(--site-border)' }}>
+                <BlockPlayableVideoPlayer video={heroVideo} title={block.heading || 'Hero Video'} aboveFold />
+                {swapHeroBtn}
+              </div>
+            ) : (
+              <div className="relative aspect-[21/9] min-h-[260px] overflow-hidden border" style={{ borderColor: 'var(--site-border)', background: '#192921' }}>
+                {heroVideo ? (
+                  <BlockAmbientVideoLayer video={heroVideo} aboveFold showPauseControl />
+                ) : (
+                  currentImg && <img src={currentImg} alt={block.heading || 'Sanctuary'} fetchPriority="high" className="w-full h-full object-cover" />
+                )}
+                {swapHeroBtn}
+              </div>
+            )}
           </div>
         );
       }
 
-      // 2. TABLE — 50/50 Split Hero with 3 Tilted Overlapping Polaroid Photos
+      // 2. TABLE — 50/50 Split Hero with 3 Tilted Overlapping Polaroid Photos (or Hero Video)
       if (hv === 'split_polaroid') {
         const pImgs = [heroImages[0], heroImages[1] || heroImages[0], heroImages[2] || heroImages[0]].filter(Boolean);
-        return (
+        return wrapHero(
           <div className="grid lg:grid-cols-12 gap-10 items-center py-6">
             <div className="lg:col-span-6 space-y-5">
               <EditableText
@@ -393,9 +464,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               )}
             </div>
 
-            <div className="lg:col-span-6 relative p-6 sm:p-10 min-h-[380px] flex items-center justify-center" style={{ background: 'var(--site-primary)', borderRadius: 'var(--site-radius-card)' }}>
+            <div className={`lg:col-span-6 relative overflow-hidden ${heroVideo ? 'min-h-[320px]' : 'p-6 sm:p-10 min-h-[380px] flex items-center justify-center'}`} style={{ background: 'var(--site-primary)', borderRadius: 'var(--site-radius-card)' }}>
               {swapHeroBtn}
-              {pImgs.length > 0 ? (
+              {heroVideo ? (
+                heroVideo.mode === 'playable' ? (
+                  <BlockPlayableVideoPlayer video={heroVideo} title={block.heading || 'Hero Video'} aboveFold />
+                ) : (
+                  <div className="relative w-full aspect-video min-h-[340px]">
+                    <BlockAmbientVideoLayer video={heroVideo} aboveFold showPauseControl />
+                  </div>
+                )
+              ) : pImgs.length > 0 ? (
                 <div className="relative w-full max-w-md h-72 sm:h-80">
                   <div className="absolute left-0 top-4 w-[62%] aspect-[4/3] bg-white p-2 pb-7 shadow-xl -rotate-6 transition hover:rotate-0 hover:z-20">
                     <img src={pImgs[0]} alt="Church family" fetchPriority="high" className="w-full h-full object-cover" />
@@ -412,25 +491,25 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="text-white/80 text-xs font-semibold">Add church photos to populate the Polaroid stack</div>
+                <div className="text-white/80 text-xs font-semibold">Add church photos or a video to populate this stage</div>
               )}
             </div>
           </div>
         );
       }
 
-      // 3. BENTO — Asymmetric Bento Box Hub Hero (Photo Left + 3 Live Utility Tiles Right)
+      // 3. BENTO — Asymmetric Bento Box Hub Hero (Photo / Video Left + 3 Live Utility Tiles Right)
       if (hv === 'bento_hub') {
-        return (
+        return wrapHero(
           <div className="grid lg:grid-cols-12 gap-4">
             <div
               className="lg:col-span-7 relative overflow-hidden min-h-[430px] flex items-end p-7 sm:p-10 shadow-sm"
               style={{
                 borderRadius: 'var(--site-radius-card)',
-                background: currentImg ? '#0f172a' : 'linear-gradient(135deg, var(--site-primary), #0f172a)',
+                background: currentImg || heroVideo ? '#0f172a' : 'linear-gradient(135deg, var(--site-primary), #0f172a)',
               }}
             >
-              {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />}
+              {renderHeroBackdrop()}
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/15" />
               {swapHeroBtn}
               <div className="relative z-10 text-white max-w-xl space-y-3">
@@ -470,6 +549,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       {block.data.secondaryCta.label}
                     </a>
                   )}
+                  {watchHeroVideoBtn}
                 </div>
               </div>
             </div>
@@ -549,9 +629,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         );
       }
 
-      // 4. MONOLITH — Pure White Swiss Poster Hero + 1px Ruled Split Times/Photo
+      // 4. MONOLITH — Pure White Swiss Poster Hero + 1px Ruled Split Times/Photo-or-Video
       if (hv === 'swiss_poster') {
-        return (
+        return wrapHero(
           <div className="space-y-8 pt-6">
             <div className="space-y-5 max-w-4xl">
               <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em]" style={{ color: 'var(--site-primary)' }}>
@@ -613,8 +693,16 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   <p className="text-xs font-semibold uppercase tracking-wider">{formatFullAddress(churchInfo)}</p>
                 )}
               </div>
-              <div className="lg:col-span-7 relative min-h-[300px] bg-slate-100">
-                {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="w-full h-full object-cover" />}
+              <div className="lg:col-span-7 relative min-h-[300px] bg-slate-100 overflow-hidden">
+                {heroVideo ? (
+                  heroVideo.mode === 'playable' ? (
+                    <BlockPlayableVideoPlayer video={heroVideo} title={block.heading || 'Hero Video'} aboveFold />
+                  ) : (
+                    <BlockAmbientVideoLayer video={heroVideo} aboveFold showPauseControl />
+                  )
+                ) : (
+                  currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="w-full h-full object-cover" />
+                )}
                 {swapHeroBtn}
               </div>
             </div>
@@ -622,12 +710,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         );
       }
 
-      // 5. STILLWATER — Panoramic Tranquil Photo Holding Headline Only; Welcome & CTA Below in Whitespace
+      // 5. STILLWATER — Panoramic Tranquil Photo / Video Holding Headline Only; Welcome & CTA Below
       if (hv === 'panoramic_below_cta') {
-        return (
+        return wrapHero(
           <div className="space-y-8">
             <div className="relative overflow-hidden min-h-[380px] sm:min-h-[460px] flex items-end p-8 sm:p-14" style={{ borderRadius: 'var(--site-radius-card)', background: '#254457' }}>
-              {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />}
+              {renderHeroBackdrop()}
               <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
               {swapHeroBtn}
               <EditableText
@@ -662,12 +750,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
               </div>
-              <div className="md:col-span-4 flex md:justify-end gap-3">
+              <div className="md:col-span-4 flex flex-wrap md:justify-end gap-3">
                 {block.data?.primaryCta?.label && (
                   <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-semibold hover:opacity-90 transition" style={primaryBtn}>
                     {block.data.primaryCta.label} <ArrowRight size={15} />
                   </a>
                 )}
+                {watchHeroVideoBtn}
               </div>
             </div>
           </div>
@@ -676,9 +765,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
       // 6. EDITORIAL — Full-Bleed Moody Hero + Vertical Side Rails + Floating Bottom-Right Corner Box
       if (hv === 'floating_corner_rails') {
-        return (
+        return wrapHero(
           <div className="relative overflow-hidden min-h-[480px] sm:min-h-[560px] flex items-center bg-[#111111] text-white">
-            {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover opacity-80" />}
+            {renderHeroBackdrop('opacity-80')}
             <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/40 to-black/25" />
             {swapHeroBtn}
 
@@ -717,11 +806,14 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   className="text-base text-white/85 max-w-lg"
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
-                {block.data?.primaryCta?.label && (
-                  <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-6 py-3 text-xs font-bold uppercase tracking-[0.14em] border border-white text-white hover:bg-white hover:text-black transition">
-                    {block.data.primaryCta.label} <ArrowRight size={14} />
-                  </a>
-                )}
+                <div className="flex flex-wrap gap-3">
+                  {block.data?.primaryCta?.label && (
+                    <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-6 py-3 text-xs font-bold uppercase tracking-[0.14em] border border-white text-white hover:bg-white hover:text-black transition">
+                      {block.data.primaryCta.label} <ArrowRight size={14} />
+                    </a>
+                  )}
+                  {watchHeroVideoBtn}
+                </div>
               </div>
 
               {/* Floating Bottom-Right Stone Info Box */}
@@ -742,10 +834,10 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
       // 7. REVIVAL — Dark Concert Worship Hero + Neon Badge + Below-Hero Electric Announcement Ribbon
       if (hv === 'dark_concert') {
-        return (
+        return wrapHero(
           <div className="overflow-hidden" style={{ borderRadius: 'var(--site-radius-card)' }}>
             <div className="relative min-h-[470px] sm:min-h-[560px] flex items-center bg-[#111216] text-white px-6 sm:px-14 py-16">
-              {currentImg && <img src={currentImg} alt={block.heading || 'Worship'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover opacity-55" />}
+              {renderHeroBackdrop('opacity-55')}
               <div className="absolute inset-0 bg-gradient-to-r from-[#111216]/90 via-[#111216]/60 to-transparent" />
               {swapHeroBtn}
               <div className="relative z-10 max-w-2xl space-y-5">
@@ -786,6 +878,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       {block.data.secondaryCta.label}
                     </a>
                   )}
+                  {watchHeroVideoBtn}
                 </div>
               </div>
             </div>
@@ -800,9 +893,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
       // 8. MEADOW — Lower-Left Italic Landscape Hero + Anchored Bottom Location Bar
       if (hv === 'lower_left_bar') {
-        return (
+        return wrapHero(
           <div className="relative overflow-hidden min-h-[470px] sm:min-h-[550px] flex flex-col justify-end shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: '#1F2A1E' }}>
-            {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />}
+            {renderHeroBackdrop()}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/15" />
             {swapHeroBtn}
             <div className="relative z-10 p-7 sm:p-12 max-w-2xl text-white space-y-3">
@@ -837,6 +930,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     {block.data.primaryCta.label} <ArrowRight size={15} />
                   </a>
                 )}
+                {watchHeroVideoBtn}
               </div>
             </div>
             <div className="relative z-10 px-7 sm:px-12 py-3.5 bg-black/45 backdrop-blur-md border-t border-white/15 text-white/90 text-xs flex flex-wrap items-center justify-between gap-3">
@@ -855,9 +949,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
       // 9. CORNERSTONE — Centered Symmetrical Traditional Hero with Dual Frosted Time Pills
       if (hv === 'centered_pills') {
-        return (
+        return wrapHero(
           <div className="relative overflow-hidden min-h-[460px] sm:min-h-[540px] flex items-center shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: '#1B2432' }}>
-            {currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />}
+            {renderHeroBackdrop()}
             <div className="absolute inset-0 bg-[#1B2432]/65" />
             {swapHeroBtn}
             <div className="relative z-10 max-w-3xl mx-auto px-6 sm:px-12 py-16 text-center text-white">
@@ -896,29 +990,23 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     {block.data.secondaryCta.label}
                   </a>
                 )}
+                {watchHeroVideoBtn}
               </div>
             </div>
           </div>
         );
       }
 
-      // 10. BEACON (Default) — Framed Rounded Card Slideshow Hero
-      return (
+      // 10. BEACON (Default) — Framed Rounded Card Slideshow / Video Hero
+      return wrapHero(
         <div
           className="relative overflow-hidden min-h-[440px] sm:min-h-[540px] flex items-center shadow-xl"
           style={{
             borderRadius: 'var(--site-radius-card)',
-            background: currentImg ? '#0f172a' : 'linear-gradient(135deg, var(--site-primary), #111827)',
+            background: currentImg || heroVideo ? '#0f172a' : 'linear-gradient(135deg, var(--site-primary), #111827)',
           }}
         >
-          {currentImg && (
-            <img
-              src={currentImg}
-              alt={block.heading || 'Church hero'}
-              fetchPriority="high"
-              className="absolute inset-0 w-full h-full object-cover transition-opacity duration-700"
-            />
-          )}
+          {renderHeroBackdrop()}
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/45 to-black/30" />
           {swapHeroBtn}
 
@@ -969,6 +1057,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   {block.data.secondaryCta.label}
                 </a>
               )}
+              {watchHeroVideoBtn}
             </div>
           </div>
         </div>
@@ -977,6 +1066,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
     case 'split_feature': {
       const photos: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean).slice(0, 4) : [];
+      const storyVideo = getBlockVideoConfig(block);
       const isEditorialBook = cv === 'hairline_editorial' || cv === 'swiss_rules';
       const isMeadowBadge = cv === 'circular_rustic';
       const firstSvc = churchInfo?.serviceTimes?.[0];
@@ -991,7 +1081,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 placeholder="OUR STORY"
                 as="p"
                 className="text-xs font-bold uppercase tracking-[0.16em]"
-                style={{ color: 'var(--site-primary)' }}
+                style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
               />
               <EditableText
@@ -1000,7 +1090,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 placeholder="What's It Like Here?"
                 as="h2"
                 className="text-3xl sm:text-4xl font-bold leading-tight"
-                style={headingStyle}
+                style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
             </div>
@@ -1011,10 +1101,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 placeholder="Share your church's heart..."
                 as="p"
                 className="text-base sm:text-lg leading-relaxed whitespace-pre-line"
-                style={{ color: 'var(--site-muted)' }}
+                style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'body', v)}
               />
-              {photos.length > 0 && (
+              {storyVideo ? (
+                storyVideo.mode === 'ambient' ? (
+                  <div className="relative aspect-video overflow-hidden border" style={{ borderColor: 'var(--site-border)' }}>
+                    <BlockAmbientVideoLayer video={storyVideo} showPauseControl />
+                  </div>
+                ) : (
+                  <BlockPlayableVideoPlayer video={storyVideo} title={block.heading || 'Welcome Story Video'} />
+                )
+              ) : photos.length > 0 ? (
                 <div className="grid grid-cols-2 gap-4">
                   {photos.slice(0, 2).map((u, idx) => (
                     <div key={idx} className="relative aspect-[16/10] overflow-hidden group">
@@ -1027,9 +1125,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     </div>
                   ))}
                 </div>
-              )}
+              ) : null}
               {block.data?.cta?.label && (
-                <a href={block.data.cta.href || '/about'} onClick={e => handleLinkClick(e, block.data.cta.href)} className="inline-flex items-center gap-2 text-sm font-bold underline underline-offset-4" style={{ color: 'var(--site-primary)' }}>
+                <a href={block.data.cta.href || '/about'} onClick={e => handleLinkClick(e, block.data.cta.href)} className="inline-flex items-center gap-2 text-sm font-bold underline underline-offset-4" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}>
                   {block.data.cta.label} <ArrowRight size={15} />
                 </a>
               )}
@@ -1047,7 +1145,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               placeholder="WHY WE EXIST"
               as="p"
               className="text-xs font-bold uppercase tracking-[0.16em]"
-              style={{ color: 'var(--site-primary)' }}
+              style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
               onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
             />
             <EditableText
@@ -1056,7 +1154,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               placeholder="What's It Like Here?"
               as="h2"
               className="text-3xl sm:text-4xl font-bold leading-tight"
-              style={headingStyle}
+              style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
               onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
             />
             <EditableText
@@ -1065,7 +1163,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               placeholder="Share your church's heart and mission..."
               as="p"
               className="text-base leading-relaxed whitespace-pre-line"
-              style={{ color: 'var(--site-muted)' }}
+              style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
               onCommit={v => onInlineTextChange?.(block.id, 'body', v)}
             />
             {block.data?.cta?.label && (
@@ -1075,8 +1173,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   onClick={e => handleLinkClick(e, block.data.cta.href)}
                   className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold border-2 transition hover:opacity-85"
                   style={{
-                    borderColor: 'var(--site-primary)',
-                    color: 'var(--site-primary)',
+                    borderColor: 'var(--site-section-eyebrow, var(--site-primary))',
+                    color: 'var(--site-section-eyebrow, var(--site-primary))',
                     borderRadius: 'var(--site-radius-btn)',
                   }}
                 >
@@ -1087,7 +1185,31 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           </div>
 
           <div className="lg:col-span-6 relative">
-            {photos.length >= 2 && !isMeadowBadge ? (
+            {storyVideo ? (
+              storyVideo.mode === 'ambient' ? (
+                <div
+                  className="relative overflow-hidden aspect-video border shadow-md"
+                  style={{ ...cardStyle, background: '#0f172a' }}
+                >
+                  <BlockAmbientVideoLayer video={storyVideo} showPauseControl />
+                  {isMeadowBadge && firstSvc && (
+                    <div className="absolute bottom-4 left-4 z-10 bg-white text-slate-900 px-4 py-2.5 rounded-xl shadow-lg">
+                      <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
+                        {firstSvc.day}
+                      </div>
+                      <div className="text-xs font-bold">{firstSvc.time} · {firstSvc.label}</div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <BlockPlayableVideoPlayer
+                  video={storyVideo}
+                  title={block.heading || 'Welcome Story Video'}
+                  className="border shadow-md"
+                  radiusStyle={{ borderRadius: 'var(--site-radius-card)', borderColor: 'var(--site-border)' }}
+                />
+              )
+            ) : photos.length >= 2 && !isMeadowBadge ? (
               <div className="grid grid-cols-2 gap-3">
                 {photos.map((url, idx) => (
                   <div
@@ -1118,7 +1240,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 ) : (
                   <div className="text-center p-6" style={{ color: 'var(--site-muted)' }}>
                     <ImageIcon size={32} className="mx-auto mb-2 opacity-40" />
-                    <p className="text-xs font-medium">Add church photos in the editor</p>
+                    <p className="text-xs font-medium">Add church photos or a welcome video in the editor</p>
                   </div>
                 )}
                 {isMeadowBadge && firstSvc && (
@@ -1271,11 +1393,11 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       const header = (
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div>
-            <EditableText editable={editable} value={block.eyebrow} placeholder="MINISTRIES" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Find Out More" as="h2" className="text-3xl sm:text-4xl font-bold" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.eyebrow} placeholder="MINISTRIES" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Find Out More" as="h2" className="text-3xl sm:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
           {block.data?.viewAllHref && (
-            <a href={block.data.viewAllHref} onClick={e => handleLinkClick(e, block.data.viewAllHref)} className="inline-flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--site-primary)' }}>
+            <a href={block.data.viewAllHref} onClick={e => handleLinkClick(e, block.data.viewAllHref)} className="inline-flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}>
               All ministries <ArrowRight size={15} />
             </a>
           )}
@@ -1414,8 +1536,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       return (
         <div>
           <div className="max-w-2xl mb-8">
-            <EditableText editable={editable} value={block.eyebrow} placeholder="LEADERSHIP" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Meet Our Team" as="h2" className="text-3xl sm:text-4xl font-bold" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.eyebrow} placeholder="LEADERSHIP" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Meet Our Team" as="h2" className="text-3xl sm:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {items.map((person, idx) => (
@@ -1451,8 +1573,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       return (
         <div className="max-w-4xl mx-auto">
           <div className="mb-8">
-            <EditableText editable={editable} value={block.eyebrow} placeholder="WHAT WE BELIEVE" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Our Core Beliefs" as="h2" className="text-3xl sm:text-4xl font-bold" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.eyebrow} placeholder="WHAT WE BELIEVE" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Our Core Beliefs" as="h2" className="text-3xl sm:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
           <div className="space-y-3">
             {items.map((b, idx) => (
@@ -1478,8 +1600,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       return (
         <div>
           <div className="mb-8">
-            <EditableText editable={editable} value={block.eyebrow} placeholder="GET INVOLVED" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Find Your Next Step" as="h2" className="text-3xl sm:text-4xl font-bold" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.eyebrow} placeholder="GET INVOLVED" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Find Your Next Step" as="h2" className="text-3xl sm:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
           {isRowStyle ? (
             <div className="divide-y border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
@@ -1524,11 +1646,26 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     }
 
     case 'cta_banner': {
+      const bg = getBlockBackgroundConfig(block);
+      const hasCardBg = Boolean(bg && bg.placement === 'card');
+      const hasSectionBg = Boolean(bg && bg.placement === 'section');
+      const useLightText = hasCardBg ? !bg!.isLightOverlay : hasSectionBg ? !bg!.isLightOverlay : block.variant === 'accent';
+
       return (
         <div
-          className="p-8 sm:p-12 text-center border shadow-sm"
+          className={`p-8 sm:p-14 text-center relative overflow-hidden isolate ${
+            hasSectionBg ? '' : 'border shadow-sm'
+          }`}
           style={
-            block.variant === 'accent'
+            hasSectionBg
+              ? { background: 'transparent', color: bg!.isLightOverlay ? '#0f172a' : '#ffffff' }
+              : hasCardBg
+              ? {
+                  borderColor: 'transparent',
+                  borderRadius: 'var(--site-radius-card)',
+                  color: bg!.isLightOverlay ? '#0f172a' : '#ffffff',
+                }
+              : block.variant === 'accent'
               ? {
                   background: 'var(--site-primary)',
                   color: 'var(--site-primary-fg)',
@@ -1538,23 +1675,38 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               : cardStyle
           }
         >
-          <EditableText editable={editable} value={block.eyebrow} placeholder="TAKE ACTION" as="p" className="text-xs font-bold uppercase tracking-[0.16em] opacity-85 mb-2" onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-          <EditableText editable={editable} value={block.heading} placeholder="Ready to Connect?" as="h2" className="text-3xl sm:text-4xl font-bold mb-3" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
-          <EditableText editable={editable} value={block.subheading} placeholder="Subheading message..." as="p" className="max-w-xl mx-auto text-base opacity-90 mb-6" onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)} />
-          {block.data?.primaryCta?.label && (
-            <a
-              href={block.data.primaryCta.href || '/contact'}
-              onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
-              className="inline-flex items-center gap-2 px-7 py-3 text-sm font-bold shadow hover:opacity-90 transition"
-              style={
-                block.variant === 'accent'
-                  ? { background: '#ffffff', color: '#0f172a', borderRadius: 'var(--site-radius-btn)' }
-                  : primaryBtn
-              }
+          {hasCardBg && bg && <BlockBackgroundLayers bg={bg} />}
+          {editable && onRequestImagePicker && (
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onRequestImagePicker(block.id, 'backgroundImageUrl');
+              }}
+              className="absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-xs opacity-0 group-hover:opacity-100 focus:opacity-100 transition"
             >
-              {block.data.primaryCta.label} <ArrowRight size={15} />
-            </a>
+              <ImageIcon size={13} /> {bg ? 'Change Photo' : 'Background Photo'}
+            </button>
           )}
+          <div className="relative z-10">
+            <EditableText editable={editable} value={block.eyebrow} placeholder="TAKE ACTION" as="p" className="text-xs font-bold uppercase tracking-[0.16em] opacity-85 mb-2" onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Ready to Connect?" as="h2" className="text-3xl sm:text-4xl font-bold mb-3" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.subheading} placeholder="Subheading message..." as="p" className="max-w-xl mx-auto text-base opacity-90 mb-6" onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)} />
+            {block.data?.primaryCta?.label && (
+              <a
+                href={block.data.primaryCta.href || '/contact'}
+                onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+                className="inline-flex items-center gap-2 px-7 py-3 text-sm font-bold shadow hover:opacity-90 transition"
+                style={
+                  useLightText
+                    ? { background: '#ffffff', color: '#0f172a', borderRadius: 'var(--site-radius-btn)' }
+                    : primaryBtn
+                }
+              >
+                {block.data.primaryCta.label} <ArrowRight size={15} />
+              </a>
+            )}
+          </div>
         </div>
       );
     }
@@ -1563,8 +1715,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     default: {
       return (
         <div className="max-w-3xl mx-auto">
-          <EditableText editable={editable} value={block.heading} placeholder="Section Heading" as="h2" className="text-3xl font-bold mb-4" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
-          <div className="prose prose-slate max-w-none leading-relaxed" style={{ color: 'var(--site-muted)' }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.data?.html || '') }} />
+          <EditableText editable={editable} value={block.heading} placeholder="Section Heading" as="h2" className="text-3xl font-bold mb-4" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+          <div className="prose prose-slate max-w-none leading-relaxed" style={{ color: 'var(--site-section-muted, var(--site-muted))' }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.data?.html || '') }} />
         </div>
       );
     }

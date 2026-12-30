@@ -9,7 +9,11 @@
  */
 import dns from 'dns/promises';
 import { getSitePlatformConfig } from './sitePlatformConfig';
-import { isPrivateOrReservedIp, validateExternalCrawlUrl } from '../shared/siteValidation';
+import {
+  extractYoutubeVideoId,
+  isPrivateOrReservedIp,
+  validateExternalCrawlUrl,
+} from '../shared/siteValidation';
 
 export interface CrawledPage {
   url: string;
@@ -20,6 +24,8 @@ export interface CrawledPage {
   text: string;
   images: Array<{ url: string; alt: string; context: 'logo' | 'hero' | 'content' }>;
   links: Array<{ href: string; text: string }>;
+  iframes?: Array<{ src: string; title: string }>;
+  rssFeeds?: Array<{ href: string; title: string }>;
 }
 
 export interface SiteCrawlResult {
@@ -35,6 +41,14 @@ export interface SiteCrawlResult {
     tiktok?: string;
   };
   givingUrls: string[];
+  podcastLinks?: {
+    rssFeedUrl?: string;
+    applePodcastsUrl?: string;
+    spotifyUrl?: string;
+  };
+  livestreamUrls?: string[];
+  embeddedYoutubeIds?: string[];
+  customEmbeds?: Array<{ pagePath: string; label: string; src: string }>;
   logoCandidates: string[];
   heroCandidates: string[];
   galleryCandidates: string[];
@@ -51,12 +65,15 @@ const HIGH_SIGNAL_PATH_PATTERNS = [
   /visit|new-?here|plan|sunday|welcome|connect/i,
   /about|belief|faith|doctrine|story|mission|vision|who-we-are/i,
   /staff|team|leader|pastor|elder/i,
-  /ministr|kid|child|youth|student|teen|single|men|women|outreach|music|worship/i,
+  /ministr|kid|child|youth|student|teen|single|men|women|outreach|music|worship|preschool|school/i,
   /group|class|bible|small-?group|connect-?group|sunday-?school/i,
-  /sermon|watch|message|media|live|podcast/i,
-  /event|calendar|upcoming/i,
+  /sermon|watch|message|media|live|stream|podcast|audio|playlist|series|shorts/i,
+  /event|calendar|upcoming|registrat|camp|vbs/i,
+  /prayer|pray|care|bulletin|notes|study-?guide/i,
+  /next-?step|serve|volunteer|baptism|growth-?track|gifts|form|sign-?up/i,
+  /photo|gallery|album/i,
   /contact|location|direction/i,
-  /give|giving|donat|generos/i,
+  /give|giving|donat|generos|pledge|campaign/i,
 ];
 
 const SKIP_PATH_PATTERNS = [
@@ -291,6 +308,36 @@ function parseHtmlPage(html: string, pageUrl: string): {
     if (bm[1]) addImg(bm[1], '', images.length < 5 ? 'hero' : 'content');
   }
 
+  // Extract <link rel="alternate" type="application/rss+xml"> podcast/RSS feeds
+  const rssFeeds: Array<{ href: string; title: string }> = [];
+  const linkTags = html.match(/<link\b[^>]*>/gi) || [];
+  for (const tag of linkTags) {
+    const rel = extractAttr(tag, 'rel').toLowerCase();
+    const type = extractAttr(tag, 'type').toLowerCase();
+    if (rel.includes('alternate') && (type.includes('rss+xml') || type.includes('atom+xml'))) {
+      const href = resolveAbsUrl(extractAttr(tag, 'href'), pageUrl);
+      if (href && !/comments\/feed/i.test(href)) {
+        rssFeeds.push({ href, title: extractAttr(tag, 'title') || 'RSS Feed' });
+      }
+    }
+  }
+
+  // Extract <iframe> embeds (YouTube, livestream, podcasts, giving/calendar widgets)
+  const iframes: Array<{ src: string; title: string }> = [];
+  const seenIframes = new Set<string>();
+  const iframeRe = /<iframe\b[^>]*>/gi;
+  let ifm: RegExpExecArray | null;
+  while ((ifm = iframeRe.exec(html)) !== null && iframes.length < 25) {
+    const tag = ifm[0];
+    const src = resolveAbsUrl(extractAttr(tag, 'src') || extractAttr(tag, 'data-src'), pageUrl);
+    if (!src || seenIframes.has(src)) continue;
+    if (/googletagmanager|doubleclick|facebook\.com\/plugins\/like|recaptcha|hcaptcha|turnstile|stripe\.com\/.*controller/i.test(src)) {
+      continue;
+    }
+    seenIframes.add(src);
+    iframes.push({ src, title: extractAttr(tag, 'title') || '' });
+  }
+
   if (ogImage) addImg(ogImage, title, 'hero');
 
   const text = stripTagsToText(html).slice(0, 18_000);
@@ -305,6 +352,8 @@ function parseHtmlPage(html: string, pageUrl: string): {
       text,
       images,
       links,
+      ...(iframes.length > 0 ? { iframes } : {}),
+      ...(rssFeeds.length > 0 ? { rssFeeds } : {}),
     },
     ogImage,
     primaryColorHint,
@@ -328,7 +377,8 @@ function scoreCandidatePath(urlPath: string, anchorText: string): number {
  * (which has Playwright Chromium for full JS-rendered sites like GoHighLevel/Wix).
  */
 async function tryRemoteWorkerCrawl(
-  sourceUrl: string
+  sourceUrl: string,
+  maxPages = MAX_PAGES
 ): Promise<SiteCrawlResult | null> {
   const cfg = await getSitePlatformConfig();
   const workerUrl = cfg.scannerWorkerUrl;
@@ -346,7 +396,7 @@ async function tryRemoteWorkerCrawl(
             ? { 'X-Scanner-Secret': cfg.scannerWorkerSecret }
             : {}),
         },
-        body: JSON.stringify({ url: sourceUrl, maxPages: MAX_PAGES }),
+        body: JSON.stringify({ url: sourceUrl, maxPages }),
       });
       if (!resp.ok) {
         console.warn(`[SiteCrawler] Remote worker returned HTTP ${resp.status}; falling back to built-in crawler.`);
@@ -362,6 +412,184 @@ async function tryRemoteWorkerCrawl(
   }
 }
 
+const PODCAST_RSS_RE =
+  /(anchor\.fm\/s\/.*\/rss|feeds\.buzzsprout\.com|feeds\.transistor\.fm|feed\.podbean\.com|feeds\.captivate\.fm|feeds\.simplecast\.com|feeds\.soundcloud\.com|feeds\.megaphone\.fm|libsyn\.com\/rss|subsplash\.com\/.*\/rss|feedburner\.com|\/feed\/podcast|podcast.*\.xml$|rss\.xml$)/i;
+
+const LIVESTREAM_URL_RE =
+  /(online\.church|live\.church|boxcast\.tv|restream\.io|resi\.io|churchstreaming\.tv|vimeo\.com\/event|youtube\.com\/(?:@[^/]+\/live|channel\/[^/]+\/live|live\/)|subsplash\.com\/.*live|facebook\.com\/.*\/live)/i;
+
+const GIVING_URL_RE =
+  /(churchcenter\.com\/giving|tithe\.ly|pushpay\.com|subsplash\.com\/.*give|easytithe\.com|secure\.anedot|givebutter|breezechms\.com\/give|kindrid\.com|vancopayments|shelbygiving|mogiv\.com|faithstreet|paypal\.com\/donate)/i;
+
+const IGNORE_CUSTOM_EMBED_RE =
+  /(google\.com\/maps|maps\.google\.com|youtube\.com|youtu\.be|youtube-nocookie\.com|googletagmanager|doubleclick|recaptcha|hcaptcha|turnstile)/i;
+
+export function aggregateCrawlSignals(
+  pages: CrawledPage[],
+  origin: string,
+  rootUrl: string,
+  discoveredUrls: string[],
+  primaryColorHint?: string
+): SiteCrawlResult {
+  const socialLinks: SiteCrawlResult['socialLinks'] = {};
+  const givingSet = new Set<string>();
+  const podcastLinks: NonNullable<SiteCrawlResult['podcastLinks']> = {};
+  const livestreamSet = new Set<string>();
+  const ytVideoIds = new Set<string>();
+  const customEmbeds: Array<{ pagePath: string; label: string; src: string }> = [];
+  const seenEmbedSrc = new Set<string>();
+  const logoCandidates: string[] = [];
+  const heroCandidates: string[] = [];
+  const galleryCandidates: string[] = [];
+  const seenImg = new Set<string>();
+
+  for (const page of pages) {
+    for (const rss of page.rssFeeds || []) {
+      if (!podcastLinks.rssFeedUrl && (/podcast|sermon|audio|media/i.test(`${rss.title} ${rss.href}`) || PODCAST_RSS_RE.test(rss.href))) {
+        podcastLinks.rssFeedUrl = rss.href;
+      }
+    }
+
+    for (const iframe of page.iframes || []) {
+      const src = iframe.src;
+      const ytId = extractYoutubeVideoId(src);
+      if (ytId) {
+        ytVideoIds.add(ytId);
+        continue;
+      }
+      if (LIVESTREAM_URL_RE.test(src)) {
+        livestreamSet.add(src);
+        continue;
+      }
+      if (/open\.spotify\.com\/embed\/show/i.test(src) && !podcastLinks.spotifyUrl) {
+        podcastLinks.spotifyUrl = src.replace('/embed/show/', '/show/');
+        continue;
+      }
+      if (/embed\.podcasts\.apple\.com/i.test(src) && !podcastLinks.applePodcastsUrl) {
+        podcastLinks.applePodcastsUrl = src.replace('embed.podcasts.apple.com', 'podcasts.apple.com');
+        continue;
+      }
+      if (!IGNORE_CUSTOM_EMBED_RE.test(src) && !seenEmbedSrc.has(src) && customEmbeds.length < 8) {
+        seenEmbedSrc.add(src);
+        let label = iframe.title?.trim() || '';
+        if (!label) {
+          try {
+            label = `${new URL(src).hostname.replace(/^www\./, '')} Embed`;
+          } catch {
+            label = 'Embedded Widget';
+          }
+        }
+        customEmbeds.push({ pagePath: page.path || '/', label: label.slice(0, 80), src });
+      }
+    }
+
+    for (const link of page.links) {
+      const h = link.href;
+      if (!socialLinks.youtube && /youtube\.com\/(@|channel\/|c\/|user\/)/i.test(h)) {
+        socialLinks.youtube = h;
+      } else if (!socialLinks.facebook && /facebook\.com\/(?!sharer|share\.php)/i.test(h)) {
+        socialLinks.facebook = h;
+      } else if (!socialLinks.instagram && /instagram\.com\//i.test(h)) {
+        socialLinks.instagram = h;
+      } else if (!socialLinks.tiktok && /tiktok\.com\/@/i.test(h)) {
+        socialLinks.tiktok = h;
+      }
+
+      if (!podcastLinks.applePodcastsUrl && /podcasts\.apple\.com/i.test(h)) {
+        podcastLinks.applePodcastsUrl = h;
+      }
+      if (!podcastLinks.spotifyUrl && /open\.spotify\.com\/show/i.test(h)) {
+        podcastLinks.spotifyUrl = h;
+      }
+      if (!podcastLinks.rssFeedUrl && PODCAST_RSS_RE.test(h)) {
+        podcastLinks.rssFeedUrl = h;
+      }
+      if (!socialLinks.podcast && (podcastLinks.rssFeedUrl || podcastLinks.applePodcastsUrl || podcastLinks.spotifyUrl)) {
+        socialLinks.podcast = podcastLinks.rssFeedUrl || podcastLinks.applePodcastsUrl || podcastLinks.spotifyUrl;
+      }
+
+      if (LIVESTREAM_URL_RE.test(h) || (/watch\s*live|livestream/i.test(link.text) && !h.startsWith(origin))) {
+        livestreamSet.add(h);
+      }
+
+      const linkedYtId = extractYoutubeVideoId(h);
+      if (linkedYtId && ytVideoIds.size < 6) {
+        ytVideoIds.add(linkedYtId);
+      }
+
+      if (
+        GIVING_URL_RE.test(h) ||
+        (/give|donate|generos/i.test(link.text) && !h.startsWith(origin))
+      ) {
+        givingSet.add(h);
+      }
+    }
+
+    for (const img of page.images) {
+      if (seenImg.has(img.url)) continue;
+      seenImg.add(img.url);
+      if (img.context === 'logo') logoCandidates.push(img.url);
+      else if (img.context === 'hero') heroCandidates.push(img.url);
+      else galleryCandidates.push(img.url);
+    }
+  }
+
+  const combinedRawText = pages
+    .map(p => `=== PAGE: ${p.path} (${p.title}) ===\n${p.text.slice(0, 6000)}`)
+    .join('\n\n')
+    .slice(0, 85_000);
+
+  const hasPodcast = Boolean(podcastLinks.rssFeedUrl || podcastLinks.applePodcastsUrl || podcastLinks.spotifyUrl);
+
+  return {
+    origin,
+    rootUrl,
+    pages,
+    discoveredUrls,
+    socialLinks,
+    givingUrls: Array.from(givingSet),
+    ...(hasPodcast ? { podcastLinks } : {}),
+    ...(livestreamSet.size > 0 ? { livestreamUrls: Array.from(livestreamSet).slice(0, 4) } : {}),
+    ...(ytVideoIds.size > 0 ? { embeddedYoutubeIds: Array.from(ytVideoIds).slice(0, 6) } : {}),
+    ...(customEmbeds.length > 0 ? { customEmbeds } : {}),
+    logoCandidates: logoCandidates.slice(0, 6),
+    heroCandidates: heroCandidates.slice(0, 10),
+    galleryCandidates: galleryCandidates.slice(0, 30),
+    primaryColorHint,
+    combinedRawText,
+  };
+}
+
+/**
+ * Crawls a single specific church web page (for AI Page Builder URL import).
+ */
+export async function crawlSingleChurchPage(rawUrl: string): Promise<SiteCrawlResult> {
+  const validated = validateExternalCrawlUrl(rawUrl);
+  if (!validated.ok || !validated.url) throw new Error(validated.error || 'Invalid URL');
+
+  const remote = await tryRemoteWorkerCrawl(validated.url.toString(), 1);
+  if (remote && Array.isArray(remote.pages) && remote.pages.length > 0) {
+    return aggregateCrawlSignals(
+      remote.pages.slice(0, 1),
+      remote.origin || validated.url.origin,
+      remote.rootUrl || validated.url.toString(),
+      [remote.rootUrl || validated.url.toString()],
+      remote.primaryColorHint
+    );
+  }
+
+  const resp = await safeFetchText(validated.url.toString());
+  const finalUrl = new URL(resp.finalUrl);
+  const parsed = parseHtmlPage(resp.body, resp.finalUrl);
+  return aggregateCrawlSignals(
+    [parsed.page],
+    finalUrl.origin,
+    resp.finalUrl,
+    [resp.finalUrl],
+    parsed.primaryColorHint
+  );
+}
+
 export async function crawlChurchWebsite(
   rawUrl: string,
   onProgress?: (msg: string, discoveredUrls: string[]) => Promise<void> | void
@@ -369,9 +597,26 @@ export async function crawlChurchWebsite(
   const validated = validateExternalCrawlUrl(rawUrl);
   if (!validated.ok || !validated.url) throw new Error(validated.error || 'Invalid URL');
 
-  // Prefer isolated Playwright worker when deployed in production
-  const remoteResult = await tryRemoteWorkerCrawl(validated.url.toString());
-  if (remoteResult) return remoteResult;
+  // Prefer isolated Playwright worker when deployed in production (re-aggregate signals for parity even on older workers)
+  const remoteResult = await tryRemoteWorkerCrawl(validated.url.toString(), MAX_PAGES);
+  if (remoteResult && Array.isArray(remoteResult.pages) && remoteResult.pages.length > 0) {
+    const aggregated = aggregateCrawlSignals(
+      remoteResult.pages,
+      remoteResult.origin || validated.url.origin,
+      remoteResult.rootUrl || validated.url.toString(),
+      remoteResult.discoveredUrls?.length ? remoteResult.discoveredUrls : remoteResult.pages.map(p => p.url),
+      remoteResult.primaryColorHint
+    );
+    return {
+      ...aggregated,
+      socialLinks: { ...remoteResult.socialLinks, ...aggregated.socialLinks },
+      givingUrls: Array.from(new Set([...(remoteResult.givingUrls || []), ...aggregated.givingUrls])),
+      podcastLinks: aggregated.podcastLinks || remoteResult.podcastLinks,
+      livestreamUrls: aggregated.livestreamUrls || remoteResult.livestreamUrls,
+      embeddedYoutubeIds: aggregated.embeddedYoutubeIds || remoteResult.embeddedYoutubeIds,
+      customEmbeds: aggregated.customEmbeds || remoteResult.customEmbeds,
+    };
+  }
 
   const homeResp = await safeFetchText(validated.url.toString());
   const homeUrl = new URL(homeResp.finalUrl);
@@ -451,61 +696,11 @@ export async function crawlChurchWebsite(
     }
   }
 
-  // Aggregate social links, giving portals, logos, hero & gallery candidates across all pages
-  const socialLinks: SiteCrawlResult['socialLinks'] = {};
-  const givingSet = new Set<string>();
-  const logoCandidates: string[] = [];
-  const heroCandidates: string[] = [];
-  const galleryCandidates: string[] = [];
-  const seenImg = new Set<string>();
-
-  for (const page of pages) {
-    for (const link of page.links) {
-      const h = link.href;
-      if (!socialLinks.youtube && /youtube\.com\/(@|channel\/|c\/|user\/)/i.test(h)) {
-        socialLinks.youtube = h;
-      } else if (!socialLinks.facebook && /facebook\.com\/(?!sharer|share\.php)/i.test(h)) {
-        socialLinks.facebook = h;
-      } else if (!socialLinks.instagram && /instagram\.com\//i.test(h)) {
-        socialLinks.instagram = h;
-      } else if (!socialLinks.tiktok && /tiktok\.com\/@/i.test(h)) {
-        socialLinks.tiktok = h;
-      } else if (!socialLinks.podcast && /(podcasts\.apple\.com|open\.spotify\.com\/show)/i.test(h)) {
-        socialLinks.podcast = h;
-      }
-      if (
-        /(churchcenter\.com\/giving|tithe\.ly|pushpay\.com|subsplash\.com\/.*give|easytithe\.com|secure\.anedot|givebutter|breezechms\.com\/give)/i.test(h) ||
-        (/give|donate/i.test(link.text) && !h.startsWith(origin))
-      ) {
-        givingSet.add(h);
-      }
-    }
-
-    for (const img of page.images) {
-      if (seenImg.has(img.url)) continue;
-      seenImg.add(img.url);
-      if (img.context === 'logo') logoCandidates.push(img.url);
-      else if (img.context === 'hero') heroCandidates.push(img.url);
-      else galleryCandidates.push(img.url);
-    }
-  }
-
-  const combinedRawText = pages
-    .map(p => `=== PAGE: ${p.path} (${p.title}) ===\n${p.text.slice(0, 6000)}`)
-    .join('\n\n')
-    .slice(0, 85_000);
-
-  return {
-    origin,
-    rootUrl: homeResp.finalUrl,
+  return aggregateCrawlSignals(
     pages,
+    origin,
+    homeResp.finalUrl,
     discoveredUrls,
-    socialLinks,
-    givingUrls: Array.from(givingSet),
-    logoCandidates: logoCandidates.slice(0, 6),
-    heroCandidates: heroCandidates.slice(0, 10),
-    galleryCandidates: galleryCandidates.slice(0, 30),
-    primaryColorHint: parsedHome.primaryColorHint,
-    combinedRawText,
-  };
+    parsedHome.primaryColorHint
+  );
 }

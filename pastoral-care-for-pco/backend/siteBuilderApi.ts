@@ -17,6 +17,10 @@ import {
 } from './siteExtractor';
 import { assembleChurchSiteDraft, discoverChurchBarnabasTools } from './siteAssembler';
 import {
+  computeMissingTenantPageSuggestions,
+  generateAiTenantPage,
+} from './sitePageBuilder';
+import {
   compactSnapshotYoutubeData,
   reconcileYoutubePagesAndNav,
   syncChurchYoutubeMedia,
@@ -32,6 +36,7 @@ import {
 import { getSitePlatformConfig, normalizeServiceUrl } from './sitePlatformConfig';
 import { generateGeminiContent } from './geminiProxy';
 import {
+  isValidBlockType,
   isValidThemeId,
   normalizeAnnouncementBar,
   normalizeCustomHostname,
@@ -41,13 +46,16 @@ import {
   sanitizeSiteBlocks,
   validateExternalCrawlUrl,
 } from '../shared/siteValidation';
+import { sanitizeSiteNavigation, setPageInNavigation } from '../shared/siteNavigation';
 import { parsePodcastRssXml } from '../shared/siteToolHelpers';
 import { fetchFromPco } from './publicApi';
 import type {
   ChurchSiteConfig,
+  SiteBlockType,
   SitePage,
   SitePublishedSnapshot,
   SiteScanJob,
+  SiteScanOptions,
   SiteSermon,
   SiteYoutubePlaylist,
 } from '../types/siteBuilder';
@@ -71,7 +79,8 @@ async function executeScanPipeline(
   jobId: string,
   churchId: string,
   sourceUrl: string,
-  requestedTheme?: string
+  requestedTheme?: string,
+  scanOptions?: SiteScanOptions
 ): Promise<void> {
   const db = getDb();
   try {
@@ -95,9 +104,10 @@ async function executeScanPipeline(
     await updateScanJob(jobId, {
       status: 'extracting',
       progress: 42,
-      currentStepMessage: `AI is analyzing ${crawl.pages.length} pages for service times, ministries, staff & beliefs...`,
+      currentStepMessage: `AI is analyzing ${crawl.pages.length} pages for service times, ministries, staff, beliefs & widgets...`,
       stats: {
         pagesCrawled: crawl.pages.length,
+        pagesBuilt: 0,
         imagesImported: 0,
         sermonsImported: 0,
         staffFound: 0,
@@ -125,6 +135,11 @@ async function executeScanPipeline(
     for (const s of extracted.staff) {
       if (s.sourceImageUrl) mediaCandidates.push({ url: s.sourceImageUrl, category: 'gallery' });
     }
+    for (const cp of extracted.customPages || []) {
+      for (const u of cp.imageUrls || []) {
+        mediaCandidates.push({ url: u, category: 'gallery' });
+      }
+    }
     for (const u of extracted.galleryImageUrls) mediaCandidates.push({ url: u, category: 'gallery' });
 
     const hostedMediaMap = await importDiscoveredMedia(churchId, mediaCandidates);
@@ -145,16 +160,30 @@ async function executeScanPipeline(
           playlists: [] as SiteYoutubePlaylist[],
           stats: { longFormCount: 0, shortsCount: 0, playlistCount: 0 },
         };
-    const { channelId: youtubeChannelId, sermons, playlists } = ytData;
+    const { channelId: youtubeChannelId, playlists } = ytData;
+    const sermons = [...ytData.sermons];
 
-    // Step 5: Assemble multi-page draft site + auto-bind live Barnabas website tools
+    // If an embedded featured YouTube video was discovered on the crawled site, resolve its metadata too
+    if (
+      extracted.featuredYoutubeVideoId &&
+      !sermons.some(s => s.videoId === extracted.featuredYoutubeVideoId)
+    ) {
+      const featuredVid = await fetchSingleYoutubeVideo(extracted.featuredYoutubeVideoId).catch(() => null);
+      if (featuredVid) sermons.push(featuredVid);
+    }
+
+    // Step 5: Assemble multi-page draft site + auto-bind ALL live Barnabas website tools
     await updateScanJob(jobId, {
       status: 'binding_tools',
       progress: 88,
-      currentStepMessage: 'Connecting your Planning Center events, groups, forms, and website tools...',
+      currentStepMessage: 'Connecting your Planning Center events, groups, forms, bulletin, notes & live tools...',
     });
 
-    const existingSnap = await db.collection('church_sites').doc(churchId).get();
+    const siteRef = db.collection('church_sites').doc(churchId);
+    const [existingSnap, existingPagesSnap] = await Promise.all([
+      siteRef.get(),
+      siteRef.collection('pages').get().catch(() => null),
+    ]);
     const existingConfig = existingSnap.exists ? (existingSnap.data() as ChurchSiteConfig) : null;
 
     const { config, pages, toolsBound } = await assembleChurchSiteDraft({
@@ -168,19 +197,28 @@ async function executeScanPipeline(
       tools,
       themeId: requestedTheme && isValidThemeId(requestedTheme) ? requestedTheme : undefined,
       existingConfig,
+      options: scanOptions,
     });
 
     await updateScanJob(jobId, {
       status: 'assembling',
       progress: 94,
-      currentStepMessage: 'Saving your new website draft and preview link...',
+      currentStepMessage: `Saving your ${pages.length}-page website draft and preview link...`,
     });
 
     // Write config, pages, imported sermons, and playlists in safe batches
-    const siteRef = db.collection('church_sites').doc(churchId);
+    const assembledPageIds = new Set(pages.map(p => p.id));
+    const pruneOps: Array<(b: FirebaseFirestore.WriteBatch) => void> =
+      scanOptions?.preserveCustomPages === false && existingPagesSnap
+        ? existingPagesSnap.docs
+            .filter(d => !assembledPageIds.has(d.id))
+            .map(d => (b: FirebaseFirestore.WriteBatch) => b.delete(d.ref))
+        : [];
+
     const writeOps: Array<(b: FirebaseFirestore.WriteBatch) => void> = [
       b => b.set(siteRef, config, { merge: true }),
       ...pages.map(page => (b: FirebaseFirestore.WriteBatch) => b.set(siteRef.collection('pages').doc(page.id), page)),
+      ...pruneOps,
       ...sermons.map(
         sermon => (b: FirebaseFirestore.WriteBatch) =>
           b.set(siteRef.collection('sermons').doc(sermon.id), sermon, { merge: true })
@@ -205,11 +243,12 @@ async function executeScanPipeline(
     await updateScanJob(jobId, {
       status: 'completed',
       progress: 100,
-      currentStepMessage: 'Your redesigned church website is ready to edit and preview!',
+      currentStepMessage: `Your ${pages.length}-page church website is ready to edit and preview!`,
       previewToken: config.previewToken,
       completedAt: new Date().toISOString(),
       stats: {
         pagesCrawled: crawl.pages.length,
+        pagesBuilt: pages.length,
         imagesImported: hostedMediaMap.size,
         sermonsImported: ytData.stats.longFormCount,
         shortsImported: ytData.stats.shortsCount,
@@ -237,11 +276,16 @@ export function registerSiteBuilderRoutes(app: Express): void {
   // ── 1. Trigger AI Church Website Scan ─────────────────────────────
   app.post('/api/site-builder/scan', json, requireChurchMember, async (req: Request, res: Response) => {
     try {
-      const { churchId, sourceUrl, themeId } = req.body || {};
+      const { churchId, sourceUrl, themeId, options } = req.body || {};
       const validated = validateExternalCrawlUrl(sourceUrl);
       if (!validated.ok || !validated.url) {
         return res.status(400).json({ error: validated.error || 'Invalid URL' });
       }
+
+      const scanOptions: SiteScanOptions = {
+        buildSmartPages: options?.buildSmartPages !== false,
+        preserveCustomPages: options?.preserveCustomPages !== false,
+      };
 
       const db = getDb();
       const jobId = `scan_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
@@ -257,6 +301,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
         discoveredUrls: [],
         stats: {
           pagesCrawled: 0,
+          pagesBuilt: 0,
           imagesImported: 0,
           sermonsImported: 0,
           staffFound: 0,
@@ -272,7 +317,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
 
       // Fire background pipeline (non-blocking HTTP response so Cloud Run never times out)
       setImmediate(() => {
-        executeScanPipeline(jobId, churchId, validated.url.toString(), themeId).catch(err =>
+        executeScanPipeline(jobId, churchId, validated.url.toString(), themeId, scanOptions).catch(err =>
           console.error('[SiteScanner] Uncaught pipeline error:', err)
         );
       });
@@ -435,7 +480,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
       if (patch.youtubeSettings && typeof patch.youtubeSettings === 'object') {
         safePatch.youtubeSettings = normalizeYoutubeSettings(patch.youtubeSettings);
       }
-      if (Array.isArray(patch.navigation)) safePatch.navigation = patch.navigation;
+      if (Array.isArray(patch.navigation)) safePatch.navigation = sanitizeSiteNavigation(patch.navigation);
       if (Array.isArray(patch.footerColumns)) safePatch.footerColumns = patch.footerColumns;
       if (patch.floatingWidget && typeof patch.floatingWidget === 'object') {
         safePatch.floatingWidget = patch.floatingWidget;
@@ -481,7 +526,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
         metaDescription: typeof page.metaDescription === 'string' ? page.metaDescription.slice(0, 320) : '',
         enabled: pageId === 'home' ? true : page.enabled !== false,
         ...(page.managedSource && typeof page.managedSource === 'object' ? { managedSource: page.managedSource } : {}),
-        showInNav: page.showInNav !== false,
+        showInNav: pageId === 'home' ? Boolean(page.showInNav) : page.showInNav !== false,
         navOrder: typeof page.navOrder === 'number' ? page.navOrder : 50,
         draftBlocks: sanitizedBlocks,
         updatedAt: now,
@@ -526,8 +571,25 @@ export function registerSiteBuilderRoutes(app: Express): void {
         updatedAt: now,
       };
 
-      await getDb().collection('church_sites').doc(churchId).collection('pages').doc(pageId).set(newPage);
-      return res.json({ page: newPage });
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const [siteSnap, pagesSnap] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+      ]);
+      const existingConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
+      const existingPages = pagesSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as SitePage[];
+      const nextNav = existingConfig
+        ? setPageInNavigation(existingConfig.navigation, newPage, true, [...existingPages, newPage])
+        : undefined;
+
+      const batch = db.batch();
+      batch.set(siteRef.collection('pages').doc(pageId), newPage);
+      if (nextNav) {
+        batch.set(siteRef, { navigation: nextNav, updatedAt: now }, { merge: true });
+      }
+      await batch.commit();
+      return res.json({ page: newPage, ...(nextNav ? { navigation: nextNav } : {}) });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Failed to create page' });
     }
@@ -540,8 +602,24 @@ export function registerSiteBuilderRoutes(app: Express): void {
       if (pageId === 'home') {
         return res.status(400).json({ error: 'The Home page cannot be deleted.' });
       }
-      await getDb().collection('church_sites').doc(churchId).collection('pages').doc(pageId).delete();
-      return res.json({ success: true });
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const pageRef = siteRef.collection('pages').doc(pageId);
+      const [siteSnap, pageSnap] = await Promise.all([siteRef.get(), pageRef.get()]);
+      const existingConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
+      const deletedPage = pageSnap.exists ? ({ id: pageSnap.id, ...(pageSnap.data() as any) } as SitePage) : null;
+      const nextNav =
+        existingConfig && deletedPage
+          ? setPageInNavigation(existingConfig.navigation, deletedPage, false)
+          : undefined;
+
+      const batch = db.batch();
+      batch.delete(pageRef);
+      if (nextNav) {
+        batch.set(siteRef, { navigation: nextNav, updatedAt: new Date().toISOString() }, { merge: true });
+      }
+      await batch.commit();
+      return res.json({ success: true, ...(nextNav ? { navigation: nextNav } : {}) });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Failed to delete page' });
     }
@@ -780,7 +858,213 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  // ── 10. In-Editor AI Section Copy Polish ──────────────────────────
+  // ── 10. In-Editor AI Section Copy Polish & AI Tenant Page Builder ─
+  app.get('/api/site-builder/ai-page-suggestions', requireChurchMember, async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.query.churchId || '');
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const [siteSnap, pagesSnap, sermonsSnap, playlistsSnap, tools] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(80).get().catch(() => null),
+        siteRef.collection('youtube_playlists').get().catch(() => null),
+        discoverChurchBarnabasTools(churchId),
+      ]);
+
+      const config = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
+      const existingPages: SitePage[] = pagesSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+      const sermons: SiteSermon[] = (sermonsSnap?.docs || []).map(d => ({ id: d.id, ...(d.data() as any) }));
+      const playlists: SiteYoutubePlaylist[] = (playlistsSnap?.docs || []).map(d => ({ id: d.id, ...(d.data() as any) }));
+
+      const suggestions = computeMissingTenantPageSuggestions({
+        churchName: config?.brand?.churchName || tools.churchNameFromDb || 'Our Church',
+        existingPages,
+        tools,
+        sermons,
+        playlists,
+        config,
+      });
+
+      return res.json({ suggestions, tools });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to compute AI page suggestions' });
+    }
+  });
+
+  app.post('/api/site-builder/ai-build-page', json, requireChurchMember, async (req: Request, res: Response) => {
+    try {
+      const {
+        churchId,
+        prompt = '',
+        sourceUrl = '',
+        title,
+        slug,
+        preferredWidgets = [],
+        targetMode = 'create',
+      } = req.body || {};
+
+      const trimmedPrompt = String(prompt || '').trim();
+      const trimmedUrl = String(sourceUrl || '').trim();
+      if (!trimmedPrompt && !trimmedUrl) {
+        return res.status(400).json({ error: 'Describe the page you want to build or enter a URL to import.' });
+      }
+      if (trimmedUrl) {
+        const validated = validateExternalCrawlUrl(trimmedUrl);
+        if (!validated.ok) {
+          return res.status(400).json({ error: validated.error || 'Invalid reference URL' });
+        }
+      }
+
+      const validPreferred: SiteBlockType[] = Array.isArray(preferredWidgets)
+        ? preferredWidgets.filter((w: any) => typeof w === 'string' && isValidBlockType(w))
+        : [];
+
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const [siteSnap, pagesSnap, sermonsSnap, playlistsSnap, tools] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(80).get().catch(() => null),
+        siteRef.collection('youtube_playlists').get().catch(() => null),
+        discoverChurchBarnabasTools(churchId),
+      ]);
+
+      const config = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
+      const existingPages: SitePage[] = pagesSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+      const sermons: SiteSermon[] = (sermonsSnap?.docs || []).map(d => ({ id: d.id, ...(d.data() as any) }));
+      const playlists: SiteYoutubePlaylist[] = (playlistsSnap?.docs || []).map(d => ({ id: d.id, ...(d.data() as any) }));
+
+      const built = await generateAiTenantPage({
+        churchId,
+        prompt: trimmedPrompt,
+        sourceUrl: trimmedUrl || undefined,
+        requestedTitle: typeof title === 'string' && title.trim() ? title.trim() : undefined,
+        requestedSlug: typeof slug === 'string' && slug.trim() ? slug.trim() : undefined,
+        preferredWidgets: validPreferred,
+        allowExistingSlug: targetMode !== 'create',
+        config,
+        existingPages,
+        tools,
+        sermons,
+        playlists,
+      });
+
+      return res.json(built);
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'AI page generation failed' });
+    }
+  });
+
+  app.post('/api/site-builder/ai-build-page/commit', json, requireChurchMember, async (req: Request, res: Response) => {
+    try {
+      const {
+        churchId,
+        mode = 'create', // 'create' | 'append' | 'replace'
+        targetPageId,
+        page,
+        showInNav = true,
+      } = req.body || {};
+
+      if (!page || typeof page !== 'object') {
+        return res.status(400).json({ error: 'Missing generated page payload' });
+      }
+
+      const sanitizedBlocks = sanitizeSiteBlocks(Array.isArray(page.draftBlocks) ? page.draftBlocks : []);
+      if (sanitizedBlocks.length === 0) {
+        return res.status(400).json({ error: 'Select at least one section to save.' });
+      }
+
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const now = new Date().toISOString();
+
+      if (mode === 'append' || mode === 'replace') {
+        const pid = String(targetPageId || '').trim();
+        if (!pid) return res.status(400).json({ error: 'Missing targetPageId' });
+        const pageRef = siteRef.collection('pages').doc(pid);
+        const snap = await pageRef.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Target page not found' });
+        const existing = { id: snap.id, ...(snap.data() as any) } as SitePage;
+        const nextBlocks =
+          mode === 'append'
+            ? [...(Array.isArray(existing.draftBlocks) ? existing.draftBlocks : []), ...sanitizedBlocks]
+            : sanitizedBlocks;
+
+        const updatedPage: SitePage = {
+          ...existing,
+          draftBlocks: nextBlocks,
+          updatedAt: now,
+        };
+        await Promise.all([
+          pageRef.set({ draftBlocks: nextBlocks, updatedAt: now }, { merge: true }),
+          siteRef.set({ updatedAt: now }, { merge: true }),
+        ]);
+        return res.json({ page: updatedPage });
+      }
+
+      // Create new page
+      const [siteSnap, pagesSnap] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+      ]);
+      const existingConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
+      const existingPages = pagesSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as SitePage[];
+      const usedSlugs = new Set(existingPages.map(p => normalizePageSlug(p.slug)));
+      const usedIds = new Set(existingPages.map(p => p.id));
+
+      const cleanTitle = String(page.title || 'New Page').trim().slice(0, 140) || 'New Page';
+      const cleanNavLabel = String(page.navLabel || cleanTitle.split('|')[0]).trim().slice(0, 40) || 'New Page';
+      let cleanSlug = normalizePageSlug(page.slug || cleanNavLabel.replace(/\s+/g, '-'));
+      if (cleanSlug === '/') cleanSlug = '/new-page';
+      if (usedSlugs.has(cleanSlug)) {
+        let suffix = 2;
+        while (usedSlugs.has(`${cleanSlug}-${suffix}`)) suffix++;
+        cleanSlug = `${cleanSlug}-${suffix}`;
+      }
+
+      let pageId = cleanSlug.replace(/^\//, '').replace(/[^a-z0-9_-]/g, '_').slice(0, 48) || `page_${Date.now()}`;
+      if (usedIds.has(pageId)) {
+        pageId = `${pageId}_${crypto.randomBytes(2).toString('hex')}`;
+      }
+
+      const newPage: SitePage = {
+        id: pageId,
+        slug: cleanSlug,
+        title: cleanTitle,
+        navLabel: cleanNavLabel,
+        metaDescription: typeof page.metaDescription === 'string' ? page.metaDescription.slice(0, 320) : '',
+        enabled: true,
+        showInNav: Boolean(showInNav),
+        navOrder: 18 + existingPages.length,
+        draftBlocks: sanitizedBlocks,
+        publishedBlocks: [],
+        updatedAt: now,
+      };
+
+      const nextNav =
+        existingConfig && showInNav
+          ? setPageInNavigation(existingConfig.navigation, newPage, true, [...existingPages, newPage])
+          : undefined;
+
+      const batch = db.batch();
+      batch.set(siteRef.collection('pages').doc(pageId), newPage);
+      batch.set(
+        siteRef,
+        {
+          ...(nextNav ? { navigation: nextNav } : {}),
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+      await batch.commit();
+
+      return res.json({ page: newPage, ...(nextNav ? { navigation: nextNav } : {}) });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to save AI-built page' });
+    }
+  });
+
   app.post('/api/site-builder/ai-rewrite', json, requireChurchMember, async (req: Request, res: Response) => {
     try {
       const { churchName, fieldLabel, currentText, instruction } = req.body || {};

@@ -239,6 +239,46 @@ assert.equal(flatMode.config.navigation.some(n => n.id === 'nav_watch'), false);
 assert.equal(flatMode.config.navigation.some(n => n.href === '/sermons'), true);
 assert.equal(flatMode.config.navigation.some(n => n.href === '/playlists'), true);
 
+// 4b. Preserves optional Home nav item at index 0 when YouTube pages toggle OFF and back ON
+const configWithHome = makeBaseConfig();
+configWithHome.navigation = [
+  { id: 'nav_home', label: 'Home', href: '/' },
+  ...configWithHome.navigation,
+];
+const homeYtOff = reconcileYoutubePagesAndNav({
+  config: configWithHome,
+  pages: makeBasePages(),
+  playlists: samplePlaylists,
+  settings: {
+    enableSermonsPage: false,
+    enablePlaylistsHubPage: false,
+    enableShortsPage: false,
+    enabledPlaylistPageIds: [],
+  },
+  now,
+});
+assert.deepEqual(
+  homeYtOff.config.navigation.map(n => n.href),
+  ['/', '/visit', '/events']
+);
+const homeYtBackOn = reconcileYoutubePagesAndNav({
+  config: homeYtOff.config,
+  pages: homeYtOff.pages,
+  playlists: homeYtOff.playlists,
+  settings: {
+    enableSermonsPage: true,
+    enablePlaylistsHubPage: true,
+    navGrouping: 'watch_dropdown',
+  },
+  now,
+});
+assert.deepEqual(
+  homeYtBackOn.config.navigation.map(n => n.href),
+  ['/', '/visit', '/sermons', '/events']
+);
+assert.equal(homeYtBackOn.config.navigation[0].id, 'nav_home');
+assert.equal(homeYtBackOn.config.navigation[2].id, 'nav_watch');
+
 // 5. Snapshot compaction retains pinned videos, hides hidden playlists, respects 150-video cap
 const bigSermons: SiteSermon[] = Array.from({ length: 180 }, (_, idx) => ({
   id: `vid${String(idx).padStart(8, '0')}`,

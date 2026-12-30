@@ -81,11 +81,29 @@ export default function WidgetApp() {
 
   // Pledge Campaign specifics
   const campaignId = params.get('campaignId') || '';
-  const graphicStyle = (params.get('graphicStyle') as any) || 'progress_bar';
-  const givingEmbedMode = (params.get('givingEmbedMode') || params.get('givingMode') as any) || 'modal';
+  const graphicStyle = (params.get('graphicStyle') as any) || undefined;
+  const progressBasis = (params.get('progressBasis') as any) || undefined;
+  const givingEmbedMode = (params.get('givingEmbedMode') || params.get('givingMode') as any) || undefined;
   const givingButtonText = params.get('givingButtonText') || params.get('givingBtnText') || undefined;
+  const givingButtonUrl = params.get('givingButtonUrl') || params.get('givingUrl') || undefined;
+  const showGivingButton = params.get('showGivingButton') === 'false' ? false : undefined;
   const pledgeButtonText = params.get('pledgeButtonText') || params.get('pledgeBtnText') || undefined;
-  const allowOnlinePledging = params.get('allowOnlinePledging') !== 'false' && params.get('allowPledges') !== 'false';
+  const allowOnlinePledging =
+    params.get('allowOnlinePledging') === 'false' || params.get('allowPledges') === 'false'
+      ? false
+      : params.get('allowOnlinePledging') === 'true' || params.get('allowPledges') === 'true'
+      ? true
+      : undefined;
+  const customButtonsParam = params.get('customButtons');
+  const parsedCustomButtons = useMemo(() => {
+    if (!customButtonsParam) return undefined;
+    try {
+      const parsed = JSON.parse(customButtonsParam);
+      return Array.isArray(parsed) ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  }, [customButtonsParam]);
 
   useEffect(() => {
     if (autoHeight && iframeId) {
@@ -201,12 +219,16 @@ export default function WidgetApp() {
           churchId={churchId}
           campaignId={campaignId}
           graphicStyle={graphicStyle}
-          color={color}
-          theme={theme}
+          progressBasis={progressBasis}
+          color={params.get('color') || undefined}
+          theme={params.get('theme') || undefined}
           givingEmbedMode={givingEmbedMode}
+          showGivingButton={showGivingButton}
           givingButtonText={givingButtonText}
+          givingButtonUrl={givingButtonUrl}
           pledgeButtonText={pledgeButtonText}
           allowOnlinePledging={allowOnlinePledging}
+          customButtons={parsedCustomButtons}
           scale={scale}
         />
       )}

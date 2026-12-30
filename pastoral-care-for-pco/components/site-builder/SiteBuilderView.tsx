@@ -47,6 +47,7 @@ import {
   Trash2,
   ChevronUp,
   ChevronDown,
+  ChevronRight,
   CheckCircle2,
   Upload,
   X,
@@ -59,14 +60,35 @@ import {
   Megaphone,
   Code2,
   Search,
+  Menu,
+  CalendarDays,
+  PlayCircle,
+  BookOpen,
+  ClipboardList,
+  Heart,
+  Image,
+  Wand2,
 } from 'lucide-react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
 import { db, storage } from '../../services/firebase';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
 import { MAX_SITE_CUSTOM_CODE_LENGTH } from '../../shared/siteValidation';
-import { isAnnouncementBarActive } from '../../shared/siteToolHelpers';
 import {
+  getBlockBackgroundConfig,
+  getBlockSectionContrastVars,
+  isAnnouncementBarActive,
+} from '../../shared/siteToolHelpers';
+import { BlockBackgroundLayers } from './BlockBackgroundLayers';
+import {
+  hasHomeInNavigation,
+  isPageInNavigation,
+  setHomeInNavigation,
+  setPageInNavigation,
+} from '../../shared/siteNavigation';
+import {
+  BARNABAS_TOOL_GROUPS,
+  type BarnabasToolGroupId,
   getSiteThemeCssVars,
   getThemeGoogleFontsUrl,
   resolveSiteThemeId,
@@ -85,6 +107,7 @@ import type {
 import { SiteBlockRenderer } from './SiteBlockRenderer';
 import { SiteHeader } from './SiteHeader';
 import { SiteScannerOnboarding } from './SiteScannerOnboarding';
+import { AiPageBuilderModal } from './AiPageBuilderModal';
 import { SiteDomainsPanel } from './SiteDomainsPanel';
 import { BlockInspectorPanel, type StudioToolsInventory } from './BlockInspectorPanel';
 
@@ -94,6 +117,15 @@ interface SiteBuilderViewProps {
 }
 
 type LeftRailTab = 'sections' | 'pages' | 'design' | 'info' | 'domains';
+
+const TOOL_GROUP_ICONS: Record<BarnabasToolGroupId, React.ComponentType<{ size?: number; className?: string }>> = {
+  events_groups: CalendarDays,
+  media_sermons: PlayCircle,
+  sunday_care: BookOpen,
+  forms_connect: ClipboardList,
+  giving: Heart,
+  photos_embeds: Image,
+};
 
 interface SortableBlockWrapperProps {
   block: SiteBlock;
@@ -129,6 +161,9 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
   };
 
   const isHero = block.type === 'hero';
+  const blockBg = getBlockBackgroundConfig(block);
+  const hasSectionBg = Boolean(blockBg && blockBg.placement === 'section');
+  const contrastVars = getBlockSectionContrastVars(blockBg, block.variant);
   const sectionBg =
     block.variant === 'alt'
       ? 'var(--site-surface-alt)'
@@ -141,11 +176,18 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
       ref={setNodeRef}
       style={{
         ...style,
-        background: isHero ? 'transparent' : sectionBg,
-        color: block.variant === 'dark' ? 'var(--site-footer-fg)' : undefined,
+        ...(contrastVars as React.CSSProperties),
+        background: isHero || hasSectionBg ? 'transparent' : sectionBg,
+        color: hasSectionBg
+          ? blockBg!.isLightOverlay
+            ? '#0f172a'
+            : '#ffffff'
+          : block.variant === 'dark'
+          ? 'var(--site-footer-fg)'
+          : undefined,
       }}
       onClick={onSelect}
-      className={`relative group transition ${
+      className={`relative group transition ${hasSectionBg ? 'overflow-hidden isolate' : ''} ${
         isHero ? 'py-6 px-4 sm:px-6' : 'py-12 px-4 sm:px-6'
       } ${
         selected
@@ -153,6 +195,7 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
           : 'hover:ring-2 hover:ring-indigo-400/50 hover:ring-inset'
       }`}
     >
+      {hasSectionBg && blockBg && <BlockBackgroundLayers bg={blockBg} />}
       {/* Floating Section Controls */}
       <div
         onClick={e => e.stopPropagation()}
@@ -217,11 +260,11 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
       </div>
 
       <div
-        className={
+        className={`relative z-10 ${
           block.type === 'tool_custom_html' && block.data?.containerWidth === 'full'
             ? 'w-full'
             : 'max-w-6xl mx-auto'
-        }
+        }`}
       >
         {children}
       </div>
@@ -249,6 +292,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     notes: [],
   });
   const [blockSearch, setBlockSearch] = useState('');
+  const [openToolGroups, setOpenToolGroups] = useState<Record<string, boolean>>({});
   const [snapshots, setSnapshots] = useState<Array<{ version: number; publishedAt: string; themeId: string; pageCount: number }>>([]);
   const [platformMeta, setPlatformMeta] = useState({
     subdomainBase: 'barnabassites.com',
@@ -262,6 +306,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [leftTab, setLeftTab] = useState<LeftRailTab>('sections');
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [showRescanModal, setShowRescanModal] = useState(false);
+  const [aiPageBuilderOpen, setAiPageBuilderOpen] = useState(false);
+  const [aiPageBuilderInitialUrl, setAiPageBuilderInitialUrl] = useState('');
 
   // Undo/Redo history for active page's blocks
   const [historyPast, setHistoryPast] = useState<SiteBlock[][]>([]);
@@ -509,6 +555,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           const items = Array.isArray(nextData.items) ? [...nextData.items] : [];
           if (items[idx]) items[idx] = { ...items[idx], [key || 'imageUrl']: cleanUrl };
           nextData.items = items;
+        } else if (targetPath) {
+          nextData[targetPath] = cleanUrl;
         }
         return { ...b, data: nextData };
       })
@@ -533,6 +581,31 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       showToast(err?.message || 'Upload failed');
     } finally {
       setUploadingMedia(false);
+    }
+  };
+
+  const handleVideoUpload = async (file: File): Promise<string | null> => {
+    const maxBytes = 50 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      showToast('Video must be 50 MB or smaller. For longer videos, paste a YouTube or Vimeo link.');
+      return null;
+    }
+    try {
+      const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const path = `tenants/${churchId}/site-media/videos/${safeName}`;
+      const ref = storageRef(storage, path);
+      await new Promise<void>((resolve, reject) => {
+        const task = uploadBytesResumable(ref, file, {
+          contentType: file.type || 'video/mp4',
+        });
+        task.on('state_changed', undefined, reject, () => resolve());
+      });
+      const url = await getDownloadURL(ref);
+      showToast('Video uploaded and attached to section');
+      return url;
+    } catch (err: any) {
+      showToast(err?.message || 'Video upload failed');
+      return null;
     }
   };
 
@@ -665,6 +738,73 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     }
   };
 
+  const handleToggleHomeInNav = async (show: boolean) => {
+    if (!config) return;
+    const homePage = pages.find(p => p.id === 'home' || p.slug === '/');
+    const nextNav = setHomeInNavigation(config.navigation, show, homePage?.navLabel || 'Home');
+    setConfig(prev => (prev ? { ...prev, navigation: nextNav } : prev));
+
+    let updatedHome: SitePage | null = null;
+    if (homePage) {
+      if (activePage?.id === homePage.id && saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      updatedHome = {
+        ...homePage,
+        showInNav: show,
+        updatedAt: new Date().toISOString(),
+      };
+      setPages(prev => prev.map(p => (p.id === homePage.id ? updatedHome! : p)));
+    }
+
+    await Promise.all([
+      persistConfigPatch({ navigation: nextNav }),
+      updatedHome ? persistPageDraft(updatedHome) : Promise.resolve(),
+    ]);
+    showToast(show ? 'Added "Home" to the top menu' : 'Removed "Home" from the top menu');
+  };
+
+  const handleTogglePageInNav = async (page: SitePage) => {
+    if (!config) return;
+    if (page.id === 'home' || page.slug === '/') {
+      await handleToggleHomeInNav(!hasHomeInNavigation(config.navigation));
+      return;
+    }
+    if (page.enabled === false) return;
+
+    const currentlyInNav = isPageInNavigation(config.navigation, page.slug);
+    if (page.managedSource?.kind === 'youtube_playlist' && page.managedSource.playlistId) {
+      await handleSaveYoutubeSettings(
+        {},
+        { [page.managedSource.playlistId]: { showInNav: !currentlyInNav } }
+      );
+      return;
+    }
+
+    const nextShow = !currentlyInNav;
+    const nextNav = setPageInNavigation(config.navigation, page, nextShow, pages);
+    setConfig(prev => (prev ? { ...prev, navigation: nextNav } : prev));
+
+    if (activePage?.id === page.id && saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const updatedPage: SitePage = {
+      ...page,
+      showInNav: nextShow,
+      updatedAt: new Date().toISOString(),
+    };
+    setPages(prev => prev.map(p => (p.id === page.id ? updatedPage : p)));
+
+    await Promise.all([
+      persistConfigPatch({ navigation: nextNav }),
+      persistPageDraft(updatedPage),
+    ]);
+    const label = page.navLabel || page.title;
+    showToast(nextShow ? `Added "${label}" to the top menu` : `Removed "${label}" from the top menu`);
+  };
+
   const handleTogglePageEnabled = async (page: SitePage) => {
     if (page.id === 'home') return;
     if (page.managedSource?.kind === 'youtube_sermons') {
@@ -686,13 +826,27 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       );
       return;
     }
+    if (activePage?.id === page.id && saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const nextEnabled = page.enabled === false;
     const updated: SitePage = {
       ...page,
-      enabled: page.enabled === false,
+      enabled: nextEnabled,
       updatedAt: new Date().toISOString(),
     };
     setPages(prev => prev.map(p => (p.id === page.id ? updated : p)));
-    await persistPageDraft(updated);
+
+    const navUpdatePromise = (() => {
+      if (!config) return Promise.resolve();
+      const shouldShowInNav = nextEnabled && updated.showInNav !== false;
+      const nextNav = setPageInNavigation(config.navigation, updated, shouldShowInNav, pages);
+      setConfig(prev => (prev ? { ...prev, navigation: nextNav } : prev));
+      return persistConfigPatch({ navigation: nextNav });
+    })();
+
+    await Promise.all([persistPageDraft(updated), navUpdatePromise]);
     showToast(updated.enabled ? `Enabled "${page.title}"` : `Hidden "${page.title}" from live site`);
   };
 
@@ -710,6 +864,9 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || 'Failed to create page');
       setPages(prev => [...prev, json.page]);
+      if (Array.isArray(json.navigation)) {
+        setConfig(prev => (prev ? { ...prev, navigation: json.navigation } : prev));
+      }
       setActivePageId(json.page.id);
       setNewPageTitle('');
       showToast(`Created page "${json.page.title}"`);
@@ -773,6 +930,17 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-100 transition"
           >
             <Sparkles size={13} /> AI Scan URL
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAiPageBuilderInitialUrl('');
+              setAiPageBuilderOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-xs transition"
+          >
+            <Wand2 size={13} /> AI Build Page
           </button>
         </div>
 
@@ -916,86 +1084,225 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           </div>
 
           <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
-            {leftTab === 'sections' && (
-              <>
-                <div className="relative">
-                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="search"
-                    value={blockSearch}
-                    onChange={e => setBlockSearch(e.target.value)}
-                    placeholder="Filter tools & sections..."
-                    className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                      ⚡ Barnabas Live Website Tools
-                    </span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {SITE_BLOCK_CATALOG.filter(
-                      b =>
-                        b.category === 'barnabas_tool' &&
-                        (!blockSearch.trim() ||
-                          `${b.label} ${b.description}`.toLowerCase().includes(blockSearch.trim().toLowerCase()))
-                    ).map(item => (
-                      <button
-                        key={item.type}
-                        type="button"
-                        onClick={() => handleInsertBlock(item.createDefault())}
-                        className="w-full text-left p-2.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 hover:border-emerald-400 transition group"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                            {item.label}
-                          </span>
-                          <Plus size={13} className="text-emerald-600 shrink-0" />
-                        </div>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                          {item.description}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+            {leftTab === 'sections' && (() => {
+              const queryText = blockSearch.trim().toLowerCase();
+              const isSearching = queryText.length > 0;
+              const allToolItems = SITE_BLOCK_CATALOG.filter(b => b.category === 'barnabas_tool');
+              const groupedTools = BARNABAS_TOOL_GROUPS.map(group => {
+                const groupMatchesQuery =
+                  isSearching &&
+                  `${group.label} ${group.description}`.toLowerCase().includes(queryText);
+                const items = allToolItems.filter(
+                  b =>
+                    (b.toolGroup || 'photos_embeds') === group.id &&
+                    (!isSearching ||
+                      groupMatchesQuery ||
+                      `${b.label} ${b.description}`.toLowerCase().includes(queryText))
+                );
+                return { group, items };
+              }).filter(entry => entry.items.length > 0);
 
-                <div>
-                  <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">
-                    Content &amp; Layout Sections
-                  </span>
-                  <div className="space-y-1.5">
-                    {SITE_BLOCK_CATALOG.filter(
-                      b =>
-                        b.category === 'content' &&
-                        (!blockSearch.trim() ||
-                          `${b.label} ${b.description}`.toLowerCase().includes(blockSearch.trim().toLowerCase()))
-                    ).map(item => (
-                      <button
-                        key={item.type}
-                        type="button"
-                        onClick={() => handleInsertBlock(item.createDefault())}
-                        className="w-full text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-indigo-400 transition"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                            {item.label}
-                          </span>
-                          <Plus size={13} className="text-indigo-500 shrink-0" />
-                        </div>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                          {item.description}
-                        </p>
-                      </button>
-                    ))}
+              const contentItems = SITE_BLOCK_CATALOG.filter(
+                b =>
+                  b.category === 'content' &&
+                  (!isSearching ||
+                    `${b.label} ${b.description}`.toLowerCase().includes(queryText))
+              );
+
+              const allGroupsExpanded =
+                groupedTools.length > 0 && groupedTools.every(entry => Boolean(openToolGroups[entry.group.id]));
+
+              return (
+                <>
+                  <div className="relative">
+                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      value={blockSearch}
+                      onChange={e => setBlockSearch(e.target.value)}
+                      placeholder="Filter tools & sections..."
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
                   </div>
-                </div>
-              </>
-            )}
+
+                  {groupedTools.length > 0 && (
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                          ⚡ Barnabas Live Website Tools
+                        </span>
+                        {!isSearching && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextOpen = !allGroupsExpanded;
+                              const nextMap: Record<string, boolean> = {};
+                              for (const g of BARNABAS_TOOL_GROUPS) nextMap[g.id] = nextOpen;
+                              setOpenToolGroups(nextMap);
+                            }}
+                            className="text-[10px] font-bold text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition shrink-0"
+                          >
+                            {allGroupsExpanded ? 'Collapse all' : 'Expand all'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-2">
+                        {groupedTools.map(({ group, items }) => {
+                          const isOpen = isSearching || Boolean(openToolGroups[group.id]);
+                          const GroupIcon = TOOL_GROUP_ICONS[group.id];
+                          const panelId = `tool-group-panel-${group.id}`;
+                          return (
+                            <div
+                              key={group.id}
+                              className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/35 dark:bg-emerald-950/15 overflow-hidden"
+                            >
+                              <button
+                                type="button"
+                                aria-expanded={isOpen}
+                                aria-controls={panelId}
+                                onClick={() =>
+                                  setOpenToolGroups(prev => ({
+                                    ...prev,
+                                    [group.id]: !prev[group.id],
+                                  }))
+                                }
+                                className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-emerald-100/50 dark:hover:bg-emerald-950/40 transition"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <GroupIcon
+                                    size={14}
+                                    className="text-emerald-600 dark:text-emerald-400 shrink-0"
+                                  />
+                                  <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                                    {group.label}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300">
+                                    {items.length}
+                                  </span>
+                                  {isOpen ? (
+                                    <ChevronDown size={13} className="text-slate-500" />
+                                  ) : (
+                                    <ChevronRight size={13} className="text-slate-500" />
+                                  )}
+                                </div>
+                              </button>
+                              {isOpen && (
+                                <div
+                                  id={panelId}
+                                  className="p-1.5 space-y-1.5 border-t border-emerald-200/60 dark:border-emerald-900/40 bg-white/75 dark:bg-slate-900/40"
+                                >
+                                  {items.map(item => (
+                                    <button
+                                      key={item.type}
+                                      type="button"
+                                      onClick={() => handleInsertBlock(item.createDefault())}
+                                      className="w-full text-left p-2 rounded-lg border border-emerald-200/70 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 hover:border-emerald-400 transition group"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                                          {item.label}
+                                        </span>
+                                        <Plus size={13} className="text-emerald-600 shrink-0" />
+                                      </div>
+                                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                                        {item.description}
+                                      </p>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {contentItems.length > 0 && (
+                    <div>
+                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">
+                        Content &amp; Layout Sections
+                      </span>
+                      <div className="space-y-1.5">
+                        {contentItems.map(item => (
+                          <button
+                            key={item.type}
+                            type="button"
+                            onClick={() => handleInsertBlock(item.createDefault())}
+                            className="w-full text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-indigo-400 transition"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                                {item.label}
+                              </span>
+                              <Plus size={13} className="text-indigo-500 shrink-0" />
+                            </div>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                              {item.description}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {groupedTools.length === 0 && contentItems.length === 0 && (
+                    <p className="text-xs text-slate-500 text-center py-6">
+                      No tools or sections match &ldquo;{blockSearch.trim()}&rdquo;.
+                    </p>
+                  )}
+                </>
+              );
+            })()}
 
             {leftTab === 'pages' && (
               <div className="space-y-4">
+                {/* ── AI Page Builder CTA ── */}
+                <div className="p-3 rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-gradient-to-br from-violet-50 to-indigo-50/60 dark:from-violet-950/35 dark:to-indigo-950/25 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <Wand2 size={13} className="text-violet-600 dark:text-violet-400 shrink-0" />
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                      AI Page Builder
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug">
+                    Generate a new page from a prompt, blueprint, or existing URL with your live Barnabas widgets auto-connected.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiPageBuilderInitialUrl('');
+                      setAiPageBuilderOpen(true);
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition"
+                  >
+                    <Sparkles size={13} /> Build a Page With AI
+                  </button>
+                </div>
+
+                {/* ── Top Menu Navigation Quick Option ── */}
+                <div className="p-3 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <Menu size={13} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                      Top Menu Navigation
+                    </span>
+                  </div>
+                  <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
+                    <span>Show &quot;Home&quot; on top menu</span>
+                    <input
+                      type="checkbox"
+                      checked={hasHomeInNavigation(config.navigation)}
+                      onChange={e => handleToggleHomeInNav(e.target.checked)}
+                    />
+                  </label>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                    Displays Home next to your other pages in the header bar. Toggle any page&apos;s menu button below to show or hide it in the top menu.
+                  </p>
+                </div>
+
                 {/* ── YouTube Homepage Mode & Toggleable Playlist Pages ── */}
                 <div className="p-3 rounded-xl border border-red-200/80 dark:border-red-900/50 bg-red-50/40 dark:bg-red-950/15 space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -1210,6 +1517,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                 <div className="space-y-1.5">
                   {pages.map(p => {
                     const isHidden = p.enabled === false;
+                    const isHome = p.id === 'home' || p.slug === '/';
+                    const inNav = isPageInNavigation(config.navigation, p.slug);
+                    const isYoutubeHubManaged =
+                      p.managedSource?.kind === 'youtube_sermons' ||
+                      p.managedSource?.kind === 'youtube_playlists_hub' ||
+                      p.managedSource?.kind === 'youtube_shorts';
                     return (
                       <div
                         key={p.id}
@@ -1234,38 +1547,76 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                           </div>
                           <div className="text-[10px] font-mono text-slate-500 truncate">{p.slug}</div>
                         </div>
-                        {p.id !== 'home' && (
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={e => {
-                                e.stopPropagation();
-                                handleTogglePageEnabled(p);
-                              }}
-                              title={isHidden ? 'Turn page ON (show on live site)' : 'Turn page OFF (hide from live site)'}
-                              className="p-1 text-slate-400 hover:text-indigo-600"
-                            >
-                              {isHidden ? <EyeOff size={12} /> : <Eye size={12} />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async e => {
-                                e.stopPropagation();
-                                if (!confirm(`Delete page "${p.title}"?`)) return;
-                                const headers = await getAuthJsonHeaders();
-                                await fetch(
-                                  `/api/site-builder/pages/${encodeURIComponent(p.id)}?churchId=${encodeURIComponent(churchId)}`,
-                                  { method: 'DELETE', headers }
-                                );
-                                setPages(prev => prev.filter(item => item.id !== p.id));
-                                if (activePageId === p.id) setActivePageId('home');
-                              }}
-                              className="p-1 text-slate-400 hover:text-red-500"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {!isHidden &&
+                            (isYoutubeHubManaged ? (
+                              inNav ? (
+                                <span
+                                  title="Shown in top menu (managed by YouTube & Playlist Pages above)"
+                                  className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300"
+                                >
+                                  In Menu
+                                </span>
+                              ) : null
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  handleTogglePageInNav(p);
+                                }}
+                                aria-pressed={inNav}
+                                title={
+                                  inNav
+                                    ? `Remove "${p.navLabel || p.title}" from top menu`
+                                    : `Show "${p.navLabel || p.title}" on top menu`
+                                }
+                                className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold border transition ${
+                                  inNav
+                                    ? 'border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700'
+                                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600'
+                                }`}
+                              >
+                                {inNav ? 'In Menu' : '+ Menu'}
+                              </button>
+                            ))}
+                          {!isHome && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  handleTogglePageEnabled(p);
+                                }}
+                                title={isHidden ? 'Turn page ON (show on live site)' : 'Turn page OFF (hide from live site)'}
+                                className="p-1 text-slate-400 hover:text-indigo-600"
+                              >
+                                {isHidden ? <EyeOff size={12} /> : <Eye size={12} />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async e => {
+                                  e.stopPropagation();
+                                  if (!confirm(`Delete page "${p.title}"?`)) return;
+                                  const headers = await getAuthJsonHeaders();
+                                  const resp = await fetch(
+                                    `/api/site-builder/pages/${encodeURIComponent(p.id)}?churchId=${encodeURIComponent(churchId)}`,
+                                    { method: 'DELETE', headers }
+                                  );
+                                  const json = await resp.json().catch(() => null);
+                                  setPages(prev => prev.filter(item => item.id !== p.id));
+                                  if (Array.isArray(json?.navigation)) {
+                                    setConfig(prev => (prev ? { ...prev, navigation: json.navigation } : prev));
+                                  }
+                                  if (activePageId === p.id) setActivePageId('home');
+                                }}
+                                className="p-1 text-slate-400 hover:text-red-500"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -1364,8 +1715,32 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                   </button>
                 </div>
 
+                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Menu size={12} /> Header Top Menu
+                  </div>
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                    <span>Show &quot;Home&quot; on top menu</span>
+                    <input
+                      type="checkbox"
+                      checked={hasHomeInNavigation(config.navigation)}
+                      onChange={e => handleToggleHomeInNav(e.target.checked)}
+                    />
+                  </label>
+                  <p className="text-[10px] text-slate-500 leading-snug">
+                    Adds Home to the top navigation bar alongside your other pages (the logo always links Home).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setLeftTab('pages')}
+                    className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    Manage all top menu pages &rarr;
+                  </button>
+                </div>
+
                 <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
-                  <label className="flex items-center justify-between text-xs font-bold">
+                  <label className="flex items-center justify-between text-xs font-bold cursor-pointer">
                     <span>Floating &quot;Plan a Visit&quot; Bubble</span>
                     <input
                       type="checkbox"
@@ -1393,6 +1768,107 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                       </option>
                     ))}
                   </select>
+                  {config.floatingWidget?.enabled !== false && (
+                    <div className="space-y-2 pt-1">
+                      <div className="grid grid-cols-2 gap-1">
+                        {([
+                          { id: 'text', label: 'Text Pill' },
+                          { id: 'icon', label: 'Icon Only' },
+                        ] as const).map(opt => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              const nextWidget = { ...config.floatingWidget, mode: opt.id };
+                              setConfig({ ...config, floatingWidget: nextWidget });
+                              persistConfigPatch({ floatingWidget: nextWidget });
+                            }}
+                            className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                              (config.floatingWidget?.mode || 'text') === opt.id
+                                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      {(config.floatingWidget?.mode || 'text') === 'text' ? (
+                        <input
+                          type="text"
+                          value={config.floatingWidget?.label || 'Plan a Visit'}
+                          onChange={e =>
+                            setConfig({
+                              ...config,
+                              floatingWidget: { ...config.floatingWidget, label: e.target.value },
+                            })
+                          }
+                          onBlur={() => persistConfigPatch({ floatingWidget: config.floatingWidget })}
+                          placeholder="Button text (e.g. Plan a Visit)"
+                          className="w-full px-2.5 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        />
+                      ) : null}
+                      <div>
+                        <span className="block text-[10px] font-bold text-slate-500 mb-1">Bubble Icon</span>
+                        <div className="grid grid-cols-8 gap-1">
+                          {['👋', '⛪️', '✝️', '☕️', '💬', '📅', '✨', '📝'].map(ic => (
+                            <button
+                              key={ic}
+                              type="button"
+                              onClick={() => {
+                                const nextWidget = { ...config.floatingWidget, icon: ic };
+                                setConfig({ ...config, floatingWidget: nextWidget });
+                                persistConfigPatch({ floatingWidget: nextWidget });
+                              }}
+                              className={`py-1 text-sm rounded border ${
+                                (config.floatingWidget?.icon || '👋') === ic
+                                  ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60'
+                                  : 'border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {ic}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={config.floatingWidget?.hoverLabel || ''}
+                        onChange={e =>
+                          setConfig({
+                            ...config,
+                            floatingWidget: { ...config.floatingWidget, hoverLabel: e.target.value },
+                          })
+                        }
+                        onBlur={() => persistConfigPatch({ floatingWidget: config.floatingWidget })}
+                        placeholder="Hover tooltip / modal title"
+                        className="w-full px-2.5 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                      />
+                      <div className="grid grid-cols-2 gap-1">
+                        {([
+                          { id: 'left', label: 'Bottom Left' },
+                          { id: 'right', label: 'Bottom Right' },
+                        ] as const).map(pos => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            onClick={() => {
+                              const nextWidget = { ...config.floatingWidget, position: pos.id };
+                              setConfig({ ...config, floatingWidget: nextWidget });
+                              persistConfigPatch({ floatingWidget: nextWidget });
+                            }}
+                            className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                              (config.floatingWidget?.position || 'right') === pos.id
+                                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                            }`}
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Site-Wide Alert / Announcement Bar */}
@@ -1872,6 +2348,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             }}
             onClose={() => setSelectedBlockId(null)}
             onOpenMediaPicker={targetPath => handleOpenMediaPicker(selectedBlock.id, targetPath)}
+            onUploadVideo={handleVideoUpload}
             onSyncSermons={handleSyncSermons}
             onOpenYoutubePages={() => setLeftTab('pages')}
             onResolveYoutubeVideo={handleResolveYoutubeVideo}
@@ -1969,6 +2446,45 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           onCompleted={() => {
             setShowRescanModal(false);
             loadStudio();
+          }}
+          onOpenAiPageBuilder={url => {
+            setShowRescanModal(false);
+            setAiPageBuilderInitialUrl(url || '');
+            setAiPageBuilderOpen(true);
+          }}
+        />
+      )}
+
+      {/* AI Tenant Page Builder Modal */}
+      {aiPageBuilderOpen && (
+        <AiPageBuilderModal
+          churchId={churchId}
+          churchName={config.brand.churchName}
+          pages={pages}
+          activePage={activePage}
+          tools={tools}
+          initialUrl={aiPageBuilderInitialUrl}
+          onClose={() => setAiPageBuilderOpen(false)}
+          onCommitted={({ page, navigation, mode }) => {
+            setAiPageBuilderOpen(false);
+            setPages(prev => {
+              const exists = prev.some(p => p.id === page.id);
+              return exists ? prev.map(p => (p.id === page.id ? page : p)) : [...prev, page];
+            });
+            if (Array.isArray(navigation)) {
+              setConfig(prev => (prev ? { ...prev, navigation } : prev));
+            }
+            setActivePageId(page.id);
+            setSelectedBlockId(null);
+            setHistoryPast([]);
+            setHistoryFuture([]);
+            showToast(
+              mode === 'create'
+                ? `AI built new page "${page.navLabel || page.title}" (${page.slug})`
+                : mode === 'append'
+                ? `Added AI sections to "${page.navLabel || page.title}"`
+                : `Rebuilt "${page.navLabel || page.title}" with AI`
+            );
           }}
         />
       )}

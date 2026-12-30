@@ -156,6 +156,222 @@ function renderVideoCardHtml(s: any, extraAttrs = ''): string {
     </article>`;
 }
 
+const SSR_BANNER_BG_TYPES = new Set([
+  'tool_giving',
+  'cta_banner',
+  'tool_livestream_banner',
+  'tool_newsletter',
+  'tool_pledge_campaign',
+  'tool_assessment',
+]);
+const SSR_NO_BG_TYPES = new Set(['hero', 'tool_photo_gallery', 'tool_custom_html']);
+
+interface SsrBlockBg {
+  imageUrl: string;
+  overlay: 'dark' | 'brand' | 'light';
+  opacity: number;
+  objectPosition: 'top' | 'center' | 'bottom';
+  placement: 'card' | 'section';
+  isLight: boolean;
+}
+
+function getSsrBlockBg(block: any): SsrBlockBg | null {
+  if (!block || SSR_NO_BG_TYPES.has(String(block.type || ''))) return null;
+  const raw = typeof block.data?.backgroundImageUrl === 'string' ? block.data.backgroundImageUrl.trim() : '';
+  if (!raw || !/^https?:\/\//i.test(raw)) return null;
+  const overlay: 'dark' | 'brand' | 'light' =
+    block.data?.backgroundOverlay === 'brand' || block.data?.backgroundOverlay === 'light'
+      ? block.data.backgroundOverlay
+      : 'dark';
+  const rawPct = Number(block.data?.backgroundOverlayOpacity);
+  const pct = Number.isFinite(rawPct) ? Math.max(15, Math.min(90, Math.round(rawPct))) : 60;
+  const objectPosition: 'top' | 'center' | 'bottom' =
+    block.data?.backgroundPosition === 'top' || block.data?.backgroundPosition === 'bottom'
+      ? block.data.backgroundPosition
+      : 'center';
+  const canCard =
+    SSR_BANNER_BG_TYPES.has(String(block.type || '')) &&
+    !(block.type === 'tool_assessment' && block.data?.displayMode === 'inline_embed');
+  const placement: 'card' | 'section' =
+    canCard && block.data?.backgroundPlacement !== 'section' ? 'card' : 'section';
+  return {
+    imageUrl: raw,
+    overlay,
+    opacity: pct / 100,
+    objectPosition,
+    placement,
+    isLight: overlay === 'light',
+  };
+}
+
+function renderSsrBgLayers(bg: SsrBlockBg, extraDarken = false): string {
+  const pos = bg.objectPosition === 'top' ? 'center top' : bg.objectPosition === 'bottom' ? 'center bottom' : 'center center';
+  const img = `<img class="s-bg-img" alt="" aria-hidden="true" loading="lazy" decoding="async" src="${escapeHtml(bg.imageUrl)}" style="object-position:${pos}" />`;
+  if (bg.overlay === 'brand') {
+    const vig = extraDarken
+      ? 'linear-gradient(180deg,rgba(127,29,29,.55) 0%,rgba(15,23,42,.55) 100%)'
+      : 'linear-gradient(180deg,rgba(15,23,42,.14) 0%,rgba(15,23,42,.34) 100%)';
+    return `${img}<div class="s-bg-scrim" aria-hidden="true" style="background:var(--primary);opacity:${bg.opacity}"></div><div class="s-bg-scrim" aria-hidden="true" style="background:${vig}"></div>`;
+  }
+  if (bg.overlay === 'light') {
+    return `${img}<div class="s-bg-scrim" aria-hidden="true" style="background:#ffffff;opacity:${bg.opacity}"></div>`;
+  }
+  const darkGrad = extraDarken
+    ? 'linear-gradient(180deg,rgba(127,29,29,.88) 0%,rgba(15,23,42,.94) 100%)'
+    : 'linear-gradient(180deg,rgba(15,23,42,.82) 0%,rgba(15,23,42,.96) 100%)';
+  return `${img}<div class="s-bg-scrim" aria-hidden="true" style="background:${darkGrad};opacity:${bg.opacity}"></div>`;
+}
+
+interface SsrBlockVideo {
+  provider: 'youtube' | 'vimeo' | 'direct';
+  directUrl?: string;
+  embedAmbientUrl?: string;
+  embedPlayableUrl?: string;
+  posterUrl?: string;
+  mode: 'ambient' | 'playable';
+}
+
+function getSsrBlockVideo(block: any): SsrBlockVideo | null {
+  if (!block || (block.type !== 'hero' && block.type !== 'split_feature')) return null;
+  const raw = typeof block.data?.videoUrl === 'string' ? block.data.videoUrl.trim() : '';
+  if (!raw) return null;
+
+  const mode: 'ambient' | 'playable' =
+    block.data?.videoMode === 'ambient' || block.data?.videoMode === 'playable'
+      ? block.data.videoMode
+      : block.type === 'hero'
+      ? 'ambient'
+      : 'playable';
+
+  const explicitPoster =
+    typeof block.data?.videoPosterUrl === 'string' && /^https?:\/\//i.test(block.data.videoPosterUrl.trim())
+      ? block.data.videoPosterUrl.trim()
+      : undefined;
+  const firstImg =
+    Array.isArray(block.data?.images) && typeof block.data.images[0] === 'string' && /^https?:\/\//i.test(block.data.images[0])
+      ? block.data.images[0]
+      : undefined;
+
+  // YouTube
+  let ytId = '';
+  if (/^[A-Za-z0-9_-]{11}$/.test(raw)) {
+    ytId = raw;
+  } else {
+    try {
+      const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+      const h = u.hostname.toLowerCase();
+      if (/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(h)) {
+        if (h.endsWith('youtu.be')) {
+          const seg = u.pathname.replace(/^\/+/, '').split('/')[0];
+          if (/^[A-Za-z0-9_-]{11}$/.test(seg)) ytId = seg;
+        } else {
+          const v = u.searchParams.get('v');
+          if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) ytId = v;
+          else {
+            const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
+            if (m) ytId = m[1];
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (ytId) {
+    const enc = encodeURIComponent(ytId);
+    return {
+      provider: 'youtube',
+      embedAmbientUrl: `https://www.youtube-nocookie.com/embed/${enc}?autoplay=1&mute=1&loop=1&playlist=${enc}&controls=0&showinfo=0&rel=0&modestbranding=1&playsinline=1&disablekb=1`,
+      embedPlayableUrl: `https://www.youtube-nocookie.com/embed/${enc}?autoplay=1&rel=0&modestbranding=1&playsinline=1`,
+      posterUrl: explicitPoster || firstImg || `https://i.ytimg.com/vi/${enc}/hqdefault.jpg`,
+      mode,
+    };
+  }
+
+  // Vimeo
+  try {
+    const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if (/(^|\.)vimeo\.com$/.test(u.hostname.toLowerCase())) {
+      const hParam = u.searchParams.get('h') || '';
+      const segs = u.pathname.split('/').filter(Boolean);
+      for (let i = 0; i < segs.length; i++) {
+        if (/^\d{5,14}$/.test(segs[i])) {
+          const next = segs[i + 1];
+          const hash = hParam || (next && /^[a-z0-9]{6,20}$/i.test(next) ? next : '');
+          const hashQ = hash ? `h=${encodeURIComponent(hash)}&` : '';
+          return {
+            provider: 'vimeo',
+            embedAmbientUrl: `https://player.vimeo.com/video/${encodeURIComponent(segs[i])}?${hashQ}background=1&autoplay=1&loop=1&muted=1&autopause=0&dnt=1`,
+            embedPlayableUrl: `https://player.vimeo.com/video/${encodeURIComponent(segs[i])}?${hashQ}autoplay=1&dnt=1`,
+            posterUrl: explicitPoster || firstImg,
+            mode,
+          };
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  if (/^https?:\/\//i.test(raw)) {
+    return {
+      provider: 'direct',
+      directUrl: raw,
+      posterUrl: explicitPoster || firstImg,
+      mode,
+    };
+  }
+  return null;
+}
+
+function renderSsrAmbientVideo(video: SsrBlockVideo, aboveFold = false, opacity = 1): string {
+  const opStyle = opacity < 1 ? `opacity:${opacity};` : '';
+  if (video.provider === 'direct' && video.directUrl) {
+    const w = aboveFold ? 1280 : 800;
+    const h = aboveFold ? 720 : 450;
+    const lazyAttr = aboveFold ? '' : ' loading="lazy"';
+    const preload = aboveFold ? 'auto' : 'metadata';
+    const posterAttr = video.posterUrl ? ` poster="${escapeHtml(video.posterUrl)}"` : '';
+    return `
+      <video class="s-vid-bg" autoplay muted loop playsinline width="${w}" height="${h}" preload="${preload}"${lazyAttr}${posterAttr} aria-hidden="true" style="${opStyle}" src="${escapeHtml(video.directUrl)}"></video>
+      ${video.mode === 'ambient' ? '<button type="button" class="s-vid-pause" data-vid-toggle aria-label="Pause background video" title="Pause background video">&#10074;&#10074;</button>' : ''}`;
+  }
+  if (video.embedAmbientUrl) {
+    return `
+      ${video.posterUrl ? `<img class="s-bg-img" alt="" aria-hidden="true"${aboveFold ? '' : ' loading="lazy"'} src="${escapeHtml(video.posterUrl)}" style="${opStyle}" />` : ''}
+      <iframe class="s-vid-frame-cover" title="Background video" tabindex="-1" aria-hidden="true"${aboveFold ? '' : ' loading="lazy"'} src="${escapeHtml(video.embedAmbientUrl)}" allow="autoplay; fullscreen; picture-in-picture" style="${opStyle}"></iframe>`;
+  }
+  return '';
+}
+
+function renderSsrPlayableVideo(video: SsrBlockVideo, title: string, aboveFold = false): string {
+  if (video.provider === 'direct' && video.directUrl) {
+    const w = aboveFold ? 1280 : 800;
+    const h = aboveFold ? 720 : 450;
+    const lazyAttr = aboveFold ? '' : ' loading="lazy"';
+    const posterAttr = video.posterUrl ? ` poster="${escapeHtml(video.posterUrl)}"` : '';
+    return `<div class="s-vid-box"><video controls playsinline width="${w}" height="${h}" preload="metadata"${lazyAttr}${posterAttr} src="${escapeHtml(video.directUrl)}"></video></div>`;
+  }
+  if (video.embedPlayableUrl) {
+    return `
+      <div class="s-vid-box" data-embed-inline-box>
+        <button type="button" class="s-yt-thumb-btn" data-embed-inline-src="${escapeHtml(video.embedPlayableUrl)}" data-embed-inline-title="${escapeHtml(title)}" aria-label="Play ${escapeHtml(title)}">
+          ${video.posterUrl ? `<img class="s-yt-thumb-img"${aboveFold ? '' : ' loading="lazy"'} src="${escapeHtml(video.posterUrl)}" alt="${escapeHtml(title)}" />` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,var(--primary),#0f172a);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:.82rem;letter-spacing:.14em;text-transform:uppercase">${video.provider === 'vimeo' ? 'Vimeo Video' : 'Watch Video'}</div>`}
+          <span class="s-yt-play-overlay"><span class="s-yt-play-circle s-yt-play-lg">&#9654;</span></span>
+        </button>
+      </div>`;
+  }
+  return '';
+}
+
+function renderSsrHeroWatchBtn(video: SsrBlockVideo | null, title: string): string {
+  if (!video || video.mode !== 'playable') return '';
+  const src = video.provider === 'direct' ? video.directUrl : video.embedPlayableUrl;
+  if (!src) return '';
+  const kind = video.provider === 'direct' ? 'direct' : 'iframe';
+  return `<button type="button" class="s-btn" style="background:rgba(255,255,255,.95);color:#0f172a" data-video-modal-src="${escapeHtml(src)}" data-video-modal-kind="${kind}" data-video-modal-title="${escapeHtml(title)}">&#9654; Watch Video</button>`;
+}
+
 let subdomainBaseCache: CacheEntry<string> | null = null;
 
 async function getSubdomainBaseDomain(): Promise<string> {
@@ -360,8 +576,17 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       const sCta = block.data?.secondaryCta?.label
         ? `<a class="s-btn s-btn-outline-light" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">${escapeHtml(block.data.secondaryCta.label)}</a>`
         : '';
+      const heroVideo = getSsrBlockVideo(block);
+      const watchBtn = renderSsrHeroWatchBtn(heroVideo, block.heading || snapshot.brand?.churchName || 'Hero Video');
 
       if (hv === 'editorial_above') {
+        const mediaHtml = heroVideo
+          ? heroVideo.mode === 'playable'
+            ? `<div style="margin-top:24px">${renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)}</div>`
+            : `<div class="s-bg-host" style="width:100%;aspect-ratio:21/9;min-height:240px;margin-top:24px;background:#192921">${renderSsrAmbientVideo(heroVideo, true)}</div>`
+          : heroImg
+          ? `<img class="s-hero-wide-img" src="${escapeHtml(safeUrl(heroImg))}" alt="${escapeHtml(block.heading || 'Sanctuary')}" />`
+          : '';
         return `
           <div class="s-hero-ed-grid">
             <div class="s-hero-ed-side">
@@ -376,12 +601,21 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
               <div class="s-cta-row" style="justify-content:flex-start">${pCta}</div>
             </div>
           </div>
-          ${heroImg ? `<img class="s-hero-wide-img" src="${escapeHtml(safeUrl(heroImg))}" alt="${escapeHtml(block.heading || 'Sanctuary')}" />` : ''}`;
+          ${mediaHtml}`;
       }
 
       if (hv === 'split_polaroid') {
         const p2 = imgs[1] || heroImg;
         const p3 = imgs[2] || heroImg;
+        const stageHtml = heroVideo
+          ? heroVideo.mode === 'playable'
+            ? `<div style="border-radius:var(--r-card);overflow:hidden">${renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)}</div>`
+            : `<div class="s-bg-host" style="border-radius:var(--r-card);min-height:340px;aspect-ratio:16/9;background:#0f172a">${renderSsrAmbientVideo(heroVideo, true)}</div>`
+          : `<div class="s-polaroid-stage">
+              ${heroImg ? `<div class="s-polaroid s-pol-1"><img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" /></div>` : ''}
+              ${p2 ? `<div class="s-polaroid s-pol-2"><img src="${escapeHtml(safeUrl(p2))}" alt="Worship" /></div>` : ''}
+              ${p3 ? `<div class="s-polaroid s-pol-3"><img src="${escapeHtml(safeUrl(p3))}" alt="Community" /></div>` : ''}
+            </div>`;
         return `
           <div class="s-grid-2" style="padding:18px 0">
             <div>
@@ -391,23 +625,25 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
               <div class="s-cta-row" style="justify-content:flex-start">${pCta}</div>
               ${times.length ? `<p class="s-muted" style="font-size:.85rem;margin-top:20px;padding-top:14px;border-top:1px solid var(--border)"><strong>Join us:</strong> ${escapeHtml(times.slice(0, 2).map(t => `${t.day} ${t.time}`).join(' · '))}</p>` : ''}
             </div>
-            <div class="s-polaroid-stage">
-              ${heroImg ? `<div class="s-polaroid s-pol-1"><img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" /></div>` : ''}
-              ${p2 ? `<div class="s-polaroid s-pol-2"><img src="${escapeHtml(safeUrl(p2))}" alt="Worship" /></div>` : ''}
-              ${p3 ? `<div class="s-polaroid s-pol-3"><img src="${escapeHtml(safeUrl(p3))}" alt="Community" /></div>` : ''}
-            </div>
+            ${stageHtml}
           </div>`;
       }
 
       if (hv === 'bento_hub') {
+        const bgStyle = heroVideo
+          ? 'background:#0f172a'
+          : heroImg
+          ? `background-image:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2)),url('${escapeHtml(safeUrl(heroImg))}')`
+          : 'background:linear-gradient(135deg,var(--primary),#0f172a)';
         return `
           <div class="s-bento-hero">
-            <div class="s-hero" style="min-height:430px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:36px;${heroImg ? `background-image:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:linear-gradient(135deg,var(--primary),#0f172a)'}">
-              <div style="max-width:540px">
+            <div class="s-hero s-bg-host" style="min-height:430px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:36px;${bgStyle}">
+              ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.22))"></div>` : ''}
+              <div class="s-bg-inner" style="max-width:540px">
                 ${block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
                 <h1 class="s-h1" style="font-size:clamp(2rem,4vw,3.1rem)">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
                 ${block.subheading ? `<p class="s-hero-sub" style="font-size:1rem">${escapeHtml(block.subheading)}</p>` : ''}
-                <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}</div>
+                <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}${watchBtn}</div>
               </div>
             </div>
             <div class="s-stack" style="gap:16px">
@@ -437,6 +673,13 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'swiss_poster') {
+        const swissMedia = heroVideo
+          ? heroVideo.mode === 'playable'
+            ? renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)
+            : `<div class="s-bg-host" style="width:100%;height:100%;min-height:280px;background:#0f172a">${renderSsrAmbientVideo(heroVideo, true)}</div>`
+          : heroImg
+          ? `<img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" style="width:100%;height:100%;object-fit:cover;display:block" />`
+          : '';
         return `
           <div style="padding:24px 0 16px">
             <div class="s-eyebrow">&#9670; ${escapeHtml(block.eyebrow || cityState || 'JOIN US')}</div>
@@ -452,36 +695,51 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 ${fullAddr ? `<p style="font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-top:16px">${escapeHtml(fullAddr)}</p>` : ''}
               </div>
               <div style="min-height:280px;background:#f4f4f5">
-                ${heroImg ? `<img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" style="width:100%;height:100%;object-fit:cover;display:block" />` : ''}
+                ${swissMedia}
               </div>
             </div>
           </div>`;
       }
 
       if (hv === 'panoramic_below_cta') {
+        const bgStyle = heroVideo
+          ? 'background:#254457'
+          : heroImg
+          ? `background-image:linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,.15)),url('${escapeHtml(safeUrl(heroImg))}')`
+          : 'background:var(--primary)';
         return `
-          <div class="s-hero" style="min-height:420px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:42px;${heroImg ? `background-image:linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,.15)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:var(--primary)'}">
-            <h1 class="s-h1" style="margin:0;font-weight:500;max-width:720px">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+          <div class="s-hero s-bg-host" style="min-height:420px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:42px;${bgStyle}">
+            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,.15))"></div>` : ''}
+            <h1 class="s-h1 s-bg-inner" style="margin:0;font-weight:500;max-width:720px">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
           </div>
           <div class="s-grid-2" style="margin-top:28px;align-items:end">
             <div>
               ${eyebrow}
               ${block.subheading ? `<p class="s-muted" style="font-size:1.15rem;margin:0">${escapeHtml(block.subheading)}</p>` : ''}
             </div>
-            <div style="display:flex;justify-content:flex-end">${pCta}</div>
+            <div style="display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap">${pCta}${watchBtn}</div>
           </div>`;
       }
 
       if (hv === 'floating_corner_rails') {
+        const bgStyle = heroVideo
+          ? 'background:#111'
+          : heroImg
+          ? `background-image:linear-gradient(to right,rgba(0,0,0,.78),rgba(0,0,0,.28)),url('${escapeHtml(safeUrl(heroImg))}')`
+          : 'background:#111';
         return `
-          <div class="s-hero" style="min-height:520px;text-align:left;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap;padding:44px;${heroImg ? `background-image:linear-gradient(to right,rgba(0,0,0,.78),rgba(0,0,0,.28)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:#111'}">
-            <div style="max-width:580px">
+          <div class="s-hero s-bg-host" style="min-height:520px;text-align:left;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap;padding:44px;${bgStyle}">
+            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true, 0.8)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to right,rgba(0,0,0,.78),rgba(0,0,0,.28))"></div>` : ''}
+            <div class="s-bg-inner" style="max-width:580px">
               ${block.eyebrow ? `<p style="font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;opacity:.8">${escapeHtml(block.eyebrow)}</p>` : ''}
               <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
               ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
-              ${block.data?.primaryCta?.label ? `<a class="s-btn s-btn-outline-light" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
+              <div class="s-cta-row" style="justify-content:flex-start">
+                ${block.data?.primaryCta?.label ? `<a class="s-btn s-btn-outline-light" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
+                ${watchBtn}
+              </div>
             </div>
-            <div style="background:var(--bg);color:var(--text);padding:24px;min-width:250px;box-shadow:0 20px 50px rgba(0,0,0,.35)">
+            <div class="s-bg-inner" style="background:var(--bg);color:var(--text);padding:24px;min-width:250px;box-shadow:0 20px 50px rgba(0,0,0,.35)">
               <div style="font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.2em;opacity:.6;margin-bottom:8px">Join Us</div>
               ${times.slice(0, 2).map(t => `<div style="font-weight:700;font-size:.9rem">${escapeHtml(t.day)} &middot; ${escapeHtml(t.time)}</div>`).join('')}
               ${cityState ? `<div style="font-size:.75rem;text-transform:uppercase;opacity:.7;margin-top:8px">${escapeHtml(cityState)}</div>` : ''}
@@ -491,14 +749,20 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'dark_concert') {
+        const bgStyle = heroVideo
+          ? 'background:#111216'
+          : heroImg
+          ? `background-image:linear-gradient(to right,rgba(17,18,22,.92),rgba(17,18,22,.45)),url('${escapeHtml(safeUrl(heroImg))}')`
+          : 'background:#111216';
         return `
           <div style="overflow:hidden;border-radius:var(--r-card)">
-            <div class="s-hero" style="border-radius:0;min-height:500px;text-align:left;justify-content:flex-start;padding:56px 44px;${heroImg ? `background-image:linear-gradient(to right,rgba(17,18,22,.92),rgba(17,18,22,.45)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:#111216'}">
-              <div style="max-width:640px">
+            <div class="s-hero s-bg-host" style="border-radius:0;min-height:500px;text-align:left;justify-content:flex-start;padding:56px 44px;${bgStyle}">
+              ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true, 0.55)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to right,rgba(17,18,22,.92),rgba(17,18,22,.45))"></div>` : ''}
+              <div class="s-bg-inner" style="max-width:640px">
                 ${block.eyebrow ? `<span class="s-pill" style="background:var(--accent);color:#111;font-weight:800">${escapeHtml(block.eyebrow)}</span>` : ''}
                 <h1 class="s-h1" style="font-size:clamp(2.8rem,6vw,4.5rem);line-height:.98">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
                 ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
-                <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}</div>
+                <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}${watchBtn}</div>
               </div>
             </div>
             <div style="background:var(--ann-bg);color:var(--ann-fg);padding:14px 28px;font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
@@ -509,14 +773,20 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'lower_left_bar') {
+        const bgStyle = heroVideo
+          ? 'background:#1F2A1E'
+          : heroImg
+          ? `background-image:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2)),url('${escapeHtml(safeUrl(heroImg))}')`
+          : 'background:#1F2A1E';
         return `
           <div style="overflow:hidden;border-radius:var(--r-card);background:#1F2A1E">
-            <div class="s-hero" style="border-radius:0;min-height:460px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:44px;${heroImg ? `background-image:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2)),url('${escapeHtml(safeUrl(heroImg))}')` : 'background:#1F2A1E'}">
-              <div style="max-width:620px">
+            <div class="s-hero s-bg-host" style="border-radius:0;min-height:460px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:44px;${bgStyle}">
+              ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2))"></div>` : ''}
+              <div class="s-bg-inner" style="max-width:620px">
                 ${block.eyebrow ? `<p style="font-size:.75rem;letter-spacing:.2em;text-transform:uppercase;opacity:.85;margin:0 0 8px">${escapeHtml(block.eyebrow)}</p>` : ''}
                 <h1 class="s-h1" style="font-style:italic">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
                 ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
-                <div class="s-cta-row" style="justify-content:flex-start">${pCta}</div>
+                <div class="s-cta-row" style="justify-content:flex-start">${pCta}${watchBtn}</div>
               </div>
             </div>
             <div style="background:rgba(0,0,0,.45);color:#fff;padding:14px 36px;font-size:.82rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
@@ -527,21 +797,35 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       // Beacon (framed) & Cornerstone (centered_pills)
+      const defBgStyle = heroVideo
+        ? 'background:#0f172a'
+        : heroImg
+        ? `background-image:linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.35)), url('${escapeHtml(safeUrl(heroImg))}')`
+        : 'background:linear-gradient(135deg, var(--primary), #111827)';
       return `
-        <div class="s-hero" style="${heroImg ? `background-image:linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.35)), url('${escapeHtml(safeUrl(heroImg))}')` : 'background:linear-gradient(135deg, var(--primary), #111827)'}">
-          <div class="s-hero-inner">
+        <div class="s-hero s-bg-host" style="${defBgStyle}">
+          ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(0,0,0,.75),rgba(0,0,0,.35))"></div>` : ''}
+          <div class="s-hero-inner s-bg-inner">
             ${hv === 'centered_pills' && times.length
               ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:18px">${times.slice(0, 2).map(t => `<span class="s-pill" style="margin:0">${escapeHtml(t.day)} at ${escapeHtml(t.time)}</span>`).join('')}</div>`
               : block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
             <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
             ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
-            <div class="s-cta-row">${pCta}${sCta}</div>
+            <div class="s-cta-row">${pCta}${sCta}${watchBtn}</div>
           </div>
         </div>`;
     }
 
     case 'split_feature': {
       const imgs: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean).slice(0, 4) : [];
+      const storyVideo = getSsrBlockVideo(block);
+      const mediaSlot = storyVideo
+        ? storyVideo.mode === 'ambient'
+          ? `<div class="s-bg-host" style="border-radius:var(--r-card);aspect-ratio:16/9;background:#0f172a;border:1px solid var(--border)">${renderSsrAmbientVideo(storyVideo, false)}</div>`
+          : `<div style="border-radius:var(--r-card);overflow:hidden;border:1px solid var(--border)">${renderSsrPlayableVideo(storyVideo, block.heading || 'Welcome Story Video', false)}</div>`
+        : `<div class="${imgs.length >= 2 ? 's-collage' : ''}">
+            ${imgs.map(u => `<img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(u))}" alt="${escapeHtml(block.heading || 'Church life')}" />`).join('')}
+          </div>`;
       return `
         <div class="s-grid-2">
           <div>
@@ -549,9 +833,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             <p class="s-body">${escapeHtml(block.data?.body || '').replace(/\n/g, '<br/>')}</p>
             ${block.data?.cta?.label ? `<p style="margin-top:24px"><a class="s-btn s-btn-outline" href="${escapeHtml(safeUrl(block.data.cta.href, basePrefix))}">${escapeHtml(block.data.cta.label)} &rarr;</a></p>` : ''}
           </div>
-          <div class="${imgs.length >= 2 ? 's-collage' : ''}">
-            ${imgs.map(u => `<img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(u))}" alt="${escapeHtml(block.heading || 'Church life')}" />`).join('')}
-          </div>
+          ${mediaSlot}
         </div>`;
     }
 
@@ -1184,12 +1466,28 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
 
     case 'tool_giving': {
       const url = safeUrl(block.data?.givingUrl || snapshot.churchInfo?.givingUrl);
+      const bg = getSsrBlockBg(block);
+      const hasCardBg = Boolean(bg && bg.placement === 'card');
+      const hasSectionBg = Boolean(bg && bg.placement === 'section');
+      const useLightText = bg ? !bg.isLight : true;
+      const fg = useLightText ? '#fff' : '#0f172a';
+      const boxCls = hasSectionBg ? '' : `s-banner${hasCardBg ? ' s-bg-host' : ''}`;
+      const boxStyle = hasSectionBg
+        ? `text-align:center;padding:36px 20px;color:${fg}`
+        : hasCardBg
+        ? `background:transparent;color:${fg}`
+        : '';
+      const btnStyle = useLightText ? 'background:#fff;color:#0f172a' : 'background:var(--primary);color:#fff';
       return `
-        <div class="s-banner">
-          ${eyebrow}
-          <h2 class="s-h2" style="color:#fff">${escapeHtml(block.heading || 'Generosity Changes Things')}</h2>
-          <p style="opacity:.92;max-width:600px;margin:12px auto 28px">${escapeHtml(block.subheading || '')}</p>
-          <a class="s-btn" style="background:#fff;color:#0f172a" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(block.data?.ctaLabel || 'Give Online')}</a>
+        <div class="${boxCls}" style="${boxStyle}">
+          ${hasCardBg && bg ? renderSsrBgLayers(bg) : ''}
+          <div class="s-bg-inner">
+            ${block.eyebrow ? `<p class="s-eyebrow" style="color:${fg};opacity:.85">${escapeHtml(block.eyebrow)}</p>` : ''}
+            <h2 class="s-h2" style="color:${fg}">${escapeHtml(block.heading || 'Generosity Changes Things')}</h2>
+            ${block.subheading ? `<p style="opacity:.92;max-width:600px;margin:12px auto 28px;color:${fg}">${escapeHtml(block.subheading)}</p>` : ''}
+            <a class="s-btn" style="${btnStyle}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(block.data?.ctaLabel || 'Give Online')}</a>
+            ${block.data?.secondaryNote ? `<p style="margin:14px auto 0;font-size:.78rem;opacity:.82;color:${fg}">${escapeHtml(block.data.secondaryNote)}</p>` : ''}
+          </div>
         </div>`;
     }
 
@@ -1264,14 +1562,35 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
     }
 
     case 'cta_banner': {
+      const bg = getSsrBlockBg(block);
+      const hasCardBg = Boolean(bg && bg.placement === 'card');
+      const hasSectionBg = Boolean(bg && bg.placement === 'section');
       const isAccent = block.variant === 'accent';
+      const useLightText = bg ? !bg.isLight : isAccent;
+      const fg = useLightText ? '#fff' : hasCardBg || hasSectionBg ? '#0f172a' : 'var(--text)';
+      const subStyle = useLightText
+        ? 'opacity:.92;color:#fff;'
+        : hasCardBg || hasSectionBg
+        ? 'color:#334155;'
+        : 'color:var(--muted);';
       const cta = block.data?.primaryCta;
+      const boxCls = hasSectionBg ? '' : hasCardBg ? 's-banner s-bg-host' : isAccent ? 's-banner' : 's-card';
+      const boxStyle = hasSectionBg
+        ? `text-align:center;padding:36px 20px;color:${fg}`
+        : hasCardBg
+        ? `background:transparent;color:${fg}`
+        : isAccent
+        ? ''
+        : 'text-align:center;padding:48px 28px';
       return `
-        <div class="${isAccent ? 's-banner' : 's-card'}" style="${isAccent ? '' : 'text-align:center;padding:48px 28px'}">
-          ${block.eyebrow ? `<p class="s-eyebrow" style="${isAccent ? 'color:#fff;opacity:.85' : ''}">${escapeHtml(block.eyebrow)}</p>` : ''}
-          ${block.heading ? `<h2 class="s-h2" style="${isAccent ? 'color:#fff' : ''}">${escapeHtml(block.heading)}</h2>` : ''}
-          ${block.subheading ? `<p style="${isAccent ? 'opacity:.92;' : 'color:var(--muted);'}max-width:600px;margin:12px auto 26px">${escapeHtml(block.subheading)}</p>` : ''}
-          ${cta?.label ? `<a class="s-btn ${isAccent ? '' : 's-btn-primary'}" style="${isAccent ? 'background:#fff;color:#0f172a' : ''}" href="${escapeHtml(safeUrl(cta.href || '/contact', basePrefix))}">${escapeHtml(cta.label)} &rarr;</a>` : ''}
+        <div class="${boxCls}" style="${boxStyle}">
+          ${hasCardBg && bg ? renderSsrBgLayers(bg) : ''}
+          <div class="s-bg-inner">
+            ${block.eyebrow ? `<p class="s-eyebrow" style="${useLightText ? 'color:#fff;opacity:.85' : ''}">${escapeHtml(block.eyebrow)}</p>` : ''}
+            ${block.heading ? `<h2 class="s-h2" style="color:${fg}">${escapeHtml(block.heading)}</h2>` : ''}
+            ${block.subheading ? `<p style="${subStyle}max-width:600px;margin:12px auto 26px">${escapeHtml(block.subheading)}</p>` : ''}
+            ${cta?.label ? `<a class="s-btn ${useLightText ? '' : 's-btn-primary'}" style="${useLightText ? 'background:#fff;color:#0f172a' : ''}" href="${escapeHtml(safeUrl(cta.href || '/contact', basePrefix))}">${escapeHtml(cta.label)} &rarr;</a>` : ''}
+          </div>
         </div>`;
     }
 
@@ -1334,20 +1653,26 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
           </div>`;
       }
 
+      const aBg = getSsrBlockBg(block);
+      const aCardBg = Boolean(aBg && aBg.placement === 'card');
+      const aLight = Boolean(aCardBg && !aBg!.isLight);
       return `
         ${eyebrow}${heading}${sub}
-        <div class="s-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;margin-top:20px">
-          <div style="max-width:600px">
-            <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-              <span class="s-badge">${escapeHtml(meta.badge)}</span>
-              <span class="s-muted" style="font-size:.82rem">&middot; ${escapeHtml(meta.duration)}</span>
+        <div class="s-card${aCardBg ? ' s-bg-host' : ''}" style="${aCardBg ? `background:transparent;border-color:transparent;color:${aLight ? '#fff' : '#0f172a'};` : ''}margin-top:20px">
+          ${aCardBg && aBg ? renderSsrBgLayers(aBg) : ''}
+          <div class="s-bg-inner" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px">
+            <div style="max-width:600px">
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+                <span class="s-badge" style="${aLight ? 'background:rgba(255,255,255,.2);color:#fff' : ''}">${escapeHtml(meta.badge)}</span>
+                <span style="font-size:.82rem;color:${aLight ? 'rgba(255,255,255,.85)' : aCardBg ? '#334155' : 'var(--muted)'}">&middot; ${escapeHtml(meta.duration)}</span>
+              </div>
+              <h3 class="s-h2" style="font-size:1.6rem;margin:0 0 8px;color:${aLight ? '#fff' : aCardBg ? '#0f172a' : 'var(--text)'}">${escapeHtml(meta.title)}</h3>
+              <p style="margin:0;color:${aLight ? 'rgba(255,255,255,.88)' : aCardBg ? '#334155' : 'var(--muted)'}">${escapeHtml(meta.summary)}</p>
             </div>
-            <h3 class="s-h2" style="font-size:1.6rem;margin:0 0 8px">${escapeHtml(meta.title)}</h3>
-            <p class="s-muted" style="margin:0">${escapeHtml(meta.summary)}</p>
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button type="button" class="s-btn s-btn-primary" data-embed-modal-url="${escapeHtml(embedUrl)}" data-embed-modal-title="${escapeHtml(meta.title)}">${escapeHtml(block.data?.ctaLabel || 'Start Assessment')} &rarr;</button>
-            <a class="s-btn s-btn-outline" href="${escapeHtml(fullUrl)}" target="_blank" rel="noopener noreferrer">New Tab &#8599;</a>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button type="button" class="s-btn ${aLight ? '' : 's-btn-primary'}" style="${aLight ? 'background:#fff;color:#0f172a' : ''}" data-embed-modal-url="${escapeHtml(embedUrl)}" data-embed-modal-title="${escapeHtml(meta.title)}">${escapeHtml(block.data?.ctaLabel || 'Start Assessment')} &rarr;</button>
+              <a class="s-btn ${aLight ? 's-btn-outline-light' : 's-btn-outline'}" href="${escapeHtml(fullUrl)}" target="_blank" rel="noopener noreferrer">New Tab &#8599;</a>
+            </div>
           </div>
         </div>`;
     }
@@ -1381,10 +1706,19 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
               _youtubeUrl: snapshot.churchInfo?.youtubeChannelUrl || '',
               _basePrefix: basePrefix,
             }
+          : block.type === 'tool_newsletter'
+          ? {
+              ...(block.data || {}),
+              _heading: block.heading || '',
+              _subheading: block.subheading || '',
+              _eyebrow: block.eyebrow || '',
+            }
           : block.type === 'tool_podcast'
           ? { ...(block.data || {}), _fallbackRss: snapshot.churchInfo?.socialLinks?.podcast || '' }
+          : block.type === 'tool_pledge_campaign'
+          ? { ...(block.data || {}), _basePrefix: basePrefix }
           : block.data || {};
-      const showOuterHeading = block.type !== 'tool_livestream_banner';
+      const showOuterHeading = block.type !== 'tool_livestream_banner' && block.type !== 'tool_newsletter';
       return `
         ${showOuterHeading ? `${eyebrow}${heading}${sub}` : ''}
         <div
@@ -1442,6 +1776,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   };
 
   const navItems: any[] = Array.isArray(snapshot.navigation) ? snapshot.navigation : [];
+  const hasHomeNavItem = navItems.some(n => !n.isExternal && !n.isCta && n.href === '/');
   const blocks: any[] = Array.isArray(page.blocks) ? page.blocks.filter((b: any) => b.visible !== false) : [];
 
   return `<!DOCTYPE html>
@@ -1496,7 +1831,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-logo{color:inherit;text-decoration:none;font-family:var(--font-h);font-weight:700;font-size:1.25rem;display:flex;align-items:center;gap:10px}
     .s-logo img{height:40px;max-width:160px;object-fit:contain}
     .s-nav{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
-    .s-nav a{color:inherit;text-decoration:none;font-size:.9rem;font-weight:600;opacity:.92}
+    .s-nav a{color:inherit;text-decoration:none;font-size:.9rem;font-weight:600;opacity:.92;white-space:nowrap}
     .s-nav a:hover{opacity:1}
     .s-sec{padding:64px 0}
     .s-sec-alt{background:var(--surface-alt)}
@@ -1505,17 +1840,27 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-hero-inner{max-width:780px}
     .s-pill{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.18);font-size:.75rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-bottom:16px}
     .s-h1{font-family:var(--font-h);text-transform:var(--h-transform);font-size:clamp(2.4rem,5vw,4rem);line-height:1.06;margin:0 0 18px}
-    .s-h2{font-family:var(--font-h);text-transform:var(--h-transform);font-size:clamp(1.8rem,3.2vw,2.6rem);line-height:1.12;margin:0 0 12px}
+    .s-h2{font-family:var(--font-h);text-transform:var(--h-transform);font-size:clamp(1.8rem,3.2vw,2.6rem);line-height:1.12;margin:0 0 12px;color:var(--sec-fg,inherit)}
     .s-h3{font-size:1.1rem;font-weight:700;margin:10px 0 6px}
-    .s-eyebrow{font-size:.75rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);margin:0 0 8px}
-    .s-sub,.s-muted,.s-body{color:var(--muted)}
+    .s-eyebrow{font-size:.75rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--sec-eyebrow,var(--primary));margin:0 0 8px}
+    .s-sub,.s-muted,.s-body{color:var(--sec-muted,var(--muted))}
+    .s-bg-host{position:relative;overflow:hidden;isolation:isolate}
+    .s-bg-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none;z-index:0}
+    .s-bg-scrim{position:absolute;inset:0;pointer-events:none;z-index:1}
+    .s-bg-inner{position:relative;z-index:2}
+    .s-vid-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0}
+    .s-vid-frame-cover{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:max(100%,177.78vh);height:max(100%,56.25vw);min-width:100%;min-height:100%;border:0;pointer-events:none;z-index:0}
+    .s-vid-pause{position:absolute;right:14px;bottom:14px;z-index:4;width:34px;height:34px;border-radius:999px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+    .s-vid-pause:hover{background:rgba(0,0,0,.8)}
+    .s-vid-box{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
+    .s-vid-box video,.s-vid-box iframe{width:100%;height:100%;border:0;display:block;object-fit:cover}
     .s-hero-sub{font-size:1.15rem;opacity:.94;margin:0 0 28px}
     .s-cta-row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
     .s-btn{display:inline-flex;align-items:center;gap:8px;padding:12px 26px;border-radius:var(--r-btn);font-weight:700;font-size:.9rem;text-decoration:none;border:0;cursor:pointer}
     .s-btn-primary{background:var(--primary);color:#fff}
     .s-btn-outline-light{border:2px solid rgba(255,255,255,.85);color:#fff}
     .s-btn-outline{border:2px solid var(--primary);color:var(--primary)}
-    .s-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:28px${t.cardVariant === 'contrast_dark' ? ';color:#F8FAFC' : ''}}
+    .s-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:28px;color:${t.cardVariant === 'contrast_dark' ? '#F8FAFC' : 'var(--text)'};--sec-fg:${t.cardVariant === 'contrast_dark' ? '#F8FAFC' : 'var(--text)'};--sec-muted:${t.cardVariant === 'contrast_dark' ? '#A1A6B3' : 'var(--muted)'};--sec-eyebrow:var(--primary)}
     ${t.cardVariant === 'contrast_dark' ? '.s-card .s-muted,.s-card .s-sub{color:#A1A6B3}' : ''}
     .s-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px;align-items:center}
     .s-grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:24px}
@@ -1550,7 +1895,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-mobile-drawer a:hover{background:rgba(255,255,255,.1)}
     .s-mobile-sub{padding-left:14px;margin:2px 0 8px 10px;border-left:2px solid rgba(255,255,255,.2)}
     .s-head-row{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
-    .s-link-more{color:var(--primary);text-decoration:none;font-weight:700;font-size:.9rem;white-space:nowrap}
+    .s-link-more{color:var(--sec-eyebrow,var(--primary));text-decoration:none;font-weight:700;font-size:.9rem;white-space:nowrap}
     .s-link-more:hover{opacity:.8}
     .s-yt-split{display:grid;grid-template-columns:1.35fr 1fr}
     .s-yt-thumb-btn{position:relative;display:block;width:100%;aspect-ratio:16/9;background:#000;border:0;padding:0;cursor:pointer;overflow:hidden}
@@ -1610,9 +1955,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-site-alert.is-urgent{background:#b91c1c}
     .s-site-alert a{color:#fff;font-weight:800;text-decoration:underline}
     .s-site-alert-close{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:0;color:#fff;font-size:18px;cursor:pointer;padding:4px 8px;opacity:.85}
-    .s-rich-text{line-height:1.75;color:var(--muted)}
-    .s-rich-text h1,.s-rich-text h2,.s-rich-text h3,.s-rich-text strong{color:var(--text)}
-    .s-rich-text a{color:var(--primary)}
+    .s-rich-text{line-height:1.75;color:var(--sec-muted,var(--muted))}
+    .s-rich-text h1,.s-rich-text h2,.s-rich-text h3,.s-rich-text strong{color:var(--sec-fg,var(--text))}
+    .s-rich-text a{color:var(--sec-eyebrow,var(--primary))}
     .s-progress-track{width:100%;height:14px;border-radius:999px;background:var(--surface-alt);overflow:hidden}
     .s-progress-fill{height:100%;border-radius:999px;background:var(--primary);transition:width .6s ease}
     .s-photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
@@ -1680,7 +2025,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
       <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
     </div>
     <div id="s-mobile-drawer" class="s-mobile-drawer" hidden>
-      <a href="${escapeHtml(safeUrl('/', basePrefix))}"${page.slug === '/' ? ' aria-current="page"' : ''}>Home</a>
+      ${!hasHomeNavItem ? `<a href="${escapeHtml(safeUrl('/', basePrefix))}"${page.slug === '/' ? ' aria-current="page"' : ''}>Home</a>` : ''}
       ${navItems
         .map(n => {
           const hasChildren = Array.isArray(n.children) && n.children.length > 0;
@@ -1709,7 +2054,17 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         const inner = renderBlockHtml(b, snapshot, basePrefix);
         if (!inner.trim()) return '';
         const wrapCls = b.type === 'tool_custom_html' && b.data?.containerWidth === 'full' ? 's-wrap-full' : 's-wrap';
-        return `<section class="s-sec ${b.type === 'hero' ? 's-sec-hero' : b.variant === 'alt' ? 's-sec-alt' : ''}"><div class="${wrapCls}">${inner}</div></section>`;
+        const bg = getSsrBlockBg(b);
+        const hasSectionBg = Boolean(bg && bg.placement === 'section');
+        const secCls = `s-sec ${b.type === 'hero' ? 's-sec-hero' : !hasSectionBg && b.variant === 'alt' ? 's-sec-alt' : ''}${hasSectionBg ? ' s-bg-host' : ''}`;
+        const secStyle = hasSectionBg && bg
+          ? bg.isLight
+            ? 'color:#0f172a;--sec-fg:#0f172a;--sec-muted:#334155;--sec-eyebrow:var(--primary)'
+            : 'color:#ffffff;--sec-fg:#ffffff;--sec-muted:rgba(255,255,255,.88);--sec-eyebrow:rgba(255,255,255,.92)'
+          : b.variant === 'dark'
+          ? 'background:var(--footer-bg);color:var(--footer-fg);--sec-fg:var(--footer-fg);--sec-muted:rgba(248,250,252,.78);--sec-eyebrow:var(--footer-fg)'
+          : '';
+        return `<section class="${secCls}"${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}<div class="${wrapCls} s-bg-inner">${inner}</div></section>`;
       })
       .join('')}
   </main>
@@ -1744,7 +2099,23 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     </div>
   </footer>
 
-  ${snapshot.floatingWidget?.enabled ? `<a class="s-float" href="${escapeHtml(safeUrl(snapshot.floatingWidget.fallbackHref || '/visit', basePrefix))}">${escapeHtml(snapshot.floatingWidget.icon || '👋')} ${escapeHtml(snapshot.floatingWidget.label || 'Plan a Visit')}</a>` : ''}
+  ${
+    snapshot.floatingWidget?.enabled
+      ? (() => {
+          const fw = snapshot.floatingWidget;
+          const posStyle = fw.position === 'left' ? 'left:22px;right:auto;' : '';
+          const iconOnly = fw.mode === 'icon';
+          const sizeStyle = iconOnly ? 'width:56px;height:56px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:24px;' : '';
+          const inner = iconOnly ? escapeHtml(fw.icon || '👋') : `${escapeHtml(fw.icon || '👋')} ${escapeHtml(fw.label || 'Plan a Visit')}`;
+          const titleAttr = escapeHtml(fw.hoverLabel || fw.label || 'Plan a Visit');
+          if (fw.formId) {
+            const formEmbedUrl = `${BARNABAS_API_ORIGIN}/form/${encodeURIComponent(snapshot.churchId)}/${encodeURIComponent(fw.formId)}?embedded=true`;
+            return `<button type="button" class="s-float" style="border:0;cursor:pointer;${posStyle}${sizeStyle}" title="${titleAttr}" aria-label="${titleAttr}" data-embed-modal-url="${escapeHtml(formEmbedUrl)}" data-embed-modal-title="${titleAttr}">${inner}</button>`;
+          }
+          return `<a class="s-float" style="${posStyle}${sizeStyle}" title="${titleAttr}" aria-label="${titleAttr}" href="${escapeHtml(safeUrl(fw.fallbackHref || '/visit', basePrefix))}">${inner}</a>`;
+        })()
+      : ''
+  }
 
   <!-- Native light-dismiss YouTube Video / Shorts Player Dialog -->
   <dialog id="s-yt-dialog" class="s-dialog" closedby="any" aria-labelledby="s-yt-dialog-title">
@@ -2086,8 +2457,78 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         var mBtn = e.target.closest('[data-embed-modal-url]');
         if (mBtn && window.__barnabasOpenModal) {
           window.__barnabasOpenModal(mBtn.getAttribute('data-embed-modal-title') || '', mBtn.getAttribute('data-embed-modal-url') || '', false);
+          return;
+        }
+        var inlineVidBtn = e.target.closest('[data-embed-inline-src]');
+        if (inlineVidBtn) {
+          var vBox = inlineVidBtn.closest('[data-embed-inline-box]');
+          var vSrc = inlineVidBtn.getAttribute('data-embed-inline-src');
+          var vTitle = inlineVidBtn.getAttribute('data-embed-inline-title') || 'Video';
+          if (vBox && vSrc) {
+            vBox.innerHTML = '<iframe src="' + vSrc.replace(/"/g,'&quot;') + '" title="' + vTitle.replace(/"/g,'&quot;') + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>';
+          }
+          return;
+        }
+        var vidModalBtn = e.target.closest('[data-video-modal-src]');
+        if (vidModalBtn && embedDlg && embedBody) {
+          var vmSrc = vidModalBtn.getAttribute('data-video-modal-src') || '';
+          var vmKind = vidModalBtn.getAttribute('data-video-modal-kind') || 'iframe';
+          var vmTitle = vidModalBtn.getAttribute('data-video-modal-title') || 'Video';
+          embedTitle.textContent = vmTitle;
+          embedBody.innerHTML = '';
+          embedBody.style.background = '#000';
+          if (vmKind === 'direct') {
+            var vEl = document.createElement('video');
+            vEl.src = vmSrc;
+            vEl.controls = true;
+            vEl.autoplay = true;
+            vEl.playsInline = true;
+            vEl.style.cssText = 'width:100%;max-height:78dvh;display:block;background:#000';
+            embedBody.appendChild(vEl);
+          } else {
+            var vIfr = document.createElement('iframe');
+            vIfr.src = vmSrc;
+            vIfr.title = vmTitle;
+            vIfr.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+            vIfr.allowFullscreen = true;
+            vIfr.style.cssText = 'width:100%;aspect-ratio:16/9;max-height:78dvh;border:0;display:block';
+            embedBody.appendChild(vIfr);
+          }
+          if (!embedDlg.open && embedDlg.showModal) embedDlg.showModal();
+          return;
+        }
+        var pauseBtn = e.target.closest('[data-vid-toggle]');
+        if (pauseBtn) {
+          var host = pauseBtn.closest('.s-bg-host');
+          var bgVid = host ? host.querySelector('video.s-vid-bg') : null;
+          if (bgVid) {
+            if (bgVid.paused) {
+              bgVid.play().catch(function(){});
+              pauseBtn.innerHTML = '&#10074;&#10074;';
+              pauseBtn.setAttribute('aria-label', 'Pause background video');
+            } else {
+              bgVid.pause();
+              pauseBtn.innerHTML = '&#9654;';
+              pauseBtn.setAttribute('aria-label', 'Play background video');
+            }
+          }
         }
       });
+
+      // Respect prefers-reduced-motion for ambient autoplaying videos
+      if (window.matchMedia) {
+        var rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        function syncReducedMotion(reduced){
+          if (!reduced) return;
+          document.querySelectorAll('video[autoplay]').forEach(function(v){
+            v.removeAttribute('autoplay');
+            v.pause();
+          });
+          document.querySelectorAll('iframe.s-vid-frame-cover').forEach(function(f){ f.remove(); });
+        }
+        syncReducedMotion(rmq.matches);
+        if (rmq.addEventListener) rmq.addEventListener('change', function(ev){ syncReducedMotion(ev.matches); });
+      }
 
       var customFrames = Array.from(document.querySelectorAll('iframe.s-custom-html-frame[data-embed-id]'));
       if (customFrames.length) {
@@ -2163,90 +2604,259 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         return cands[0]||null;
       }
 
+      function gridStyle(cols){
+        var c = String(cols || '3');
+        if (c === '2') return 'display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px';
+        if (c === '4') return 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px';
+        return 'display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:24px';
+      }
+      function bgInfo(cfg){
+        var u = typeof cfg.backgroundImageUrl === 'string' ? cfg.backgroundImageUrl.trim() : '';
+        if (!u || !/^https?:\\/\\//i.test(u)) return null;
+        var ov = (cfg.backgroundOverlay === 'brand' || cfg.backgroundOverlay === 'light') ? cfg.backgroundOverlay : 'dark';
+        var rawPct = Number(cfg.backgroundOverlayOpacity);
+        var pct = isFinite(rawPct) ? Math.max(15, Math.min(90, Math.round(rawPct))) : 60;
+        var pos = cfg.backgroundPosition === 'top' ? 'center top' : cfg.backgroundPosition === 'bottom' ? 'center bottom' : 'center center';
+        var plc = cfg.backgroundPlacement === 'section' ? 'section' : 'card';
+        return { url: u, overlay: ov, opacity: pct / 100, pos: pos, placement: plc, isLight: ov === 'light' };
+      }
+      function bgLayers(bg, extraDarken){
+        if (!bg || bg.placement !== 'card') return '';
+        var img = '<img class="s-bg-img" alt="" aria-hidden="true" loading="lazy" decoding="async" src="'+esc(bg.url)+'" style="object-position:'+bg.pos+'" />';
+        if (bg.overlay === 'brand') {
+          var vig = extraDarken ? 'linear-gradient(180deg,rgba(127,29,29,.55) 0%,rgba(15,23,42,.55) 100%)' : 'linear-gradient(180deg,rgba(15,23,42,.14) 0%,rgba(15,23,42,.34) 100%)';
+          return img + '<div class="s-bg-scrim" aria-hidden="true" style="background:var(--primary);opacity:'+bg.opacity+'"></div><div class="s-bg-scrim" aria-hidden="true" style="background:'+vig+'"></div>';
+        }
+        if (bg.overlay === 'light') {
+          return img + '<div class="s-bg-scrim" aria-hidden="true" style="background:#ffffff;opacity:'+bg.opacity+'"></div>';
+        }
+        var dg = extraDarken ? 'linear-gradient(180deg,rgba(127,29,29,.88) 0%,rgba(15,23,42,.94) 100%)' : 'linear-gradient(180deg,rgba(15,23,42,.82) 0%,rgba(15,23,42,.96) 100%)';
+        return img + '<div class="s-bg-scrim" aria-hidden="true" style="background:'+dg+';opacity:'+bg.opacity+'"></div>';
+      }
+
       document.querySelectorAll('.barnabas-live-tool').forEach(function(el){
         var type = el.getAttribute('data-tool-type');
         var churchId = el.getAttribute('data-church-id');
         var cfg = {};
         try { cfg = JSON.parse(el.getAttribute('data-config') || '{}'); } catch(e){}
 
-        // 1. Live Events & Registrations (Cards, Table, OR Interactive Month Calendar)
+        // 1. Live Events & Registrations (Tiles, Poster, List, Simplified List, Customizable Table, OR Month Calendar)
         if (type === 'tool_events' || type === 'tool_registrations') {
-          var ep = (type === 'tool_registrations' || cfg.source === 'registrations') ? 'registrations' : 'events';
-          fetch(API + '/api/public/' + ep + '/' + encodeURIComponent(churchId))
+          var isRegs = (type === 'tool_registrations' || cfg.source === 'registrations');
+          var ep = isRegs ? 'registrations' : 'events';
+          var qs = (isRegs && cfg.includeArchived) ? '?includeArchived=true' : '';
+          fetch(API + '/api/public/' + ep + '/' + encodeURIComponent(churchId) + qs)
             .then(function(r){ return r.ok ? r.json() : []; })
-            .then(function(list){
-              var all = Array.isArray(list) ? list : [];
-              if (cfg.layout === 'month') {
-                var cur = new Date(); cur = new Date(cur.getFullYear(), cur.getMonth(), 1);
-                var selKey = '';
-                var byDay = {};
-                all.forEach(function(ev){
-                  var dt = new Date(ev.startsAt || ev.starts_at || ev.date || '');
-                  if (isNaN(dt.getTime())) return;
-                  var k = dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
-                  (byDay[k] = byDay[k] || []).push(ev);
+            .then(function(rawList){
+              var base = Array.isArray(rawList) ? rawList : [];
+              var nowD = new Date();
+              if (isRegs) {
+                var df = cfg.dateFilter || 'future';
+                if (df === 'future') base = base.filter(function(ev){ var r=ev.startsAt||ev.starts_at||ev.date; return !r || new Date(r)>=nowD; });
+                else if (df === 'month') {
+                  var ms=new Date(nowD.getFullYear(),nowD.getMonth(),1), me=new Date(nowD.getFullYear(),nowD.getMonth()+1,0,23,59,59);
+                  base = base.filter(function(ev){ var r=ev.startsAt||ev.starts_at||ev.date; if(!r)return false; var d=new Date(r); return d>=ms&&d<=me; });
+                }
+              }
+              if (cfg.tagFilter && String(cfg.tagFilter).trim()) {
+                var tf = String(cfg.tagFilter).trim().toLowerCase();
+                base = base.filter(function(ev){
+                  var ts = Array.isArray(ev.tags) ? ev.tags.join(' ') : '';
+                  return (ts+' '+(ev.name||ev.title||'')+' '+(ev.description||'')).toLowerCase().indexOf(tf) !== -1;
                 });
-                function drawCal(){
-                  var y=cur.getFullYear(), mo=cur.getMonth();
+              }
+
+              var activeLayout = cfg.layout || 'cards';
+              var selMonth = 'all', selTag = '', selLoc = '', searchQ = '';
+              var calCur = new Date(); calCur = new Date(calCur.getFullYear(), calCur.getMonth(), 1);
+              var selCalDay = '';
+              var ratioStyle = cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1' : 'aspect-ratio:16/9';
+              var rawMax = Number(cfg.maxItems == null ? 6 : cfg.maxItems);
+              var maxN = isFinite(rawMax) && rawMax > 0 ? rawMax : 0;
+              var showFilters = Boolean(cfg.showSearch || cfg.showFilters);
+
+              var monthsMap = {}, tagsMap = {}, locsMap = {};
+              base.forEach(function(ev){
+                var dt = new Date(ev.startsAt||ev.starts_at||ev.date||'');
+                if (!isNaN(dt.getTime())) monthsMap[dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')] = dt.toLocaleDateString('en-US',{month:'short',year:'numeric'});
+                if (Array.isArray(ev.tags)) ev.tags.forEach(function(t){ if(t) tagsMap[t]=1; });
+                if (ev.location && String(ev.location).trim()) locsMap[String(ev.location).trim()]=1;
+              });
+              var monthKeys = Object.keys(monthsMap).sort();
+              var tagKeys = Object.keys(tagsMap).sort();
+              var locKeys = Object.keys(locsMap).sort();
+
+              function getLink(ev){ return safeHref(ev.registrationUrl||ev.registration_url||ev.publicUrl||ev.public_url||ev.url); }
+              function getImg(ev){ return ev.imageUrl||ev.image_url||ev.logoUrl||ev.logo_url||''; }
+
+              function renderEvents(){
+                var filtered = base.filter(function(ev){
+                  if (showFilters && activeLayout !== 'month') {
+                    if (selMonth !== 'all') {
+                      var dt = new Date(ev.startsAt||ev.starts_at||ev.date||'');
+                      var mk = isNaN(dt.getTime()) ? '' : (dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0'));
+                      if (mk !== selMonth) return false;
+                    }
+                    if (searchQ) {
+                      var hay = ((ev.name||ev.title||'')+' '+(ev.location||'')+' '+(ev.description||'')).toLowerCase();
+                      if (hay.indexOf(searchQ) === -1) return false;
+                    }
+                    if (cfg.showTagFilters && selTag && (!Array.isArray(ev.tags) || ev.tags.indexOf(selTag) === -1)) return false;
+                    if (cfg.showLocationFilters && selLoc && String(ev.location||'').trim() !== selLoc) return false;
+                  }
+                  return true;
+                });
+                var items = (maxN > 0 && activeLayout !== 'month') ? filtered.slice(0, maxN) : filtered;
+                var html = '';
+
+                if (!isRegs && cfg.showFeaturedHero && base.length) {
+                  var fev = base.find(function(x){return x.featured;}) || base[0];
+                  var fdt = fmtDt(fev.startsAt||fev.starts_at||fev.date), fimg = getImg(fev), flnk = getLink(fev);
+                  html += '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;margin-bottom:24px;align-items:stretch">' +
+                    (fimg ? '<div style="min-height:200px"><img src="'+esc(safeHref(fimg))+'" alt="'+esc(fev.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                    '<div style="padding:24px"><span class="s-badge">Featured Event</span><h3 class="s-h3" style="font-size:1.35rem;margin:8px 0 4px">'+esc(fev.name||fev.title)+'</h3><p class="s-role" style="margin:0 0 10px">'+esc(fdt.full)+(fdt.t?' · '+esc(fdt.t):'')+(fev.location?' · '+esc(fev.location):'')+'</p>' +
+                    (flnk!=='#' ? '<a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(flnk)+'">'+esc(cfg.ctaText||'Register')+' &#8599;</a>' : '') +
+                    '</div></article>';
+                }
+
+                if (!isRegs && cfg.allowViewSwitch) {
+                  html += '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-bottom:16px">' +
+                    [['poster','Poster'],['cards','Tiles'],['list','List'],['table','Table'],['month','Month']].map(function(v){
+                      return '<button type="button" data-ev-view="'+v[0]+'" class="s-yt-pill'+(activeLayout===v[0]?' is-active':'')+'">'+v[1]+'</button>';
+                    }).join('') + '</div>';
+                }
+
+                if (showFilters && activeLayout !== 'month' && base.length) {
+                  html += '<div class="s-card" style="padding:16px;margin-bottom:20px;display:grid;gap:10px">';
+                  if (monthKeys.length > 1) {
+                    html += '<div class="s-yt-pills"><button type="button" data-ev-mo="all" class="s-yt-pill'+(selMonth==='all'?' is-active':'')+'">All Dates ('+base.length+')</button>' +
+                      monthKeys.map(function(mk){ return '<button type="button" data-ev-mo="'+esc(mk)+'" class="s-yt-pill'+(selMonth===mk?' is-active':'')+'">'+esc(monthsMap[mk])+'</button>'; }).join('') + '</div>';
+                  }
+                  if (cfg.showTagFilters && tagKeys.length) {
+                    html += '<div class="s-yt-pills"><button type="button" data-ev-tag="" class="s-yt-pill'+(!selTag?' is-active':'')+'">All Ministries</button>' +
+                      tagKeys.map(function(tk){ return '<button type="button" data-ev-tag="'+esc(tk)+'" class="s-yt-pill'+(selTag===tk?' is-active':'')+'">'+esc(tk)+'</button>'; }).join('') + '</div>';
+                  }
+                  if (cfg.showLocationFilters && locKeys.length > 1) {
+                    html += '<div class="s-yt-pills"><button type="button" data-ev-loc="" class="s-yt-pill'+(!selLoc?' is-active':'')+'">All Locations</button>' +
+                      locKeys.map(function(lk){ return '<button type="button" data-ev-loc="'+esc(lk)+'" class="s-yt-pill'+(selLoc===lk?' is-active':'')+'">'+esc(lk)+'</button>'; }).join('') + '</div>';
+                  }
+                  html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><input type="search" class="s-input s-ev-q" value="'+esc(searchQ)+'" placeholder="'+(isRegs?'Search registrations...':'Search events...')+'" style="max-width:360px" /><small class="s-muted">Showing '+items.length+' of '+base.length+'</small></div></div>';
+                }
+
+                if (activeLayout === 'month' && !isRegs) {
+                  var byDay = {};
+                  base.forEach(function(ev){
+                    var dt = new Date(ev.startsAt||ev.starts_at||ev.date||''); if(isNaN(dt.getTime())) return;
+                    var k = dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
+                    (byDay[k] = byDay[k] || []).push(ev);
+                  });
+                  var y=calCur.getFullYear(), mo=calCur.getMonth();
                   var first=new Date(y,mo,1).getDay(), dim=new Date(y,mo+1,0).getDate();
-                  var label=cur.toLocaleDateString('en-US',{month:'long',year:'numeric'});
+                  var label=calCur.toLocaleDateString('en-US',{month:'long',year:'numeric'});
                   var cells='';
                   for(var p=0;p<first;p++) cells+='<div class="s-cal-cell" style="opacity:.4;cursor:default"></div>';
                   for(var d=1;d<=dim;d++){
                     var k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
                     var evs=byDay[k]||[];
-                    cells+='<button type="button" class="s-cal-cell'+(selKey===k?' is-sel':'')+'" data-cal-day="'+k+'">'+
-                      '<strong style="font-size:.78rem">'+d+'</strong>'+
+                    cells+='<button type="button" class="s-cal-cell'+(selCalDay===k?' is-sel':'')+'" data-cal-day="'+k+'"><strong style="font-size:.78rem">'+d+'</strong>'+
                       evs.slice(0,2).map(function(e){return '<span class="s-cal-pill">'+esc(e.name||e.title)+'</span>';}).join('')+
                       (evs.length>2?'<small style="color:var(--primary);font-weight:700">+'+(evs.length-2)+' more</small>':'')+
                     '</button>';
                   }
                   var det='';
-                  if(selKey){
-                    var listDay=byDay[selKey]||[];
-                    det='<div class="s-card" style="margin-top:16px"><div class="s-eyebrow">Events on '+esc(selKey)+'</div>'+
+                  if(selCalDay){
+                    var listDay=byDay[selCalDay]||[];
+                    det='<div class="s-card" style="margin-top:16px"><div class="s-eyebrow">Events on '+esc(selCalDay)+'</div>'+
                       (listDay.length ? listDay.map(function(ev){
-                        var f=fmtDt(ev.startsAt||ev.starts_at||ev.date);
-                        var lnk=safeHref(ev.publicUrl||ev.public_url||ev.registrationUrl||ev.registration_url||ev.url);
+                        var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev);
                         return '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border)"><div><strong>'+esc(ev.name||ev.title)+'</strong><div class="s-muted" style="font-size:.82rem">'+esc(f.t)+(ev.location?' · '+esc(ev.location):'')+'</div></div>'+(lnk!=='#'?'<a class="s-btn s-btn-primary" style="padding:8px 14px;font-size:.8rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+'</a>':'')+'</div>';
                       }).join('') : '<p class="s-muted" style="margin:0">No events scheduled on this date.</p>')+'</div>';
                   }
-                  el.innerHTML='<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:14px 18px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center"><button type="button" class="s-dialog-btn" data-cal-nav="-1">&lsaquo;</button><strong>'+esc(label)+'</strong><button type="button" class="s-dialog-btn" data-cal-nav="1">&rsaquo;</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:.7rem;font-weight:700;padding:8px 0;color:var(--muted)"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div><div class="s-cal-grid">'+cells+'</div></div>'+det;
-                  el.querySelectorAll('[data-cal-nav]').forEach(function(b){ b.onclick=function(){ cur=new Date(cur.getFullYear(),cur.getMonth()+Number(b.getAttribute('data-cal-nav')),1); drawCal(); }; });
-                  el.querySelectorAll('[data-cal-day]').forEach(function(b){ b.onclick=function(){ selKey=b.getAttribute('data-cal-day'); drawCal(); }; });
+                  html += '<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:14px 18px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center"><strong>'+esc(label)+'</strong><div style="display:flex;gap:6px"><button type="button" class="s-dialog-btn" data-cal-nav="-1">&lsaquo;</button><button type="button" class="s-dialog-btn" data-cal-today="1">Today</button><button type="button" class="s-dialog-btn" data-cal-nav="1">&rsaquo;</button></div></div><div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:.7rem;font-weight:700;padding:8px 0;color:var(--muted)"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div><div class="s-cal-grid">'+cells+'</div></div>'+det;
+                } else if (!items.length) {
+                  html += '<div class="s-card">No upcoming '+(isRegs?'registrations':'events')+' match your criteria.</div>';
+                } else if (activeLayout === 'simplified_list') {
+                  html += '<div class="s-stack">' + items.map(function(ev){
+                    var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev);
+                    return '<div class="s-card" style="padding:16px 20px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px"><div><strong>'+esc(ev.name||ev.title)+'</strong><div class="s-muted" style="font-size:.82rem">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+(ev.location?' · '+esc(ev.location):'')+'</div></div>'+(lnk!=='#'?'<a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'More Info')+' &#8599;</a>':'')+'</div>';
+                  }).join('') + '</div>';
+                } else if (activeLayout === 'list') {
+                  html += '<div class="s-stack">' + items.map(function(ev){
+                    var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
+                    return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-wrap:wrap">' +
+                      (img ? '<div style="flex:0 0 220px;min-height:150px"><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                      '<div style="flex:1;min-width:240px;padding:20px;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div><h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title)+'</h3>' +
+                      (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:2px 0 8px">&#128205; '+esc(ev.location)+'</p>' : '') +
+                      (ev.description ? '<p class="s-muted" style="font-size:.88rem;margin:0 0 12px">'+esc(String(ev.description).replace(/<[^>]+>/g,'').slice(0,180))+'</p>' : '') +
+                      (lnk!=='#' ? '<div style="margin-top:auto"><a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+' &#8599;</a></div>' : '') +
+                      '</div></article>';
+                  }).join('') + '</div>';
+                } else if (activeLayout === 'poster') {
+                  html += '<div style="'+gridStyle(cfg.gridCols)+'">' + items.map(function(ev){
+                    var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
+                    var pillStyle = cfg.posterCtaAccent ? 'background:var(--primary);color:#fff' : 'background:rgba(255,255,255,.95);color:#0f172a';
+                    return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
+                      '<div style="position:relative;width:100%;'+ratioStyle+';background:linear-gradient(135deg,var(--primary),#1e293b);overflow:hidden">' +
+                        (img ? '<img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" />' : '') +
+                        '<span style="position:absolute;top:12px;left:12px;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.95);color:#0f172a;font-size:.74rem;font-weight:800">'+esc(f.full)+'</span>' +
+                        (lnk!=='#' ? '<a target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'" style="position:absolute;top:12px;right:12px;padding:4px 12px;border-radius:999px;font-size:.74rem;font-weight:800;text-decoration:none;'+pillStyle+'">'+esc(cfg.posterCtaText||'Register')+'</a>' : '') +
+                      '</div><div style="padding:18px;text-align:center"><h3 class="s-h3" style="margin:0 0 4px">'+esc(ev.name||ev.title)+'</h3><div class="s-muted" style="font-size:.8rem">'+esc([f.full,f.t,ev.location].filter(Boolean).join(' · '))+'</div></div></article>';
+                  }).join('') + '</div>';
+                } else if (activeLayout === 'table') {
+                  var ts = cfg.tableStyle || 'clean', th = cfg.tableHeaderStyle || 'accent', td = cfg.tableDensity || 'comfortable', tdf = cfg.tableDateFormat || 'badge';
+                  var pad = td==='compact'?'10px 14px':td==='spacious'?'20px 24px':'16px 20px';
+                  var hdrStyle = th==='accent'?'background:var(--primary);color:#fff':th==='tinted'?'background:var(--surface-alt);color:var(--primary)':'background:var(--surface-alt);color:var(--muted);border-bottom:1px solid var(--border)';
+                  html += (ts==='card' ? '<div class="s-stack">' : '<div class="s-card" style="padding:0;overflow:hidden;'+(ts==='bordered'?'border:2px solid var(--border);':'')+'">' + (th!=='hidden'?'<div style="padding:11px 18px;font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.12em;display:flex;justify-content:space-between;'+hdrStyle+'"><span>Upcoming Schedule</span><span>'+items.length+' Events</span></div>':'')) +
+                    items.map(function(ev, idx){
+                      var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev);
+                      var dtObj = ev.startsAt||ev.starts_at||ev.date ? new Date(ev.startsAt||ev.starts_at||ev.date) : null;
+                      var numDt = dtObj && !isNaN(dtObj.getTime()) ? ((dtObj.getMonth()+1)+'/'+dtObj.getDate()+'/'+String(dtObj.getFullYear()).slice(-2)) : f.full;
+                      var bg = (ts==='striped' && idx%2===1) ? 'background:var(--surface-alt);' : '';
+                      var rowCls = ts==='card' ? 'class="s-card"' : '';
+                      return '<div '+rowCls+' style="padding:'+pad+';'+bg+(ts==='card'?'':'border-bottom:1px solid var(--border);')+'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px">' +
+                        '<div style="display:flex;align-items:center;gap:14px">' +
+                          (tdf==='badge' ? '<div style="min-width:52px;padding:6px;border-radius:10px;background:var(--surface-alt);color:var(--primary);text-align:center;font-weight:800"><div style="font-size:.65rem">'+esc(f.m)+'</div><div style="font-size:1.15rem;line-height:1">'+esc(f.d)+'</div></div>' : '<strong style="color:var(--primary);font-size:.82rem;min-width:78px">'+esc(tdf==='numeric'?numDt:f.full)+'</strong>') +
+                          '<div><strong>'+esc(ev.name||ev.title||'Event')+'</strong><div class="s-muted" style="font-size:.82rem">'+(cfg.showTime!==false?esc(f.full)+(f.t?' · '+esc(f.t):''):'')+(cfg.showLocation!==false&&ev.location?' · '+esc(ev.location):'')+'</div>'+(cfg.showDescription&&ev.description?'<div class="s-muted" style="font-size:.8rem;margin-top:4px">'+esc(String(ev.description).replace(/<[^>]+>/g,'').slice(0,140))+'</div>':'')+'</div></div>' +
+                        (cfg.showAction!==false && lnk!=='#' ? '<a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+'</a>' : '') + '</div>';
+                    }).join('') + '</div>';
+                } else {
+                  html += '<div style="'+gridStyle(cfg.gridCols)+'">' + items.map(function(ev){
+                    var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
+                    return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
+                      (img ? '<div style="width:100%;'+ratioStyle+';overflow:hidden"><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Event')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                      '<div style="padding:20px;flex:1;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div>' +
+                      '<h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title||'Event')+'</h3>' +
+                      (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:4px 0 12px">'+esc(ev.location)+'</p>' : '') +
+                      (lnk!=='#' ? '<div style="margin-top:auto;padding-top:8px"><a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+'</a></div>' : '') +
+                      '</div></article>';
+                  }).join('') + '</div>';
                 }
-                drawCal();
-                return;
+
+                if (!isRegs && cfg.showWeeklyRhythm && cfg.weeklyRhythmText) {
+                  html += '<div class="s-card" style="margin-top:20px;padding:16px 20px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px"><div style="font-size:.84rem"><strong style="color:var(--primary);text-transform:uppercase;letter-spacing:.08em;margin-right:8px">Weekly Rhythm:</strong>'+esc(String(cfg.weeklyRhythmText).replace(/\\|/g,' · '))+'</div>'+(cfg.planVisitUrl?'<a class="s-link-more" href="'+esc(safeHref(cfg.planVisitUrl))+'">Plan Your Visit &rarr;</a>':'')+'</div>';
+                }
+                if (!isRegs && cfg.showCalendarLink && base[0] && base[0].churchCenterCalendarUrl) {
+                  html += '<div style="margin-top:12px;text-align:right"><a class="s-link-more" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(base[0].churchCenterCalendarUrl))+'">Open Live Calendar &#8599;</a></div>';
+                }
+
+                el.innerHTML = html;
+                el.querySelectorAll('[data-ev-view]').forEach(function(b){ b.onclick=function(){ activeLayout=b.getAttribute('data-ev-view'); renderEvents(); }; });
+                el.querySelectorAll('[data-ev-mo]').forEach(function(b){ b.onclick=function(){ selMonth=b.getAttribute('data-ev-mo'); renderEvents(); }; });
+                el.querySelectorAll('[data-ev-tag]').forEach(function(b){ b.onclick=function(){ selTag=b.getAttribute('data-ev-tag'); renderEvents(); }; });
+                el.querySelectorAll('[data-ev-loc]').forEach(function(b){ b.onclick=function(){ selLoc=b.getAttribute('data-ev-loc'); renderEvents(); }; });
+                el.querySelectorAll('[data-cal-nav]').forEach(function(b){ b.onclick=function(){ calCur=new Date(calCur.getFullYear(),calCur.getMonth()+Number(b.getAttribute('data-cal-nav')),1); renderEvents(); }; });
+                el.querySelectorAll('[data-cal-today]').forEach(function(b){ b.onclick=function(){ var t=new Date(); calCur=new Date(t.getFullYear(),t.getMonth(),1); selCalDay=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); renderEvents(); }; });
+                el.querySelectorAll('[data-cal-day]').forEach(function(b){ b.onclick=function(){ selCalDay=b.getAttribute('data-cal-day'); renderEvents(); }; });
+                var qi = el.querySelector('.s-ev-q');
+                if (qi) {
+                  qi.addEventListener('input', function(){ searchQ = qi.value.trim().toLowerCase(); renderEvents(); var nq=el.querySelector('.s-ev-q'); if(nq){nq.focus(); nq.setSelectionRange(nq.value.length,nq.value.length);} });
+                }
               }
-              var items = all.slice(0, cfg.maxItems || 6);
-              if (!items.length) { el.innerHTML = '<div class="s-card">No upcoming events posted right now.</div>'; return; }
-              if (cfg.layout === 'table') {
-                el.innerHTML = '<div class="s-card" style="padding:0;overflow:hidden">' + items.map(function(ev){
-                  var f = fmtDt(ev.startsAt || ev.starts_at || ev.date);
-                  var link = safeHref(ev.publicUrl || ev.public_url || ev.registrationUrl || ev.registration_url || ev.url);
-                  return '<div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px">' +
-                    '<div style="display:flex;align-items:center;gap:14px"><div style="min-width:52px;padding:6px;border-radius:10px;background:var(--surface-alt);color:var(--primary);text-align:center;font-weight:800"><div style="font-size:.65rem">'+esc(f.m)+'</div><div style="font-size:1.15rem;line-height:1">'+esc(f.d)+'</div></div>' +
-                    '<div><strong>'+esc(ev.name||ev.title||'Event')+'</strong><div class="s-muted" style="font-size:.82rem">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+(ev.location?' · '+esc(ev.location):'')+'</div></div></div>' +
-                    (link!=='#' ? '<a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Details')+'</a>' : '') + '</div>';
-                }).join('') + '</div>';
-                return;
-              }
-              el.innerHTML = '<div class="s-grid-3">' + items.map(function(ev){
-                var f = fmtDt(ev.startsAt || ev.starts_at || ev.date);
-                var link = safeHref(ev.publicUrl || ev.public_url || ev.registrationUrl || ev.registration_url || ev.url);
-                var img = ev.imageUrl || ev.image_url || ev.logoUrl || ev.logo_url || '';
-                return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
-                  (img ? '<img class="s-card-img" loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Event')+'" />' : '') +
-                  '<div style="padding:20px;flex:1;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div>' +
-                  '<h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title||'Event')+'</h3>' +
-                  (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:4px 0 12px">'+esc(ev.location)+'</p>' : '') +
-                  (link!=='#' ? '<div style="margin-top:auto;padding-top:8px"><a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Details')+'</a></div>' : '') +
-                  '</div></article>';
-              }).join('') + '</div>';
+              renderEvents();
             }).catch(function(){ el.innerHTML = ''; });
         }
 
-        // 2. Featured Single Event Spotlight
+        // 2. Featured Single Event Spotlight (Hero, Card, OR Compact)
         else if (type === 'tool_featured_event') {
           var src = cfg.source || 'auto';
           var pinned = cfg.eventId || '';
@@ -2267,18 +2877,38 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             var validDt = dt && !isNaN(dt.getTime()) ? dt : null;
             var img = ev.imageUrl || ev.image_url || ev.logoUrl || ev.logo_url || '';
             var link = safeHref(ev.publicUrl || ev.public_url || ev.registrationUrl || ev.registration_url || ev.url);
-            el.innerHTML = '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;align-items:stretch">' +
-              '<div style="min-height:240px;background:linear-gradient(135deg,var(--primary),#0f172a);color:#fff;display:flex;align-items:center;justify-content:center">' +
-                (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Featured Event')+'" style="width:100%;height:100%;object-fit:cover;display:block" />'
-                  : (validDt ? '<div style="text-align:center;padding:24px"><div style="font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.18em">'+esc(validDt.toLocaleDateString('en-US',{month:'long'}))+'</div><div style="font-size:3.5rem;font-weight:800;line-height:1">'+validDt.getDate()+'</div></div>' : '')) +
-              '</div>' +
-              '<div style="padding:28px"><span class="s-badge">Featured Event</span><h3 class="s-h2" style="font-size:1.8rem;margin:10px 0">'+esc(ev.name||ev.title)+'</h3>' +
-                (validDt ? '<p class="s-muted" style="font-size:.9rem;margin:0 0 8px">'+esc(validDt.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}))+' · '+esc(validDt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}))+'</p>' : '') +
-                (ev.location ? '<p class="s-muted" style="font-size:.88rem;margin:0 0 12px">&#128205; '+esc(ev.location)+'</p>' : '') +
-                (ev.description ? '<p class="s-muted" style="font-size:.9rem;margin:0 0 18px">'+esc(String(ev.description).replace(/<[^>]+>/g,'').slice(0,220))+'</p>' : '') +
+            var st = cfg.eventStyle || 'card';
+            var showLoc = cfg.showLocation !== false;
+            var dateStr = validDt ? (validDt.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})+' · '+validDt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})) : '';
+
+            if (st === 'hero') {
+              el.innerHTML = '<article style="position:relative;overflow:hidden;border-radius:var(--r-card);min-height:360px;display:flex;align-items:flex-end;padding:36px;color:#fff;background:'+(img?'linear-gradient(to top,rgba(15,23,42,.92),rgba(15,23,42,.35)),url('+esc(safeHref(img))+') center/cover':'linear-gradient(135deg,var(--primary),#0f172a)')+'">' +
+                '<div style="max-width:640px"><span class="s-pill">Featured Event</span><h3 class="s-h1" style="font-size:clamp(1.8rem,4vw,2.8rem);margin:6px 0 10px">'+esc(ev.name||ev.title)+'</h3>' +
+                (dateStr ? '<p style="margin:0 0 8px;opacity:.92;font-weight:700">'+esc(dateStr)+'</p>' : '') +
+                (showLoc && ev.location ? '<p style="margin:0 0 14px;opacity:.85">&#128205; '+esc(ev.location)+'</p>' : '') +
                 '<div class="s-feat-cd" style="margin-bottom:18px"></div>' +
-                (link!=='#' ? '<a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') +
-              '</div></article>';
+                (link!=='#' ? '<a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') + '</div></article>';
+            } else if (st === 'compact') {
+              el.innerHTML = '<article class="s-card" style="padding:18px 22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">' +
+                '<div style="display:flex;align-items:center;gap:14px">' +
+                  (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:56px;height:56px;border-radius:10px;object-fit:cover" />' : '') +
+                  '<div><div class="s-eyebrow" style="margin-bottom:2px">Featured'+(dateStr?' · '+esc(dateStr):'')+'</div><strong style="font-size:1.05rem">'+esc(ev.name||ev.title)+'</strong>'+(showLoc&&ev.location?'<div class="s-muted" style="font-size:.82rem">&#128205; '+esc(ev.location)+'</div>':'')+'</div></div>' +
+                (link!=='#' ? '<a class="s-btn s-btn-primary" style="padding:10px 18px;font-size:.85rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') + '</article>';
+            } else {
+              var featRatio = cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;';
+              el.innerHTML = '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;align-items:stretch">' +
+                '<div style="min-height:240px;'+featRatio+'background:linear-gradient(135deg,var(--primary),#0f172a);color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
+                  (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Featured Event')+'" style="width:100%;height:100%;object-fit:cover;display:block" />'
+                    : (validDt ? '<div style="text-align:center;padding:24px"><div style="font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.18em">'+esc(validDt.toLocaleDateString('en-US',{month:'long'}))+'</div><div style="font-size:3.5rem;font-weight:800;line-height:1">'+validDt.getDate()+'</div></div>' : '')) +
+                '</div>' +
+                '<div style="padding:28px"><span class="s-badge">Featured Event</span><h3 class="s-h2" style="font-size:1.8rem;margin:10px 0">'+esc(ev.name||ev.title)+'</h3>' +
+                  (dateStr ? '<p class="s-muted" style="font-size:.9rem;margin:0 0 8px">'+esc(dateStr)+'</p>' : '') +
+                  (showLoc && ev.location ? '<p class="s-muted" style="font-size:.88rem;margin:0 0 12px">&#128205; '+esc(ev.location)+'</p>' : '') +
+                  (ev.description ? '<p class="s-muted" style="font-size:.9rem;margin:0 0 18px">'+esc(String(ev.description).replace(/<[^>]+>/g,'').slice(0,220))+'</p>' : '') +
+                  '<div class="s-feat-cd" style="margin-bottom:18px"></div>' +
+                  (link!=='#' ? '<a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') +
+                '</div></article>';
+            }
             if (validDt && cfg.showCountdown !== false) {
               var cdEl = el.querySelector('.s-feat-cd');
               function tick(){ if(cdEl) cdEl.innerHTML = countdownHtml(fmtCountdown(validDt.getTime()-Date.now())); }
@@ -2287,21 +2917,82 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           }).catch(function(){ el.innerHTML = ''; });
         }
 
-        // 3. Groups Directory
+        // 3. Groups Directory (Grid or List + Photos + Tags + Interactive Type Filter Pills)
         else if (type === 'tool_groups') {
           fetch(API + '/api/public/groups/' + encodeURIComponent(churchId))
             .then(function(r){ return r.ok ? r.json() : []; })
             .then(function(list){
-              var items = (Array.isArray(list) && list.length ? list : (cfg.fallbackGroups || [])).slice(0, cfg.maxItems || 12);
-              if (!items.length) { el.innerHTML = '<div class="s-card">Groups coming soon.</div>'; return; }
-              el.innerHTML = '<div class="s-grid-3">' + items.map(function(g){
-                var link = safeHref(g.publicUrl || g.churchCenterUrl);
-                return '<article class="s-card" style="display:flex;flex-direction:column"><h3 class="s-h3" style="margin-top:0">'+esc(g.name||'Group')+'</h3>' +
-                  (g.schedule ? '<p class="s-role">'+esc(g.schedule)+'</p>' : '') +
-                  (g.description ? '<p class="s-muted" style="flex:1">'+esc(String(g.description).replace(/<[^>]+>/g,'').slice(0,180))+'</p>' : '') +
-                  (link!=='#' ? '<div style="margin-top:12px"><a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">Join Group &#8599;</a></div>' : '') +
-                  '</article>';
-              }).join('') + '</div>';
+              var base = Array.isArray(list) && list.length ? list : (cfg.fallbackGroups || []);
+              if (cfg.groupType && String(cfg.groupType).trim()) {
+                var gt = String(cfg.groupType).trim().toLowerCase();
+                base = base.filter(function(g){ return String(g.groupTypeName||g.groupType||'').toLowerCase().indexOf(gt) !== -1; });
+              }
+              if (!base.length) { el.innerHTML = '<div class="s-card">Groups coming soon.</div>'; return; }
+              var typesMap = {};
+              base.forEach(function(g){ var t = g.groupTypeName||g.groupType; if(t) typesMap[t]=1; });
+              var typeKeys = Object.keys(typesMap).sort();
+              var selType = '', searchQ = '';
+              var ratioStyle = cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1' : 'aspect-ratio:16/9';
+              var rawMax = Number(cfg.maxItems == null ? 12 : cfg.maxItems);
+              var maxN = isFinite(rawMax) && rawMax > 0 ? rawMax : 0;
+              var showTags = cfg.showTags !== false;
+              var showSearch = cfg.showSearch !== false;
+
+              function drawGroups(){
+                var filtered = base.filter(function(g){
+                  if (selType && String(g.groupTypeName||g.groupType||'') !== selType) return false;
+                  if (searchQ && ((g.name||'')+' '+(g.groupTypeName||g.groupType||'')+' '+(g.schedule||'')+' '+(g.description||'')).toLowerCase().indexOf(searchQ) === -1) return false;
+                  return true;
+                });
+                var items = maxN > 0 ? filtered.slice(0, maxN) : filtered;
+                var h = '';
+                if (showSearch) {
+                  h += '<div class="s-card" style="padding:16px;margin-bottom:20px;display:grid;gap:10px">';
+                  if (typeKeys.length > 1) {
+                    h += '<div class="s-yt-pills"><button type="button" data-grp-type="" class="s-yt-pill'+(!selType?' is-active':'')+'">All Groups ('+base.length+')</button>' +
+                      typeKeys.map(function(tk){ return '<button type="button" data-grp-type="'+esc(tk)+'" class="s-yt-pill'+(selType===tk?' is-active':'')+'">'+esc(tk)+'</button>'; }).join('') + '</div>';
+                  }
+                  h += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><input type="search" class="s-input s-grp-q" value="'+esc(searchQ)+'" placeholder="Search groups by name, type, or schedule..." style="max-width:360px" /><small class="s-muted">Showing '+items.length+' '+(items.length===1?'group':'groups')+'</small></div></div>';
+                }
+                if (!items.length) {
+                  h += '<div class="s-card">No groups match your search.</div>';
+                } else if (cfg.layout === 'list') {
+                  h += '<div class="s-stack">' + items.map(function(g){
+                    var link = safeHref(g.publicUrl || g.churchCenterUrl);
+                    var tLbl = g.groupTypeName || g.groupType || '';
+                    var loc = g.locationTypePreference === 'virtual' ? 'Online' : g.locationTypePreference === 'physical' ? 'In Person' : (g.locationTypePreference || '');
+                    return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-wrap:wrap">' +
+                      (g.headerImage ? '<div style="flex:0 0 220px;min-height:150px"><img loading="lazy" src="'+esc(safeHref(g.headerImage))+'" alt="'+esc(g.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                      '<div style="flex:1;min-width:240px;padding:20px;display:flex;flex-direction:column">' +
+                        (showTags && (tLbl||loc) ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+(tLbl?'<span class="s-badge">'+esc(tLbl)+'</span>':'')+(loc?'<span class="s-badge" style="opacity:.75">'+esc(loc)+'</span>':'')+'</div>' : '') +
+                        '<h3 class="s-h3" style="margin-top:0">'+esc(g.name||'Group')+'</h3>' +
+                        (cfg.showSchedule!==false && g.schedule ? '<p class="s-role" style="margin:0 0 8px">'+esc(g.schedule)+'</p>' : '') +
+                        (g.description ? '<p class="s-muted" style="margin:0 0 12px;font-size:.88rem">'+esc(String(g.description).replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ').slice(0,200))+'</p>' : '') +
+                        (link!=='#' ? '<div style="margin-top:auto"><a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">Join Group &#8599;</a></div>' : '') +
+                      '</div></article>';
+                  }).join('') + '</div>';
+                } else {
+                  h += '<div style="'+gridStyle(cfg.gridCols)+'">' + items.map(function(g){
+                    var link = safeHref(g.publicUrl || g.churchCenterUrl);
+                    var tLbl = g.groupTypeName || g.groupType || '';
+                    var loc = g.locationTypePreference === 'virtual' ? 'Online' : g.locationTypePreference === 'physical' ? 'In Person' : (g.locationTypePreference || '');
+                    return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
+                      (g.headerImage ? '<div style="width:100%;'+ratioStyle+';overflow:hidden"><img loading="lazy" src="'+esc(safeHref(g.headerImage))+'" alt="'+esc(g.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                      '<div style="padding:20px;flex:1;display:flex;flex-direction:column">' +
+                        (showTags && (tLbl||loc) ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+(tLbl?'<span class="s-badge">'+esc(tLbl)+'</span>':'')+(loc?'<span class="s-badge" style="opacity:.75">'+esc(loc)+'</span>':'')+'</div>' : '') +
+                        '<h3 class="s-h3" style="margin-top:0">'+esc(g.name||'Group')+'</h3>' +
+                        (cfg.showSchedule!==false && g.schedule ? '<p class="s-role">'+esc(g.schedule)+'</p>' : '') +
+                        (g.description ? '<p class="s-muted" style="flex:1;font-size:.88rem">'+esc(String(g.description).replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ').slice(0,180))+'</p>' : '') +
+                        (link!=='#' ? '<div style="margin-top:12px"><a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">Join Group &#8599;</a></div>' : '') +
+                      '</div></article>';
+                  }).join('') + '</div>';
+                }
+                el.innerHTML = h;
+                el.querySelectorAll('[data-grp-type]').forEach(function(b){ b.onclick=function(){ selType=b.getAttribute('data-grp-type'); drawGroups(); }; });
+                var qi = el.querySelector('.s-grp-q');
+                if (qi) qi.addEventListener('input', function(){ searchQ=qi.value.trim().toLowerCase(); drawGroups(); var nq=el.querySelector('.s-grp-q'); if(nq){nq.focus(); nq.setSelectionRange(nq.value.length,nq.value.length);} });
+              }
+              drawGroups();
             }).catch(function(){ el.innerHTML = ''; });
         }
 
@@ -2355,35 +3046,109 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           }
         }
 
-        // 5. Church Forms Directory Hub
+        // 5. Church Forms Directory Hub (Grid or List + Visible Form Filtering + Modal toggle)
         else if (type === 'tool_forms_directory') {
           fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/forms-hub')
             .then(function(r){ return r.ok ? r.json() : { forms: [] }; })
             .then(function(data){
               var list = Array.isArray(data.forms) ? data.forms : [];
+              var vis = Array.isArray(cfg.visibleFormIds) ? cfg.visibleFormIds.filter(Boolean) : [];
+              if (vis.length) list = list.filter(function(f){ return vis.indexOf(String(f.id)) !== -1; });
               if (!list.length) { el.innerHTML = '<div class="s-card">No active church forms posted right now.</div>'; return; }
+              var rawMax = Number(cfg.maxItems == null ? 12 : cfg.maxItems);
+              var maxN = isFinite(rawMax) && rawMax > 0 ? rawMax : 0;
+              var openModal = cfg.openInModal !== false;
               function drawForms(q){
-                var filtered = list.filter(function(f){ return !q || (String(f.name)+' '+String(f.description||'')).toLowerCase().indexOf(q)!==-1; }).slice(0, cfg.maxItems || 12);
+                var filtered = list.filter(function(f){ return !q || (String(f.name)+' '+String(f.description||'')).toLowerCase().indexOf(q)!==-1; });
+                if (maxN > 0) filtered = filtered.slice(0, maxN);
                 var grid = el.querySelector('.s-forms-grid');
                 if(!grid) return;
-                grid.innerHTML = filtered.map(function(f){
-                  var btn = f.embedUrl
-                    ? '<button type="button" class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" data-embed-modal-url="'+esc(f.embedUrl)+'" data-embed-modal-title="'+esc(f.name)+'">'+esc(cfg.ctaLabel||'Open Form')+' &rarr;</button>'
-                    : '<a class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(f.publicUrl))+'">'+esc(cfg.ctaLabel||'Open Form')+' &#8599;</a>';
-                  return '<article class="s-card" style="display:flex;flex-direction:column"><h3 class="s-h3" style="margin-top:0">'+esc(f.name)+'</h3>' +
-                    (f.description ? '<p class="s-muted" style="flex:1;font-size:.88rem">'+esc(f.description)+'</p>' : '<div style="flex:1"></div>') +
-                    '<div style="margin-top:14px">'+btn+'</div></article>';
-                }).join('');
+                if (cfg.layout === 'list') {
+                  grid.style.cssText = 'display:flex;flex-direction:column;gap:12px';
+                  grid.innerHTML = filtered.map(function(f){
+                    var btn = (openModal && f.embedUrl)
+                      ? '<button type="button" class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" data-embed-modal-url="'+esc(f.embedUrl)+'" data-embed-modal-title="'+esc(f.name)+'">'+esc(cfg.ctaLabel||'Open Form')+' &rarr;</button>'
+                      : '<a class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(f.publicUrl))+'">'+esc(cfg.ctaLabel||'Open Form')+' &#8599;</a>';
+                    return '<article class="s-card" style="padding:18px 22px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px"><div><h3 class="s-h3" style="margin:0">'+esc(f.name)+'</h3>'+(f.description?'<p class="s-muted" style="margin:4px 0 0;font-size:.88rem">'+esc(f.description)+'</p>':'')+'</div>'+btn+'</article>';
+                  }).join('');
+                } else {
+                  grid.style.cssText = gridStyle(cfg.gridCols);
+                  grid.innerHTML = filtered.map(function(f){
+                    var btn = (openModal && f.embedUrl)
+                      ? '<button type="button" class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" data-embed-modal-url="'+esc(f.embedUrl)+'" data-embed-modal-title="'+esc(f.name)+'">'+esc(cfg.ctaLabel||'Open Form')+' &rarr;</button>'
+                      : '<a class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(f.publicUrl))+'">'+esc(cfg.ctaLabel||'Open Form')+' &#8599;</a>';
+                    return '<article class="s-card" style="display:flex;flex-direction:column"><h3 class="s-h3" style="margin-top:0">'+esc(f.name)+'</h3>' +
+                      (f.description ? '<p class="s-muted" style="flex:1;font-size:.88rem">'+esc(f.description)+'</p>' : '<div style="flex:1"></div>') +
+                      '<div style="margin-top:14px">'+btn+'</div></article>';
+                  }).join('');
+                }
               }
-              el.innerHTML = (cfg.showSearch !== false && list.length > 4 ? '<div style="max-width:420px;margin-bottom:18px"><input type="search" class="s-input s-forms-q" placeholder="Search church forms..." /></div>' : '') + '<div class="s-grid-3 s-forms-grid"></div>';
+              el.innerHTML = (cfg.showSearch !== false && list.length > 3 ? '<div style="max-width:420px;margin-bottom:18px"><input type="search" class="s-input s-forms-q" placeholder="Search church forms..." /></div>' : '') + '<div class="s-forms-grid"></div>';
               drawForms('');
               var qi = el.querySelector('.s-forms-q');
               if (qi) qi.addEventListener('input', function(){ drawForms(qi.value.trim().toLowerCase()); });
             }).catch(function(){ el.innerHTML = ''; });
         }
 
-        // 6. Live Pledge Campaign Thermometer (Fixed SSR Parity!)
+        // 6. Live Pledge Campaign (Designed Campaign Card, Theme-Native Studio, & Exact Embed + Custom Buttons & Links)
         else if (type === 'tool_pledge_campaign') {
+          var viewMode = (cfg.viewMode === 'studio_native' || cfg.viewMode === 'embed_widget') ? cfg.viewMode : 'campaign_card';
+          var basePfx = String(cfg._basePrefix || '');
+
+          function pledgeSafeHref(raw) {
+            var s = String(raw || '').trim();
+            if (!s) return '';
+            if (/^(https?:\/\/|#|mailto:|tel:)/i.test(s)) return s;
+            if (s.charAt(0) === '/') return basePfx ? (basePfx + s) : s;
+            if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(\/|$)/i.test(s)) return 'https://' + s;
+            return '';
+          }
+
+          function sanitizeBtns(rawList) {
+            if (!Array.isArray(rawList)) return [];
+            var validStyles = { primary: 1, secondary: 1, outline: 1, link: 1 };
+            var res = [];
+            for (var i = 0; i < rawList.length && res.length < 8; i++) {
+              var it = rawList[i];
+              if (!it || typeof it !== 'object') continue;
+              var lbl = String(it.label || '').trim().slice(0, 60);
+              var hr = pledgeSafeHref(it.href);
+              if (!lbl || !hr) continue;
+              var st = validStyles[String(it.style || 'outline')] ? String(it.style) : 'outline';
+              var isExt = /^https?:\/\//i.test(hr);
+              res.push({ label: lbl, href: hr, style: st, openInNewTab: typeof it.openInNewTab === 'boolean' ? it.openInNewTab : isExt });
+            }
+            return res;
+          }
+
+          // Mode 3: Exact Campaign Pledges Embed Widget iframe with auto-height
+          if (viewMode === 'embed_widget') {
+            var fid = 'pco_pledge_' + Math.random().toString(36).slice(2, 9);
+            var qs = ['widget=true', 'type=pledge_campaign', 'churchId=' + encodeURIComponent(churchId), 'autoHeight=true', 'iframeId=' + encodeURIComponent(fid)];
+            if (cfg.campaignId) qs.push('campaignId=' + encodeURIComponent(cfg.campaignId));
+            if (cfg.graphicStyle && cfg.graphicStyle !== 'auto') qs.push('graphicStyle=' + encodeURIComponent(cfg.graphicStyle));
+            if (cfg.progressBasis && cfg.progressBasis !== 'auto') qs.push('progressBasis=' + encodeURIComponent(cfg.progressBasis));
+            if (cfg.colorTheme && cfg.colorTheme !== 'auto' && cfg.colorTheme !== 'site') qs.push('color=' + encodeURIComponent(cfg.colorTheme));
+            if (cfg.themeMode === 'light' || cfg.themeMode === 'dark') qs.push('theme=' + encodeURIComponent(cfg.themeMode));
+            if (cfg.givingEmbedMode === 'modal' || cfg.givingEmbedMode === 'direct_link') qs.push('givingMode=' + encodeURIComponent(cfg.givingEmbedMode));
+            if (cfg.showGivingButton === false) qs.push('showGivingButton=false');
+            if (cfg.givingButtonText) qs.push('givingBtnText=' + encodeURIComponent(cfg.givingButtonText));
+            if (cfg.givingButtonUrl) qs.push('givingButtonUrl=' + encodeURIComponent(cfg.givingButtonUrl));
+            if (cfg.pledgeButtonText) qs.push('pledgeBtnText=' + encodeURIComponent(cfg.pledgeButtonText));
+            if (cfg.allowOnlinePledging === false) qs.push('allowPledges=false');
+            var cBtns = sanitizeBtns(cfg.customButtons);
+            if (cBtns.length) qs.push('customButtons=' + encodeURIComponent(JSON.stringify(cBtns)));
+            var iframeSrc = API + '/?' + qs.join('&');
+            el.innerHTML = '<iframe id="' + esc(fid) + '" title="Pledge Campaign" src="' + esc(iframeSrc) + '" style="width:100%;min-height:520px;height:680px;border:0;border-radius:var(--r-card);overflow:hidden;display:block" loading="lazy" allow="clipboard-write"></iframe>';
+            window.addEventListener('message', function(ev){
+              if (ev.data && ev.data.type === 'pco-widget-resize' && ev.data.iframeId === fid && Number(ev.data.height) > 120) {
+                var fr = document.getElementById(fid);
+                if (fr) fr.style.height = Math.min(2200, Math.ceil(Number(ev.data.height)) + 12) + 'px';
+              }
+            });
+            return;
+          }
+
           var pUrl = cfg.campaignId
             ? API + '/api/public/pledge-campaign/' + encodeURIComponent(churchId) + '/' + encodeURIComponent(cfg.campaignId)
             : API + '/api/public/pledge-campaigns/' + encodeURIComponent(churchId);
@@ -2392,32 +3157,271 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             .then(function(data){
               var c = Array.isArray(data) ? data[0] : data;
               if (!c) { el.innerHTML = '<div class="s-card">Campaign details coming soon.</div>'; return; }
-              var goal = Number(c.goalAmount || c.goal || (c.goalCents ? Number(c.goalCents)/100 : 0));
-              var raised = Number(c.totalReceivedCents ? Number(c.totalReceivedCents)/100 : c.totalPledgedCents ? Number(c.totalPledgedCents)/100 : c.totalPledged || c.totalRaised || 0);
-              var pct = goal > 0 ? Math.min(100, Math.round((raised / goal) * 100)) : 0;
-              var giveHref = safeHref(c.churchCenterUrl);
-              el.innerHTML = '<div class="s-card" style="display:grid;gap:16px">' +
-                '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h3 class="s-h3" style="margin:0;font-size:1.35rem">'+esc(c.title||c.name||'Campaign')+'</h3>' +
-                (goal > 0 ? '<strong style="color:var(--primary)">$'+raised.toLocaleString()+' raised of $'+goal.toLocaleString()+' ('+pct+'%)</strong>' : '') + '</div>' +
-                (goal > 0 ? '<div class="s-progress-track"><div class="s-progress-fill" style="width:'+pct+'%"></div></div>' : '') +
-                (c.description ? '<p class="s-muted" style="margin:0">'+esc(c.description)+'</p>' : '') +
-                (giveHref !== '#' ? '<div><a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(giveHref)+'">Give Toward Campaign &#8599;</a></div>' : '') +
-                '</div>';
+
+              var palettes = {
+                indigo: { p: '#4f46e5', e: '#818cf8', pl: 'rgba(99,102,241,.42)' },
+                blue: { p: '#2563eb', e: '#60a5fa', pl: 'rgba(59,130,246,.42)' },
+                emerald: { p: '#059669', e: '#34d399', pl: 'rgba(16,185,129,.38)' },
+                amber: { p: '#d97706', e: '#fbbf24', pl: 'rgba(245,158,11,.38)' },
+                rose: { p: '#e11d48', e: '#fb7185', pl: 'rgba(244,63,94,.38)' },
+                violet: { p: '#7c3aed', e: '#a78bfa', pl: 'rgba(139,92,246,.42)' }
+              };
+              var validGs = { progress_bar:1, thermometer:1, radial_gauge:1, card_hero:1, minimal:1 };
+              var rawGs = String(cfg.graphicStyle || 'auto');
+              var gs = (rawGs !== 'auto' && validGs[rawGs]) ? rawGs : (validGs[c.graphicStyle] ? c.graphicStyle : 'progress_bar');
+              var rawBasis = String(cfg.progressBasis || 'auto');
+              var basis = (rawBasis === 'both' || rawBasis === 'received' || rawBasis === 'pledged') ? rawBasis : ((c.progressBasis === 'received' || c.progressBasis === 'pledged') ? c.progressBasis : 'both');
+              var rawCol = String(cfg.colorTheme || 'auto');
+              var colKey = rawCol === 'auto' ? (palettes[c.colorTheme] ? c.colorTheme : (viewMode === 'studio_native' ? 'site' : 'indigo')) : rawCol;
+              var pal = palettes[colKey] || null;
+              var accP = pal ? pal.p : 'var(--primary)';
+              var accE = pal ? pal.e : 'var(--primary)';
+              var plTrack = pal ? pal.pl : 'rgba(99,102,241,.38)';
+
+              var pBg = bgInfo(cfg);
+              var hasCardBg = Boolean(pBg && pBg.placement === 'card');
+              var isCampaignCard = viewMode === 'campaign_card' && !hasCardBg;
+              var rawTm = String(cfg.themeMode || 'auto');
+              var tm = (rawTm === 'light' || rawTm === 'dark' || rawTm === 'site') ? rawTm : (viewMode === 'studio_native' ? 'site' : (c.themeMode === 'dark' || c.theme === 'dark' ? 'dark' : 'light'));
+              var isDarkCard = isCampaignCard && tm === 'dark';
+              var useLight = hasCardBg ? !pBg.isLight : (isDarkCard || (!isCampaignCard && gs === 'card_hero'));
+              var fgCol = hasCardBg ? (useLight ? '#fff' : '#0f172a') : (isDarkCard ? '#f8fafc' : (isCampaignCard ? '#0f172a' : (gs === 'card_hero' ? '#fff' : 'var(--text)')));
+              var mutCol = useLight ? 'rgba(255,255,255,.82)' : (hasCardBg ? '#334155' : (isCampaignCard ? '#64748b' : 'var(--muted)'));
+              var accCol = (hasCardBg || (!isCampaignCard && gs === 'card_hero')) ? (useLight ? '#fff' : accP) : accP;
+              var trkCol = useLight ? 'rgba(255,255,255,.22)' : (isCampaignCard ? '#e2e8f0' : 'var(--surface-alt)');
+              var filCol = (hasCardBg || (!isCampaignCard && gs === 'card_hero')) ? (useLight ? '#fff' : accP) : ('linear-gradient(90deg,' + accP + ',' + accE + ')');
+
+              var goal = Number(c.goalCents != null ? Number(c.goalCents)/100 : (c.goalAmount || c.goal || 0));
+              var recv = Number(c.totalReceivedCents != null ? Number(c.totalReceivedCents)/100 : (c.totalRaised || 0));
+              var pldg = Number(c.totalPledgedCents != null ? Number(c.totalPledgedCents)/100 : (c.totalPledged || 0));
+              var rPctEx = goal > 0 ? (recv / goal) * 100 : 0;
+              var pPctEx = goal > 0 ? (pldg / goal) * 100 : 0;
+              var rPct = Math.min(100, Math.max(0, Math.round(rPctEx)));
+              var pPct = Math.min(100, Math.max(0, Math.round(pPctEx)));
+              var rPctStr = goal > 0 ? rPctEx.toFixed(1) : '0';
+              var pPctStr = goal > 0 ? pPctEx.toFixed(1) : '0';
+              var showRecv = basis !== 'pledged';
+              var showPldg = basis !== 'received';
+              var isPldgPri = basis === 'pledged' || (recv === 0 && pldg > 0 && basis !== 'received');
+              var priAmt = isPldgPri ? pldg : recv;
+              var priPctStr = isPldgPri ? pPctStr : rPctStr;
+              var priLbl = isPldgPri ? 'Pledged' : 'Given';
+
+              var customGiveUrl = pledgeSafeHref(cfg.givingButtonUrl) || pledgeSafeHref(c.givingButtonUrl);
+              var giveHref = customGiveUrl || pledgeSafeHref(c.churchCenterUrl);
+              var showGive = (typeof cfg.showGivingButton === 'boolean' ? cfg.showGivingButton : c.showGivingButton !== false) && Boolean(giveHref);
+              var gBtnText = cfg.givingButtonText || c.givingButtonText || 'Give Toward Campaign';
+              var pBtnText = cfg.pledgeButtonText || c.pledgeButtonText || 'Make a Faith Pledge';
+              var allowPledge = (typeof cfg.allowOnlinePledging === 'boolean' ? cfg.allowOnlinePledging : c.allowOnlinePledging !== false) && Boolean(c.id || cfg.campaignId);
+              var rawGMode = (cfg.givingEmbedMode === 'modal' || cfg.givingEmbedMode === 'direct_link') ? cfg.givingEmbedMode : (c.givingEmbedMode || 'modal');
+              var gMode = (customGiveUrl && !/churchcenter\.com/i.test(customGiveUrl)) ? 'direct_link' : rawGMode;
+              if (showGive && gMode === 'modal' && !document.querySelector('script[src="https://js.churchcenter.com/modal/v1"]')) {
+                var ccSc = document.createElement('script'); ccSc.src = 'https://js.churchcenter.com/modal/v1'; ccSc.async = true; document.head.appendChild(ccSc);
+              }
+
+              var blockBtns = sanitizeBtns(cfg.customButtons);
+              var campBtns = sanitizeBtns(c.customButtons);
+              var customBtns = blockBtns.length ? blockBtns : (cfg.hideCampaignCustomButtons ? [] : campBtns);
+              var btnItems = customBtns.filter(function(b){ return b.style !== 'link'; });
+              var linkItems = customBtns.filter(function(b){ return b.style === 'link'; });
+
+              var pledgeBtnHtml = allowPledge
+                ? '<button type="button" class="s-btn s-pledge-toggle" style="' + ((useLight && !isDarkCard) ? 'background:#fff;color:#0f172a' : ('background:' + accP + ';color:#fff')) + '">&#9829; ' + esc(pBtnText) + '</button>'
+                : '';
+              var giveBtnHtml = showGive
+                ? (gMode === 'modal'
+                  ? '<a class="s-btn" data-open-in-church-center-modal="true" style="background:' + (isDarkCard ? '#334155' : '#0f172a') + ';color:#fff" href="' + esc(giveHref) + '">' + esc(gBtnText) + '</a>'
+                  : '<a class="s-btn" style="background:' + (isDarkCard ? '#334155' : '#0f172a') + ';color:#fff" ' + (/^https?:\/\//i.test(giveHref) ? 'target="_blank" rel="noopener noreferrer" ' : '') + 'href="' + esc(giveHref) + '">' + esc(gBtnText) + (/^https?:\/\//i.test(giveHref) ? ' &#8599;' : ' &rarr;') + '</a>')
+                : '';
+              var extraBtnsHtml = btnItems.map(function(b){
+                var st = b.style === 'primary'
+                  ? ((useLight && !isDarkCard) ? 'background:#fff;color:#0f172a' : ('background:' + accP + ';color:#fff'))
+                  : b.style === 'secondary'
+                  ? (useLight ? 'background:rgba(255,255,255,.16);color:#fff' : 'background:var(--surface-alt);color:var(--text)')
+                  : (useLight ? 'border:1.5px solid rgba(255,255,255,.65);color:#fff;background:transparent' : 'border:1.5px solid var(--border);color:' + fgCol + ';background:transparent');
+                return '<a class="s-btn" style="' + st + '" ' + (b.openInNewTab ? 'target="_blank" rel="noopener noreferrer" ' : '') + 'href="' + esc(b.href) + '">' + esc(b.label) + (b.openInNewTab ? ' &#8599;' : ' &rarr;') + '</a>';
+              }).join('');
+              var extraLinksHtml = linkItems.length
+                ? '<div style="display:flex;flex-wrap:wrap;gap:16px;margin-top:10px">' + linkItems.map(function(b){
+                    return '<a style="font-size:.82rem;font-weight:700;color:' + accCol + ';text-decoration:underline;text-underline-offset:4px" ' + (b.openInNewTab ? 'target="_blank" rel="noopener noreferrer" ' : '') + 'href="' + esc(b.href) + '">' + esc(b.label) + (b.openInNewTab ? ' &#8599;' : ' &rarr;') + '</a>';
+                  }).join('') + '</div>'
+                : '';
+              var actionBar = (pledgeBtnHtml || giveBtnHtml || extraBtnsHtml || extraLinksHtml)
+                ? '<div style="margin-top:16px">' + ((pledgeBtnHtml || giveBtnHtml || extraBtnsHtml) ? '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' + pledgeBtnHtml + giveBtnHtml + extraBtnsHtml + '</div>' : '') + extraLinksHtml + '</div>'
+                : '';
+
+              var descTxt = c.description ? String(c.description).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+              var campTitle = c.headline || c.title || c.name || 'Campaign';
+              var showDates = cfg.showDates !== false;
+              var showCountdown = cfg.showCountdown !== false;
+              var showBanner = cfg.showBanner !== false;
+              var showMilestones = cfg.showMilestones !== false;
+              var milestones = (showMilestones && gs !== 'minimal' && Array.isArray(c.milestones)) ? c.milestones : [];
+              var milestonesHtml = milestones.length
+                ? '<div style="margin-top:18px"><div style="font-size:.7rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:' + mutCol + ';margin-bottom:8px">Campaign Milestones</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">' +
+                  milestones.map(function(m, idx){
+                    var amt = parseFloat(m.amount) || 0;
+                    var reached = Math.max(pldg, recv) >= amt && amt > 0;
+                    return '<div style="padding:10px 12px;border-radius:12px;border:1px solid ' + (reached ? 'rgba(16,185,129,.45)' : (useLight ? 'rgba(255,255,255,.2)' : 'var(--border)')) + ';background:' + (reached ? 'rgba(16,185,129,.12)' : (useLight ? 'rgba(255,255,255,.08)' : 'var(--surface-alt)')) + ';display:flex;align-items:center;gap:10px"><span style="width:24px;height:24px;border-radius:8px;background:' + (reached ? '#10b981' : 'rgba(148,163,184,.3)') + ';color:#fff;display:flex;align-items:center;justify-content:center;font-size:.75rem;flex-shrink:0">&#10003;</span><div style="min-width:0"><strong style="display:block;font-size:.8rem;color:' + fgCol + '">' + esc(m.title || ('Milestone ' + (idx+1))) + '</strong><small style="color:' + mutCol + '">$' + amt.toLocaleString() + '</small></div></div>';
+                  }).join('') + '</div></div>'
+                : '';
+
+              var fmtDate = function(v){ if(!v) return ''; var m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? (m[2]+'/'+m[3]+'/'+m[1].slice(-2)) : ''; };
+              var dateStr = (showDates && (c.startDate || c.endDate || c.startsAt || c.endsAt)) ? ((fmtDate(c.startDate || c.startsAt) || 'Open') + ' \u2192 ' + (fmtDate(c.endDate || c.endsAt) || 'Ongoing')) : '';
+              var endRaw = c.endDate || c.endsAt || '';
+              var cdHtml = (showCountdown && endRaw) ? '<span class="s-pledge-cd" data-end="' + esc(endRaw) + '" style="font-family:monospace;font-weight:800;font-size:.72rem;padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.38);color:#fcd34d;border:1px solid rgba(255,255,255,.15)"></span>' : '';
+
+              var graphicHtml = '';
+              if (gs === 'minimal') {
+                graphicHtml = '<div style="display:grid;gap:10px"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-weight:700;font-size:.92rem;color:' + fgCol + '"><span>' + esc(campTitle) + '</span>' + (goal > 0 ? '<span style="color:' + accCol + '">$' + Math.round(priAmt).toLocaleString() + ' / $' + Math.round(goal).toLocaleString() + ' (' + priPctStr + '%)</span>' : '') + '</div>' +
+                  (goal > 0 ? '<div style="position:relative;height:12px;border-radius:999px;background:' + trkCol + ';overflow:hidden">' + (showPldg && pPct > 0 ? '<div style="position:absolute;inset:0 auto 0 0;width:' + Math.max(4, pPct) + '%;background:' + (basis === 'pledged' ? filCol : plTrack) + ';border-radius:999px"></div>' : '') + (showRecv && rPct > 0 ? '<div style="position:relative;height:100%;width:' + Math.max(4, rPct) + '%;background:' + filCol + ';border-radius:999px"></div>' : '') + '</div>' : '') + actionBar + '</div>';
+              } else if (gs === 'thermometer') {
+                var pY = 170 - (Math.min(100, pPct) / 100) * 140;
+                var pH = (Math.min(100, pPct) / 100) * 140 + 10;
+                var rY = 170 - (Math.min(100, rPct) / 100) * 140;
+                var rH = (Math.min(100, rPct) / 100) * 140 + 10;
+                graphicHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:28px"><div style="width:110px;height:240px;flex-shrink:0"><svg viewBox="0 0 100 240" style="width:100%;height:100%"><rect x="35" y="20" width="30" height="160" rx="15" fill="' + trkCol + '" /><circle cx="50" cy="195" r="30" fill="' + trkCol + '" /><circle cx="50" cy="195" r="24" fill="' + (basis==='pledged'?'#6366f1':'#10b981') + '" />' +
+                  (showPldg && pPct > 0 ? '<rect x="40" y="' + pY + '" width="20" height="' + pH + '" rx="10" fill="#6366f1" opacity="' + (basis==='pledged'?'1':'0.55') + '" />' : '') +
+                  (showRecv && rPct > 0 ? '<rect x="40" y="' + rY + '" width="20" height="' + rH + '" rx="10" fill="#10b981" />' : '') +
+                  '</svg></div><div style="flex:1;min-width:220px">' + (!isCampaignCard ? '<h3 class="s-h3" style="margin:0 0 6px;font-size:1.35rem;color:' + fgCol + '">' + esc(campTitle) + '</h3>' : '') +
+                  '<div style="font-size:.7rem;font-weight:800;text-transform:uppercase;color:' + accCol + '">' + (basis==='pledged'?'Total Pledged Toward Goal':'Total Given Toward Fund') + '</div>' +
+                  '<div style="font-size:2.1rem;font-weight:900;color:' + fgCol + ';line-height:1.1;margin:4px 0 8px">$' + Math.round(priAmt).toLocaleString() + '</div>' +
+                  '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:.78rem;font-weight:700;margin-bottom:12px">' + (showRecv ? '<span style="padding:3px 9px;border-radius:8px;background:rgba(16,185,129,.15);color:#10b981">' + rPctStr + '% Given</span>' : '') + (showPldg ? '<span style="padding:3px 9px;border-radius:8px;background:rgba(99,102,241,.15);color:#6366f1">' + pPctStr + '% Pledged</span>' : '') + (goal > 0 ? '<span style="color:' + mutCol + '">Target: $' + Math.round(goal).toLocaleString() + '</span>' : '') + '</div>' +
+                  (!isCampaignCard && descTxt ? '<p style="color:' + mutCol + ';margin:0 0 10px">' + esc(descTxt) + '</p>' : '') + '</div></div>' + milestonesHtml + actionBar;
+              } else if (gs === 'radial_gauge') {
+                var pOff = 314.159 - (314.159 * pPct) / 100;
+                var rOff = 314.159 - (314.159 * rPct) / 100;
+                graphicHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:28px"><div style="position:relative;width:150px;height:150px;flex-shrink:0"><svg viewBox="0 0 120 120" style="width:100%;height:100%;transform:rotate(-90deg)"><circle cx="60" cy="60" r="50" fill="none" stroke="' + trkCol + '" stroke-width="12" />' +
+                  (showPldg ? '<circle cx="60" cy="60" r="50" fill="none" stroke="' + (basis==='pledged'?accP:plTrack) + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="314.159" stroke-dashoffset="' + pOff + '" />' : '') +
+                  (showRecv ? '<circle cx="60" cy="60" r="50" fill="none" stroke="' + (hasCardBg && useLight ? '#fff' : '#10b981') + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="314.159" stroke-dashoffset="' + rOff + '" />' : '') +
+                  '</svg><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><strong style="font-size:1.45rem;color:' + fgCol + '">' + priPctStr + '%</strong><small style="color:' + accCol + ';font-size:.66rem;text-transform:uppercase;font-weight:800">' + priLbl + '</small></div></div><div style="flex:1;min-width:220px">' + (!isCampaignCard ? '<h3 class="s-h3" style="margin:0 0 6px;font-size:1.35rem;color:' + fgCol + '">' + esc(campTitle) + '</h3>' : '') +
+                  '<div style="font-size:1.9rem;font-weight:900;color:' + accCol + '">$' + Math.round(priAmt).toLocaleString() + '</div>' +
+                  '<div style="display:flex;flex-wrap:wrap;gap:18px;margin-top:8px;font-size:.86rem">' + (showPldg && basis !== 'pledged' ? '<div><small style="display:block;color:' + mutCol + ';font-weight:700">PLEDGED (' + pPctStr + '%)</small><strong>$' + Math.round(pldg).toLocaleString() + '</strong></div>' : '') + (goal > 0 ? '<div><small style="display:block;color:' + mutCol + ';font-weight:700">GOAL</small><strong>$' + Math.round(goal).toLocaleString() + '</strong></div>' : '') + '<div><small style="display:block;color:' + mutCol + ';font-weight:700">PLEDGES</small><strong>' + (c.pledgeCount || 0) + '</strong></div></div>' +
+                  (!isCampaignCard && descTxt ? '<p style="color:' + mutCol + ';margin:10px 0 0">' + esc(descTxt) + '</p>' : '') + '</div></div>' + milestonesHtml + actionBar;
+              } else {
+                var kpiHtml = gs === 'card_hero'
+                  ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px">' +
+                    (showRecv ? '<div style="padding:14px;border-radius:14px;border:1px solid ' + (useLight ? 'rgba(255,255,255,.2)' : 'var(--border)') + ';background:' + (useLight ? 'rgba(255,255,255,.1)' : 'var(--surface-alt)') + ';text-align:center"><small style="display:block;font-weight:800;font-size:.68rem;color:' + mutCol + '">GIVEN (' + rPctStr + '%)</small><strong style="font-size:1.45rem;color:' + fgCol + '">$' + Math.round(recv).toLocaleString() + '</strong></div>' : '') +
+                    (showPldg ? '<div style="padding:14px;border-radius:14px;border:1px solid ' + (useLight ? 'rgba(255,255,255,.2)' : 'var(--border)') + ';background:' + (useLight ? 'rgba(255,255,255,.1)' : 'var(--surface-alt)') + ';text-align:center"><small style="display:block;font-weight:800;font-size:.68rem;color:' + mutCol + '">PLEDGED (' + pPctStr + '%)</small><strong style="font-size:1.45rem;color:' + fgCol + '">$' + Math.round(pldg).toLocaleString() + '</strong></div>' : '') +
+                    '<div style="padding:14px;border-radius:14px;border:1px solid ' + (useLight ? 'rgba(255,255,255,.2)' : 'var(--border)') + ';background:' + (useLight ? 'rgba(255,255,255,.1)' : 'var(--surface-alt)') + ';text-align:center"><small style="display:block;font-weight:800;font-size:.68rem;color:' + mutCol + '">GOAL &middot; ' + (c.pledgeCount || 0) + ' PLEDGES</small><strong style="font-size:1.45rem;color:' + fgCol + '">$' + Math.round(goal).toLocaleString() + '</strong></div></div>'
+                  : '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-bottom:12px"><div>' + (!isCampaignCard ? '<h3 class="s-h3" style="margin:0 0 4px;font-size:1.35rem;color:' + fgCol + '">' + esc(campTitle) + '</h3>' : '') +
+                    '<div style="font-size:1.65rem;font-weight:900;color:' + fgCol + '">' + (showRecv ? ('$' + Math.round(recv).toLocaleString() + ' <small style="font-size:.82rem;font-weight:600;color:' + mutCol + '">Given</small>') : '') + (showRecv && showPldg ? ' &middot; ' : '') + (showPldg ? ('<span style="color:' + accCol + '">$' + Math.round(pldg).toLocaleString() + '</span> <small style="font-size:.82rem;font-weight:600;color:' + mutCol + '">Pledged</small>') : '') + '</div></div><div style="display:flex;gap:14px;text-align:right">' + (showRecv ? '<div><strong style="font-size:1.15rem">' + rPctStr + '%</strong><small style="display:block;font-size:.66rem;color:' + mutCol + '">GIVEN</small></div>' : '') + (showPldg ? '<div><strong style="font-size:1.15rem;color:' + accCol + '">' + pPctStr + '%</strong><small style="display:block;font-size:.66rem;color:' + mutCol + '">PLEDGED</small></div>' : '') + '</div></div>';
+                graphicHtml = kpiHtml +
+                  (goal > 0 ? '<div style="position:relative;height:18px;border-radius:999px;background:' + trkCol + ';overflow:hidden;padding:2px">' + (showPldg && pPct > 0 ? '<div style="position:absolute;top:2px;bottom:2px;left:2px;width:calc(' + Math.max(4, pPct) + '% - 4px);background:' + (basis==='pledged'?filCol:plTrack) + ';border-radius:999px"></div>' : '') + (showRecv && rPct > 0 ? '<div style="position:relative;height:100%;width:' + Math.max(4, rPct) + '%;background:' + filCol + ';border-radius:999px"></div>' : '') + '</div><div style="display:flex;justify-content:space-between;font-size:.78rem;font-weight:700;color:' + mutCol + ';margin-top:6px"><span>' + (showRecv ? ('Given: $' + Math.round(recv).toLocaleString()) : '') + (showRecv && showPldg ? ' &middot; ' : '') + (showPldg ? ('Pledged: $' + Math.round(pldg).toLocaleString()) : '') + '</span><span>Goal: $' + Math.round(goal).toLocaleString() + '</span></div>' : '') +
+                  (!isCampaignCard && descTxt ? '<p style="color:' + mutCol + ';margin:14px 0 0">' + esc(descTxt) + '</p>' : '') + milestonesHtml + actionBar;
+              }
+
+              var pledgePanel = allowPledge
+                ? '<form class="s-card s-pledge-form" style="display:none;margin-top:16px;gap:10px;max-width:540px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label style="display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;font-size:.82rem;font-weight:700;cursor:pointer"><input type="radio" name="pledgeType" value="monthly" checked /> Monthly Pledge</label><label style="display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;font-size:.82rem;font-weight:700;cursor:pointer"><input type="radio" name="pledgeType" value="one_time" /> One-Time Gift</label></div>' +
+                  '<div class="s-pledge-monthly" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input type="number" min="1" step="1" name="monthlyAmount" value="100" placeholder="Monthly amount ($)" class="s-input" /><select name="durationMonths" class="s-input"><option value="6">6 months</option><option value="12" selected>12 months</option><option value="18">18 months</option><option value="24">24 months</option><option value="36">36 months</option></select></div>' +
+                  '<input type="number" min="1" step="1" name="amount" value="500" placeholder="Total pledge amount ($)" class="s-input s-pledge-onetime" style="display:none" />' +
+                  '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input required name="firstName" placeholder="First name *" class="s-input" /><input required name="lastName" placeholder="Last name *" class="s-input" /></div>' +
+                  '<input required type="email" name="email" placeholder="Email address *" class="s-input" />' +
+                  '<textarea rows="2" name="notes" placeholder="Notes (optional)" class="s-input"></textarea>' +
+                  '<div class="s-pledge-msg" style="font-size:.84rem;font-weight:700"></div><button type="submit" class="s-btn" style="justify-self:start;background:' + accP + ';color:#fff">Confirm Pledge</button></form>'
+                : '';
+
+              if (isCampaignCard) {
+                var heroImg = c.bannerUrl || c.imageUrl || '';
+                var heroHtml = (showBanner && gs !== 'minimal')
+                  ? '<div style="position:relative;overflow:hidden;min-height:' + (gs==='card_hero'?'240px':'190px') + ';display:flex;flex-direction:column;justify-content:flex-end;padding:28px;color:#fff;background:' + (heroImg ? '#0f172a' : ('linear-gradient(135deg,#0f172a 0%,' + accP + ' 140%)')) + '">' +
+                    (heroImg ? '<img src="' + esc(safeHref(heroImg)) + '" alt="' + esc(campTitle) + '" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.45" /><div style="position:absolute;inset:0;background:linear-gradient(to top,#020617,rgba(2,6,23,.55),rgba(2,6,23,.2))"></div>' : '') +
+                    '<div style="position:relative;z-index:1"><div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px"><span style="font-size:.7rem;font-weight:800;text-transform:uppercase;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22)">Pledge Campaign</span>' +
+                    (c.fundName ? '<span style="font-size:.72rem;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.4)">' + esc(c.fundName) + '</span>' : '') +
+                    (dateStr ? '<span style="font-size:.72rem;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.4)">' + esc(dateStr) + '</span>' : '') +
+                    cdHtml + '</div><h3 class="s-h2" style="color:#fff;margin:0 0 8px">' + esc(campTitle) + '</h3>' + (descTxt ? '<p style="margin:0;color:rgba(241,245,249,.9);max-width:640px;font-size:.94rem">' + esc(descTxt.slice(0, 260)) + '</p>' : '') + '</div></div>'
+                  : '';
+                el.innerHTML = '<div style="border-radius:var(--r-card);overflow:hidden;border:1px solid ' + (isDarkCard ? '#1e293b' : 'var(--border)') + ';background:' + (isDarkCard ? '#0f172a' : '#fff') + ';color:' + fgCol + ';box-shadow:0 16px 40px rgba(15,23,42,.12)">' + heroHtml + '<div style="padding:' + (gs==='minimal'?'20px 24px':'28px') + '">' + graphicHtml + '</div></div>' + pledgePanel;
+              } else {
+                var bgHtml = hasCardBg ? bgLayers(pBg, false) : '';
+                var cardBaseCls = (gs === 'card_hero' && !hasCardBg ? 's-banner' : 's-card') + (hasCardBg ? ' s-bg-host' : '');
+                var cardBgStyle = hasCardBg ? ('background:transparent;border-color:transparent;color:' + fgCol + ';') : (gs === 'card_hero' ? ('background:' + accP + ';color:#fff;text-align:left;') : '');
+                el.innerHTML = '<div class="' + cardBaseCls + '" style="' + cardBgStyle + (gs==='minimal'?'padding:18px 22px;':'') + '">' + bgHtml + '<div class="s-bg-inner">' + graphicHtml + '</div></div>' + pledgePanel;
+              }
+
+              // Live countdown ticker
+              var cdEl = el.querySelector('.s-pledge-cd');
+              if (cdEl) {
+                var rawE = cdEl.getAttribute('data-end') || '';
+                var tDate = /^\d{4}-\d{2}-\d{2}$/.test(rawE) ? new Date(rawE + 'T23:59:59') : new Date(rawE);
+                if (!isNaN(tDate.getTime())) {
+                  var tickCd = function(){
+                    var diff = tDate.getTime() - Date.now();
+                    if (diff <= 0) { cdEl.textContent = 'Campaign Ended'; return; }
+                    var sec = Math.floor(diff / 1000);
+                    var d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+                    cdEl.textContent = (d > 0 ? d + 'd ' : '') + h + 'h ' + String(m).padStart(2,'0') + 'm ' + String(s).padStart(2,'0') + 's';
+                  };
+                  tickCd();
+                  setInterval(tickCd, 1000);
+                }
+              }
+
+              // Pledge form toggle & Monthly/One-Time submission
+              var ptBtn = el.querySelector('.s-pledge-toggle');
+              var pForm = el.querySelector('.s-pledge-form');
+              if (ptBtn && pForm) {
+                ptBtn.onclick = function(){ var open = pForm.style.display === 'none'; pForm.style.display = open ? 'grid' : 'none'; if(open) pForm.scrollIntoView({behavior:'smooth',block:'nearest'}); };
+                var monBox = pForm.querySelector('.s-pledge-monthly');
+                var oneInp = pForm.querySelector('.s-pledge-onetime');
+                pForm.querySelectorAll('input[name="pledgeType"]').forEach(function(rad){
+                  rad.addEventListener('change', function(){
+                    var isMon = rad.value === 'monthly';
+                    if (monBox) monBox.style.display = isMon ? 'grid' : 'none';
+                    if (oneInp) oneInp.style.display = isMon ? 'none' : 'block';
+                  });
+                });
+                pForm.addEventListener('submit', function(ev){
+                  ev.preventDefault();
+                  var fd = new FormData(pForm), msg = pForm.querySelector('.s-pledge-msg'), subBtn = pForm.querySelector('button[type="submit"]');
+                  var pType = String(fd.get('pledgeType') || 'monthly');
+                  var mAmt = Math.max(1, Number(fd.get('monthlyAmount') || 100));
+                  var mDur = Math.max(1, Number(fd.get('durationMonths') || 12));
+                  var tot = pType === 'monthly' ? (mAmt * mDur) : Math.max(1, Number(fd.get('amount') || 0));
+                  if (subBtn) subBtn.disabled = true;
+                  fetch(API + '/api/public/pledge-campaign/' + encodeURIComponent(churchId) + '/' + encodeURIComponent(c.id || cfg.campaignId) + '/pledge', {
+                    method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({ firstName: fd.get('firstName'), lastName: fd.get('lastName'), email: fd.get('email'), pledgeType: pType, amount: String(tot), monthlyAmount: pType === 'monthly' ? mAmt : null, durationMonths: pType === 'monthly' ? mDur : null, notes: fd.get('notes') || '' })
+                  }).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); }).then(function(res){
+                    if (!res.ok || (res.j && res.j.error)) throw new Error((res.j && res.j.error) || 'Could not submit pledge');
+                    pForm.innerHTML = '<strong style="color:#059669">Thank you! Your faith pledge ($' + tot.toLocaleString() + ') has been recorded.</strong>';
+                  }).catch(function(err){
+                    if (msg) { msg.style.color = '#dc2626'; msg.textContent = (err && err.message) || 'Unable to submit pledge right now.'; }
+                    if (subBtn) subBtn.disabled = false;
+                  });
+                });
+              }
             }).catch(function(){ el.innerHTML = ''; });
         }
 
-        // 7. Newsletter Signup
+        // 7. Newsletter Signup (Card Banner OR Full-Width Section Photo)
         else if (type === 'tool_newsletter') {
-          el.innerHTML = '<form class="s-card" style="max-width:560px;margin:0 auto;display:flex;gap:10px;flex-wrap:wrap">' +
-            '<input required type="email" name="email" placeholder="Enter your email address" class="s-input" style="flex:1;min-width:200px" />' +
-            '<button class="s-btn s-btn-primary" type="submit">'+esc(cfg.buttonLabel||'Subscribe')+'</button></form>';
+          var nBg = bgInfo(cfg);
+          var nCardBg = Boolean(nBg && nBg.placement === 'card');
+          var nSecBg = Boolean(nBg && nBg.placement === 'section');
+          var nLight = Boolean(nBg && !nBg.isLight);
+          var nFg = nBg ? (nLight ? '#fff' : '#0f172a') : 'var(--text)';
+          var nMut = nLight ? 'rgba(255,255,255,.88)' : (nBg ? '#334155' : 'var(--muted)');
+          var nInpStyle = nLight ? 'background:rgba(255,255,255,.96);color:#0f172a;border-color:rgba(255,255,255,.4);' : '';
+          var nBoxCls = nSecBg ? '' : ('s-card' + (nCardBg ? ' s-bg-host' : ''));
+          var nBoxStyle = nSecBg ? ('max-width:720px;margin:0 auto;text-align:center;padding:24px 12px;color:'+nFg) : nCardBg ? ('max-width:720px;margin:0 auto;text-align:center;padding:44px 28px;background:transparent;border-color:transparent;color:'+nFg) : 'max-width:720px;margin:0 auto;text-align:center;padding:40px 28px';
+          el.innerHTML = '<div class="'+nBoxCls+'" style="'+nBoxStyle+'">' + bgLayers(nBg, false) + '<div class="s-bg-inner">' +
+            (cfg._heading ? '<h2 class="s-h2" style="color:'+nFg+';margin-bottom:8px">'+esc(cfg._heading)+'</h2>' : '') +
+            (cfg._subheading ? '<p style="color:'+nMut+';max-width:520px;margin:0 auto 22px;font-size:.94rem">'+esc(cfg._subheading)+'</p>' : '') +
+            '<form style="display:flex;gap:10px;flex-wrap:wrap;max-width:560px;margin:0 auto">' +
+              '<input type="text" name="name" placeholder="First name" class="s-input" style="flex:0 1 150px;'+nInpStyle+'" />' +
+              '<input required type="email" name="email" placeholder="Your email address" class="s-input" style="flex:1;min-width:200px;'+nInpStyle+'" />' +
+              '<button class="s-btn '+(nLight?'':'s-btn-primary')+'" style="'+(nLight?'background:#fff;color:#0f172a':'')+'" type="submit">'+esc(cfg.buttonLabel||'Subscribe')+'</button></form></div></div>';
           el.querySelector('form').addEventListener('submit', function(ev){
             ev.preventDefault();
             var fd = new FormData(ev.target);
             fetch(API + '/api/public/newsletter-widget/' + encodeURIComponent(churchId) + '/subscribe', {
               method: 'POST', headers: {'Content-Type':'application/json'},
-              body: JSON.stringify({ email: fd.get('email'), widgetId: cfg.widgetId || undefined })
-            }).then(function(){ el.innerHTML = '<div class="s-card" style="text-align:center"><strong>Subscribed!</strong> Watch your inbox for updates.</div>'; });
+              body: JSON.stringify({ name: fd.get('name') || '', email: fd.get('email'), widgetId: cfg.widgetId || undefined })
+            }).then(function(){
+              var inner = el.querySelector('.s-bg-inner');
+              if (inner) inner.innerHTML = '<strong style="color:'+nFg+'">Subscribed!</strong><p style="color:'+nMut+';margin:6px 0 0">Watch your inbox for updates.</p>';
+            });
           });
         }
 
@@ -2589,20 +3593,30 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var watchUrl = safeHref(cfg.streamUrl || (st && st.watchUrl) || cfg._youtubeUrl || '/sermons');
               var offHref = safeHref(cfg.offlineHref || '/sermons');
               if (offHref.startsWith('/') && cfg._basePrefix) offHref = cfg._basePrefix + offHref;
-              var boxStyle = isLive ? 'background:#991b1b;color:#fff;border-color:#dc2626' : (cfg._variant === 'accent' ? 'background:var(--primary);color:#fff;border-color:transparent' : '');
-              el.innerHTML = '<div class="s-card" style="'+boxStyle+';display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;padding:32px">' +
+              var lBg = bgInfo(cfg);
+              var lCardBg = Boolean(lBg && lBg.placement === 'card');
+              var lSecBg = Boolean(lBg && lBg.placement === 'section');
+              var lLight = lBg ? !lBg.isLight : (isLive || cfg._variant === 'accent');
+              var lFg = lLight ? '#fff' : (lBg ? '#0f172a' : 'var(--text)');
+              var boxCls = lSecBg ? '' : ('s-card' + (lCardBg ? ' s-bg-host' : ''));
+              var boxStyle = lSecBg
+                ? ('padding:16px 0;color:'+lFg)
+                : lCardBg
+                ? ('background:transparent;border-color:'+(isLive?'#dc2626':'transparent')+';color:'+lFg+';padding:32px')
+                : (isLive ? 'background:#991b1b;color:#fff;border-color:#dc2626;padding:32px' : (cfg._variant === 'accent' ? 'background:var(--primary);color:#fff;border-color:transparent;padding:32px' : 'padding:32px'));
+              el.innerHTML = '<div class="'+boxCls+'" style="'+boxStyle+'">' + bgLayers(lBg, isLive) + '<div class="s-bg-inner" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px">' +
                 '<div style="max-width:600px">' +
-                  (isLive ? '<span class="s-live-pill"><span class="s-live-dot"></span> LIVE NOW</span>' : '<div class="s-eyebrow" style="'+(cfg._variant==='accent'?'color:#fff;opacity:.85':'')+'">'+esc(cfg._eyebrow||'Worship Online')+'</div>') +
-                  '<h2 class="s-h2" style="margin:8px 0;'+(isLive||cfg._variant==='accent'?'color:#fff':'')+'">'+esc((isLive && st && st.liveTitle) || cfg._heading || 'Join Us Live This Sunday')+'</h2>' +
-                  (cfg._subheading ? '<p style="margin:0;opacity:.9">'+esc(cfg._subheading)+'</p>' : '') +
-                  (!isLive && nextSvc ? '<p style="margin:10px 0 0;font-size:.82rem;font-weight:700;opacity:.88">Next Gathering: '+esc(nextSvc.day)+' at '+esc(nextSvc.timeText)+' — '+esc(nextSvc.label)+'</p>' : '') +
+                  (isLive ? '<span class="s-live-pill"><span class="s-live-dot"></span> LIVE NOW</span>' : '<div class="s-eyebrow" style="'+(lLight?'color:#fff;opacity:.85':'')+'">'+esc(cfg._eyebrow||'Worship Online')+'</div>') +
+                  '<h2 class="s-h2" style="margin:8px 0;color:'+lFg+'">'+esc((isLive && st && st.liveTitle) || cfg._heading || 'Join Us Live This Sunday')+'</h2>' +
+                  (cfg._subheading ? '<p style="margin:0;opacity:.9;color:'+lFg+'">'+esc(cfg._subheading)+'</p>' : '') +
+                  (!isLive && nextSvc ? '<p style="margin:10px 0 0;font-size:.82rem;font-weight:700;opacity:.88;color:'+lFg+'">Next Gathering: '+esc(nextSvc.day)+' at '+esc(nextSvc.timeText)+' — '+esc(nextSvc.label)+'</p>' : '') +
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:14px">' +
                   (!isLive && nextSvc && cfg.showCountdown !== false ? '<div class="s-live-cd"></div>' : '') +
                   (isLive && st && st.liveVideoId
                     ? '<button type="button" class="s-btn" style="background:#fff;color:#0f172a" data-yt-play="'+esc(st.liveVideoId)+'" data-yt-title="'+esc(st.liveTitle||'Live Service')+'" data-yt-url="'+esc(watchUrl)+'">&#9654; '+esc(cfg.liveLabel||'Watch Live Now')+'</button>'
-                    : '<a class="s-btn '+(isLive||cfg._variant==='accent'?'':'s-btn-primary')+'" style="'+(isLive||cfg._variant==='accent'?'background:#fff;color:#0f172a':'')+'" href="'+esc(isLive?watchUrl:offHref)+'"'+((isLive?watchUrl:offHref).startsWith('http')?' target="_blank" rel="noopener noreferrer"':'')+'>&#9654; '+esc(isLive?(cfg.liveLabel||'Watch Live Now'):(cfg.offlineLabel||'Watch Recent Sermons'))+'</a>') +
-                '</div></div>';
+                    : '<a class="s-btn '+(lLight?'':'s-btn-primary')+'" style="'+(lLight?'background:#fff;color:#0f172a':'')+'" href="'+esc(isLive?watchUrl:offHref)+'"'+((isLive?watchUrl:offHref).startsWith('http')?' target="_blank" rel="noopener noreferrer"':'')+'>&#9654; '+esc(isLive?(cfg.liveLabel||'Watch Live Now'):(cfg.offlineLabel||'Watch Recent Sermons'))+'</a>') +
+                '</div></div></div>';
               if (!isLive && nextSvc && cfg.showCountdown !== false) {
                 var cdBox = el.querySelector('.s-live-cd');
                 function tickLive(){ if(cdBox) cdBox.innerHTML = countdownHtml(fmtCountdown(nextSvc.target.getTime()-Date.now())); }
@@ -2666,10 +3680,14 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
 
         // 15. Sermon Podcast Audio Feed Player
         else if (type === 'tool_podcast') {
-          var rss = String(cfg.rssFeedUrl || cfg._fallbackRss || '').trim();
+          var fbPod = String(cfg._fallbackRss || '').trim();
+          var fbIsDir = /podcasts\.apple\.com|open\.spotify\.com/i.test(fbPod);
+          var rss = String(cfg.rssFeedUrl || (!fbIsDir ? fbPod : '')).trim();
+          var appleHref = String(cfg.applePodcastsUrl || (/podcasts\.apple\.com/i.test(fbPod) ? fbPod : '')).trim();
+          var spotifyHref = String(cfg.spotifyUrl || (/open\.spotify\.com/i.test(fbPod) ? fbPod : '')).trim();
           var badges = [
-            cfg.applePodcastsUrl ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(cfg.applePodcastsUrl))+'">Apple Podcasts &#8599;</a>' : '',
-            cfg.spotifyUrl ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(cfg.spotifyUrl))+'">Spotify &#8599;</a>' : '',
+            appleHref ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(appleHref))+'">Apple Podcasts &#8599;</a>' : '',
+            spotifyHref ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(spotifyHref))+'">Spotify &#8599;</a>' : '',
             rss ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(rss))+'">RSS Feed &#8599;</a>' : ''
           ].filter(Boolean).join('');
           if (!rss) { el.innerHTML = (badges?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">'+badges+'</div>':'') + '<div class="s-card">Podcast RSS feed coming soon.</div>'; return; }

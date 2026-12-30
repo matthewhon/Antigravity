@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { Menu, X, Heart, ArrowRight, ChevronDown } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
+import { hasHomeInNavigation } from '../../shared/siteNavigation';
 import type { SiteBrandConfig, SiteChurchInfo, SiteNavItem, SiteThemeId } from '../../types/siteBuilder';
 
 interface SiteHeaderProps {
@@ -151,7 +152,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
         onClick={e => handleClick(e, item.href, item.isExternal)}
         target={item.isExternal ? '_blank' : undefined}
         rel={item.isExternal ? 'noopener noreferrer' : undefined}
-        className={`font-semibold transition hover:opacity-75 ${extraClass} ${
+        className={`font-semibold whitespace-nowrap transition hover:opacity-75 ${extraClass} ${
           isActive ? 'underline underline-offset-4' : ''
         }`}
         style={isActive && hv === 'dark_full' ? { color: 'var(--site-accent)' } : undefined}
@@ -160,6 +161,8 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
       </a>
     );
   };
+
+  const hasHomeNavItem = hasHomeInNavigation(navigation);
 
   const renderMobileDrawer = () =>
     mobileOpen ? (
@@ -171,9 +174,16 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           borderColor: 'var(--site-border)',
         }}
       >
-        <a href="/" onClick={e => handleClick(e, '/')} className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10">
-          Home
-        </a>
+        {!hasHomeNavItem && (
+          <a
+            href="/"
+            aria-current={activeSlug === '/' ? 'page' : undefined}
+            onClick={e => handleClick(e, '/')}
+            className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
+          >
+            Home
+          </a>
+        )}
         {navigation.map(item => {
           const hasChildren = Array.isArray(item.children) && item.children.length > 0;
           if (hasChildren) {
@@ -182,7 +192,13 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 <div className="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wider opacity-70">{item.label}</div>
                 <div className="pl-3 space-y-1 border-l border-current/20 ml-3">
                   {item.children!.map(child => (
-                    <a key={child.id} href={child.href} onClick={e => handleClick(e, child.href, child.isExternal)} className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10">
+                    <a
+                      key={child.id}
+                      href={child.href}
+                      aria-current={!child.isExternal && activeSlug === child.href ? 'page' : undefined}
+                      onClick={e => handleClick(e, child.href, child.isExternal)}
+                      className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
+                    >
                       {child.label}
                     </a>
                   ))}
@@ -194,6 +210,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             <a
               key={item.id}
               href={item.href}
+              aria-current={!item.isExternal && activeSlug === item.href ? 'page' : undefined}
               onClick={e => handleClick(e, item.href, item.isExternal)}
               target={item.isExternal ? '_blank' : undefined}
               rel={item.isExternal ? 'noopener noreferrer' : undefined}
