@@ -71,9 +71,9 @@ import {
   MapPin,
   Phone,
 } from 'lucide-react';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
-import { db, storage } from '../../services/firebase';
+import { auth, db, storage } from '../../services/firebase';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
 import { MAX_SITE_CUSTOM_CODE_LENGTH } from '../../shared/siteValidation';
 import {
@@ -356,7 +356,23 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     blockId: string; // '__logo__' when picking site logo
     targetPath: string;
   } | null>(null);
-  const [tenantImages, setTenantImages] = useState<Array<{ id: string; name: string; url: string }>>([]);
+  const [tenantImages, setTenantImages] = useState<
+    Array<{
+      id: string;
+      name: string;
+      url: string;
+      thumbnailUrl?: string;
+      folder?: string;
+      albumId?: string;
+      albumName?: string;
+      eventName?: string;
+      tags?: string[];
+      createdAt?: number;
+    }>
+  >([]);
+  const [loadingMedia, setLoadingMedia] = useState(false);
+  const [mediaSearch, setMediaSearch] = useState('');
+  const [mediaGroupFilter, setMediaGroupFilter] = useState<string>('all');
   const [mediaUrlInput, setMediaUrlInput] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
@@ -610,19 +626,105 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const handleOpenMediaPicker = async (blockId: string, targetPath: string) => {
     setMediaPickerTarget({ blockId, targetPath });
     setMediaUrlInput('');
+    setMediaSearch('');
+    setMediaGroupFilter('all');
+    setLoadingMedia(true);
     try {
-      const q = query(collection(db, 'tenant_files'), where('churchId', '==', churchId));
-      const snap = await getDocs(q);
-      const imgs = snap.docs
-        .map(d => ({ id: d.id, ...(d.data() as any) }))
-        .filter((f: any) => f.url && (!f.mimeType || String(f.mimeType).startsWith('image/')))
-        .slice(0, 40)
-        .map((f: any) => ({ id: f.id, name: f.name || 'Image', url: f.url }));
-      setTenantImages(imgs);
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch(
+        `/api/site-builder/media?churchId=${encodeURIComponent(churchId)}`,
+        { headers }
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data?.images)) {
+          setTenantImages(data.images);
+          return;
+        }
+      }
+      throw new Error('Fallback to Firestore tenantFiles');
     } catch {
-      setTenantImages([]);
+      // Fallback: read directly from canonical `tenantFiles` collection (permitted by Firestore rules)
+      try {
+        const q = query(collection(db, 'tenantFiles'), where('churchId', '==', churchId));
+        const snap = await getDocs(q);
+        const imageExtRe = /\.(jpe?g|png|gif|webp|avif|svg|bmp|tiff?)$/i;
+        const imgs = snap.docs
+          .map(d => ({ id: d.id, ...(d.data() as any) }))
+          .filter((f: any) => {
+            if (f.approvalStatus === 'rejected' || f.approvalStatus === 'pending') return false;
+            const fileUrl = String(f.publicUrl || f.url || '').trim();
+            if (!fileUrl) return false;
+            const mime = String(f.mimeType || '').toLowerCase();
+            const fileName = String(f.originalName || f.name || '');
+            if (mime.startsWith('image/')) return true;
+            if (mime.startsWith('video/') || mime.startsWith('audio/') || mime === 'application/pdf') return false;
+            return imageExtRe.test(fileName);
+          })
+          .sort((a: any, b: any) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+          .slice(0, 500)
+          .map((f: any) => {
+            const fileUrl = String(f.publicUrl || f.url);
+            return {
+              id: f.id,
+              name: String(f.originalName || f.name || 'Image'),
+              url: fileUrl,
+              thumbnailUrl: f.thumbnailUrl || fileUrl,
+              folder: f.folder ? String(f.folder) : undefined,
+              albumId: f.albumId ? String(f.albumId) : undefined,
+              eventName: f.eventName ? String(f.eventName) : undefined,
+              tags: Array.isArray(f.tags) ? f.tags : undefined,
+              createdAt: Number(f.createdAt) || 0,
+            };
+          });
+        setTenantImages(imgs);
+      } catch {
+        setTenantImages([]);
+      }
+    } finally {
+      setLoadingMedia(false);
     }
   };
+
+  const mediaGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const img of tenantImages) {
+      const group = img.albumName || img.folder || 'General Files';
+      counts.set(group, (counts.get(group) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([label, count]) => ({ label, count }));
+  }, [tenantImages]);
+
+  const filteredTenantImages = useMemo(() => {
+    const q = mediaSearch.trim().toLowerCase();
+    return tenantImages.filter(img => {
+      const group = img.albumName || img.folder || 'General Files';
+      if (mediaGroupFilter !== 'all' && group !== mediaGroupFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        img.name,
+        img.folder,
+        img.albumName,
+        img.eventName,
+        ...(img.tags || []),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [tenantImages, mediaSearch, mediaGroupFilter]);
+
+  useEffect(() => {
+    if (!mediaPickerTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMediaPickerTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mediaPickerTarget]);
 
   const applyPickedImageUrl = (url: string) => {
     if (!mediaPickerTarget || !url.trim()) return;
@@ -671,6 +773,42 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
         task.on('state_changed', undefined, reject, () => resolve());
       });
       const url = await getDownloadURL(ref);
+
+      // Register in `tenantFiles` so Website Studio uploads also appear in the Files area & future pickers
+      const fileId = `site_up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const createdAt = Date.now();
+      setDoc(
+        doc(db, 'tenantFiles', fileId),
+        {
+          id: fileId,
+          churchId,
+          uploaderUid: auth.currentUser?.uid || 'website_studio',
+          originalName: file.name,
+          mimeType: file.type || 'image/jpeg',
+          sizeBytes: file.size,
+          publicUrl: url,
+          thumbnailUrl: url,
+          gcsPath: path,
+          folder: 'Website Studio',
+          tags: ['website-studio'],
+          approvalStatus: 'approved',
+          uploadSource: 'team',
+          createdAt,
+        },
+        { merge: true }
+      ).catch(() => {});
+      setTenantImages(prev => [
+        {
+          id: fileId,
+          name: file.name,
+          url,
+          thumbnailUrl: url,
+          folder: 'Website Studio',
+          createdAt,
+        },
+        ...prev,
+      ]);
+
       applyPickedImageUrl(url);
       showToast('Photo uploaded and placed on page');
     } catch (err: any) {
@@ -2946,20 +3084,26 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
         <div
           role="dialog"
           aria-modal="true"
+          aria-label="Choose or Upload Church Photo"
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setMediaPickerTarget(null)}
         >
           <div
-            className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            className="w-full max-w-3xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]"
             onClick={e => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
               <h3 className="text-sm font-bold">Choose or Upload Church Photo</h3>
-              <button type="button" onClick={() => setMediaPickerTarget(null)}>
+              <button
+                type="button"
+                aria-label="Close photo picker"
+                onClick={() => setMediaPickerTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
                 <X size={16} />
               </button>
             </div>
-            <div className="p-5 space-y-4 max-h-[75dvh] overflow-y-auto">
+            <div className="p-5 space-y-4 overflow-y-auto flex-1">
               <div className="flex flex-col sm:flex-row gap-2">
                 <label className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer shrink-0">
                   {uploadingMedia ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
@@ -2992,26 +3136,95 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                 </div>
               </div>
 
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  Church Media Library &amp; Scanned Imports ({tenantImages.length})
+              <div className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Church Files, Albums &amp; Website Imports ({filteredTenantImages.length}
+                    {filteredTenantImages.length !== tenantImages.length ? ` of ${tenantImages.length}` : ''})
+                  </div>
+                  {tenantImages.length > 0 && (
+                    <div className="relative sm:w-64">
+                      <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="search"
+                        value={mediaSearch}
+                        onChange={e => setMediaSearch(e.target.value)}
+                        placeholder="Search files, albums, folders..."
+                        aria-label="Search church photos"
+                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      />
+                    </div>
+                  )}
                 </div>
-                {tenantImages.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-6 text-center">
-                    No photos in your media library yet. Upload one above or run an AI site scan!
+
+                {mediaGroups.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setMediaGroupFilter('all')}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                        mediaGroupFilter === 'all'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                      }`}
+                    >
+                      All Photos ({tenantImages.length})
+                    </button>
+                    {mediaGroups.slice(0, 12).map(g => (
+                      <button
+                        key={g.label}
+                        type="button"
+                        onClick={() => setMediaGroupFilter(g.label)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                          mediaGroupFilter === g.label
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                        }`}
+                      >
+                        {g.label} ({g.count})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {loadingMedia ? (
+                  <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-500">
+                    <Loader2 size={16} className="animate-spin text-indigo-500" />
+                    Loading photos from your church Files library...
+                  </div>
+                ) : filteredTenantImages.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-8 text-center">
+                    {tenantImages.length > 0
+                      ? 'No photos match your search or folder filter.'
+                      : 'No photos in your church Files library yet. Upload one above or add photos in Files.'}
                   </p>
                 ) : (
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                    {tenantImages.map(img => (
-                      <button
-                        key={img.id}
-                        type="button"
-                        onClick={() => applyPickedImageUrl(img.url)}
-                        className="aspect-square rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-indigo-500 transition"
-                      >
-                        <img src={img.url} alt={img.name} loading="lazy" className="w-full h-full object-cover" />
-                      </button>
-                    ))}
+                    {filteredTenantImages.map(img => {
+                      const groupLabel = img.albumName || img.folder;
+                      return (
+                        <button
+                          key={img.id}
+                          type="button"
+                          onClick={() => applyPickedImageUrl(img.url)}
+                          title={groupLabel ? `${img.name} (${groupLabel})` : img.name}
+                          className="group relative aspect-square rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-indigo-500 transition bg-slate-100 dark:bg-slate-800 text-left"
+                        >
+                          <img
+                            src={img.thumbnailUrl || img.url}
+                            alt={img.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition duration-200"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/80 via-black/45 to-transparent opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition">
+                            <div className="text-[10px] font-semibold text-white truncate">{img.name}</div>
+                            {groupLabel && (
+                              <div className="text-[9px] text-white/75 truncate">{groupLabel}</div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

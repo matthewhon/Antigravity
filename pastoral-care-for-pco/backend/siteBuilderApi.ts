@@ -850,6 +850,115 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
+  // ── 8b. Unified Church Media Library (Files, Photo Albums & Scanned Imports) ──
+  app.get('/api/site-builder/media', requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.query.churchId || '').trim();
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+
+      const db = getDb();
+      const [filesSnap, legacySnap, albumsSnap] = await Promise.all([
+        db.collection('tenantFiles').where('churchId', '==', churchId).get().catch(() => null),
+        db.collection('tenant_files').where('churchId', '==', churchId).get().catch(() => null),
+        db.collection('photoAlbums').where('churchId', '==', churchId).get().catch(() => null),
+      ]);
+
+      const albumTitleById = new Map<string, string>();
+      for (const doc of albumsSnap?.docs || []) {
+        const d: any = doc.data() || {};
+        if (d.title) albumTitleById.set(doc.id, String(d.title));
+      }
+
+      const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|avif|svg|bmp|tiff?)$/i;
+      const isImageRecord = (d: any): boolean => {
+        const mime = String(d.mimeType || '').toLowerCase();
+        const name = String(d.originalName || d.name || '');
+        if (mime.startsWith('image/')) return true;
+        if (mime.startsWith('video/') || mime.startsWith('audio/') || mime === 'application/pdf') {
+          return false;
+        }
+        return IMAGE_EXT_RE.test(name);
+      };
+
+      const toTimestamp = (val: any): number => {
+        if (typeof val === 'number' && Number.isFinite(val)) return val;
+        if (typeof val === 'string') {
+          const parsed = Date.parse(val);
+          if (Number.isFinite(parsed)) return parsed;
+        }
+        if (val && typeof val.toMillis === 'function') {
+          try {
+            return val.toMillis();
+          } catch {
+            return 0;
+          }
+        }
+        return 0;
+      };
+
+      const byUrl = new Map<
+        string,
+        {
+          id: string;
+          name: string;
+          url: string;
+          thumbnailUrl: string;
+          folder?: string;
+          albumId?: string;
+          albumName?: string;
+          eventName?: string;
+          tags?: string[];
+          createdAt: number;
+        }
+      >();
+
+      const ingestDoc = (docId: string, d: any) => {
+        if (!d) return;
+        if (d.approvalStatus === 'rejected' || d.approvalStatus === 'pending') return;
+        const url = String(d.publicUrl || d.url || '').trim();
+        if (!url || !/^https?:\/\//i.test(url)) return;
+        if (!isImageRecord(d)) return;
+
+        const name = String(d.originalName || d.name || 'Image').trim() || 'Image';
+        const thumbRaw = String(d.thumbnailUrl || '').trim();
+        const thumbnailUrl = /^https?:\/\//i.test(thumbRaw) ? thumbRaw : url;
+        const albumId = d.albumId ? String(d.albumId) : undefined;
+        const albumName = albumId ? albumTitleById.get(albumId) : undefined;
+        const folder = d.folder ? String(d.folder).trim() : undefined;
+        const eventName = d.eventName ? String(d.eventName).trim() : undefined;
+        const tags = Array.isArray(d.tags) ? d.tags.map((t: any) => String(t)).filter(Boolean) : undefined;
+        const createdAt = toTimestamp(d.createdAt);
+
+        const existing = byUrl.get(url);
+        if (!existing || createdAt > existing.createdAt) {
+          byUrl.set(url, {
+            id: docId,
+            name,
+            url,
+            thumbnailUrl,
+            ...(folder ? { folder } : {}),
+            ...(albumId ? { albumId } : {}),
+            ...(albumName ? { albumName } : {}),
+            ...(eventName ? { eventName } : {}),
+            ...(tags && tags.length > 0 ? { tags } : {}),
+            createdAt,
+          });
+        }
+      };
+
+      for (const doc of filesSnap?.docs || []) ingestDoc(doc.id, doc.data());
+      for (const doc of legacySnap?.docs || []) ingestDoc(`legacy_${doc.id}`, doc.data());
+
+      const images = Array.from(byUrl.values())
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 500);
+
+      return res.json({ images });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load church media library' });
+    }
+  });
+
   // ── 9. Custom Domain Management (Cloudflare for SaaS) ─────────────
   app.post('/api/site-builder/domains', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {

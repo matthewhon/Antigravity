@@ -2,7 +2,7 @@
  * Downloads discovered external website images safely (with SSRF checks & MIME/size limits),
  * optionally optimizes them to WebP via sharp when available, uploads them into the church's
  * Firebase Storage namespace (`tenants/{churchId}/site-media/imported/`), and registers them
- * in Firestore `tenant_files` so they appear in the church's File Manager.
+ * in Firestore `tenantFiles` so they appear in the church's File Manager and Website Studio.
  */
 import crypto from 'crypto';
 import { getDb, getStorage } from './firebase';
@@ -139,22 +139,26 @@ export async function importSingleSiteImage(
       gcsPath
     )}?alt=media&token=${downloadToken}`;
 
-    // Best-effort registration in tenant_files so it appears in the church's File Manager
+    // Best-effort registration in tenantFiles so it appears in the church's File Manager & Website Studio
     try {
       const db = getDb();
       const fileId = `site_imp_${hash}`;
-      await db.collection('tenant_files').doc(fileId).set(
+      await db.collection('tenantFiles').doc(fileId).set(
         {
           id: fileId,
           churchId,
-          name: `${category}-${hash}.${ext}`,
+          uploaderUid: 'system_site_scanner',
+          originalName: `${category}-${hash}.${ext}`,
           folder: 'Website Imports',
-          url: hostedUrl,
+          publicUrl: hostedUrl,
+          thumbnailUrl: hostedUrl,
           gcsPath,
           mimeType: finalMime,
           sizeBytes: finalBuffer.byteLength,
-          source: 'site_scanner',
-          createdAt: new Date().toISOString(),
+          tags: ['website-import', category],
+          approvalStatus: 'approved',
+          uploadSource: 'team',
+          createdAt: Date.now(),
         },
         { merge: true }
       );
