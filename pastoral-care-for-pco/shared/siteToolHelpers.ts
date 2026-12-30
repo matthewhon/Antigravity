@@ -11,6 +11,7 @@ import type {
   SiteAnnouncementBar,
   SiteBlock,
   SiteBlockType,
+  SiteImageFocus,
   SiteServiceTime,
 } from '../types/siteBuilder';
 
@@ -254,8 +255,64 @@ export interface BlockBackgroundConfig {
   opacity: number;
   opacityPct: number;
   objectPosition: BlockBackgroundPosition;
+  focus: SiteImageFocus;
   placement: BlockBackgroundPlacement;
   isLightOverlay: boolean;
+}
+
+export function normalizeImageFocus(
+  raw?: Partial<SiteImageFocus> | null,
+  legacyPosition?: BlockBackgroundPosition | string
+): SiteImageFocus {
+  const defaultY =
+    legacyPosition === 'top' ? 15 : legacyPosition === 'bottom' ? 85 : 50;
+  if (!raw || typeof raw !== 'object') {
+    return { x: 50, y: defaultY, zoom: 1 };
+  }
+  const rx = Number(raw.x);
+  const ry = Number(raw.y);
+  const rz = Number(raw.zoom);
+  const x = Number.isFinite(rx) ? Math.max(0, Math.min(100, Math.round(rx * 10) / 10)) : 50;
+  const y = Number.isFinite(ry) ? Math.max(0, Math.min(100, Math.round(ry * 10) / 10)) : defaultY;
+  const zoom = Number.isFinite(rz) ? Math.max(1, Math.min(2.2, Math.round(rz * 100) / 100)) : 1;
+  return { x, y, zoom };
+}
+
+export function isCustomImageFocus(focus?: Partial<SiteImageFocus> | null): boolean {
+  if (!focus) return false;
+  const norm = normalizeImageFocus(focus);
+  return norm.x !== 50 || norm.y !== 50 || (norm.zoom ?? 1) > 1.005;
+}
+
+export function getBlockImageFocus(
+  data: Record<string, any> | undefined,
+  imageUrl?: string,
+  index?: number
+): SiteImageFocus {
+  const map = data?.imageFocuses && typeof data.imageFocuses === 'object' ? data.imageFocuses : null;
+  if (map) {
+    if (imageUrl && map[imageUrl]) return normalizeImageFocus(map[imageUrl]);
+    if (typeof index === 'number' && map[String(index)]) return normalizeImageFocus(map[String(index)]);
+  }
+  return { x: 50, y: 50, zoom: 1 };
+}
+
+export function getImageFocusCssStyle(focus?: Partial<SiteImageFocus> | null): {
+  objectPosition: string;
+  transform?: string;
+  transformOrigin?: string;
+} {
+  const norm = normalizeImageFocus(focus);
+  const pos = `${norm.x}% ${norm.y}%`;
+  const zoom = norm.zoom ?? 1;
+  if (zoom > 1.005) {
+    return {
+      objectPosition: pos,
+      transform: `scale(${zoom})`,
+      transformOrigin: pos,
+    };
+  }
+  return { objectPosition: pos };
 }
 
 export function supportsBlockBackgroundImage(type: SiteBlockType): boolean {
@@ -281,6 +338,7 @@ export function getBlockBackgroundConfig(block?: Pick<SiteBlock, 'type' | 'data'
     block.data?.backgroundPosition === 'top' || block.data?.backgroundPosition === 'bottom'
       ? block.data.backgroundPosition
       : 'center';
+  const focus = normalizeImageFocus(block.data?.backgroundFocus, objectPosition);
 
   const canUseCard =
     isBannerBackgroundBlock(block.type) &&
@@ -295,6 +353,7 @@ export function getBlockBackgroundConfig(block?: Pick<SiteBlock, 'type' | 'data'
     opacity: opacityPct / 100,
     opacityPct,
     objectPosition,
+    focus,
     placement,
     isLightOverlay: overlay === 'light',
   };

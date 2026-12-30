@@ -18,15 +18,23 @@ import {
   ExternalLink,
   Play,
   Calendar,
+  Move,
 } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
-import { getBlockBackgroundConfig, getBlockVideoConfig } from '../../shared/siteToolHelpers';
+import {
+  getBlockBackgroundConfig,
+  getBlockImageFocus,
+  getBlockVideoConfig,
+  getImageFocusCssStyle,
+} from '../../shared/siteToolHelpers';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { BlockAmbientVideoLayer, BlockPlayableVideoPlayer, BlockVideoModal } from './BlockVideoMedia';
+import { CanvasPhotoDragOverlay } from './ImagePositionEditor';
 import type {
   SiteBlock,
   SiteChurchInfo,
+  SiteImageFocus,
   SiteSermon,
   SiteThemeId,
   SiteYoutubePlaylist,
@@ -70,6 +78,11 @@ export interface SiteBlockRendererProps {
   editable?: boolean;
   onInlineTextChange?: (blockId: string, field: 'eyebrow' | 'heading' | 'subheading' | 'body', value: string) => void;
   onRequestImagePicker?: (blockId: string, targetPath: string) => void;
+  onUpdateImageFocus?: (
+    blockId: string,
+    target: { kind: 'image' | 'item' | 'background'; key: string; index?: number },
+    focus: SiteImageFocus
+  ) => void;
 }
 
 const EditableText: React.FC<{
@@ -135,19 +148,21 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   editable,
   onInlineTextChange,
   onRequestImagePicker,
+  onUpdateImageFocus,
 }) => {
   const theme = getSiteTheme(themeId);
   const hv = theme.layout.heroVariant;
   const cv = theme.layout.cardVariant;
   const [heroIdx, setHeroIdx] = useState(0);
   const [heroVideoModalOpen, setHeroVideoModalOpen] = useState(false);
+  const [repositioningKey, setRepositioningKey] = useState<string | null>(null);
 
   const heroImages: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean) : [];
   useEffect(() => {
-    if (block.type !== 'hero' || heroImages.length <= 1) return;
+    if (block.type !== 'hero' || heroImages.length <= 1 || repositioningKey) return;
     const id = setInterval(() => setHeroIdx(i => (i + 1) % heroImages.length), 6000);
     return () => clearInterval(id);
-  }, [block.type, heroImages.length]);
+  }, [block.type, heroImages.length, repositioningKey]);
 
   const handleLinkClick = (e: React.MouseEvent, href?: string) => {
     if (!href) return;
@@ -200,6 +215,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       onNavigate,
       editable,
       onRequestImagePicker,
+      onUpdateImageFocus,
     };
     switch (block.type) {
       case 'tool_events':
@@ -255,25 +271,56 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     // 15 DISTINCT ARCHITECTURAL HERO COMPOSITIONS
     // ═══════════════════════════════════════════════════════════════════
     case 'hero': {
-      const currentImg = heroImages[heroIdx % Math.max(1, heroImages.length)];
+      const safeHeroIdx = heroIdx % Math.max(1, heroImages.length);
+      const currentImg = heroImages[safeHeroIdx];
+      const currentImgFocus = getBlockImageFocus(block.data, currentImg, safeHeroIdx);
       const heroVideo = getBlockVideoConfig(block);
       const cityState = [churchInfo?.address?.city, churchInfo?.address?.state].filter(Boolean).join(', ');
       const serviceTimes = churchInfo?.serviceTimes || [];
       const latestSermon = sermons.find(s => !s.isShort) || sermons[0];
       const swapBtnTopClass = theme.layout.overlayHeader ? 'top-24' : 'top-3.5';
+      const isHeroRepositioning = Boolean(editable && !heroVideo && currentImg && repositioningKey === 'hero');
 
-      const swapHeroBtn = editable && onRequestImagePicker ? (
-        <button
-          type="button"
-          onClick={e => {
-            e.stopPropagation();
-            onRequestImagePicker(block.id, heroVideo ? 'videoPosterUrl' : 'images.0');
-          }}
-          className={`absolute ${swapBtnTopClass} right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-sm transition`}
-        >
-          <ImageIcon size={13} /> {heroVideo ? 'Poster Photo' : 'Swap Hero Photo'}
-        </button>
+      const swapHeroBtn = editable && (onRequestImagePicker || onUpdateImageFocus) && !isHeroRepositioning ? (
+        <div className={`absolute ${swapBtnTopClass} right-3.5 z-20 flex items-center gap-1.5`}>
+          {!heroVideo && currentImg && onUpdateImageFocus && (
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                setRepositioningKey('hero');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-semibold backdrop-blur-sm shadow transition"
+              title="Drag & zoom photo position"
+            >
+              <Move size={13} /> Move Photo
+            </button>
+          )}
+          {onRequestImagePicker && (
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onRequestImagePicker(block.id, heroVideo ? 'videoPosterUrl' : 'images.0');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-sm transition"
+            >
+              <ImageIcon size={13} /> {heroVideo ? 'Poster Photo' : 'Swap Hero Photo'}
+            </button>
+          )}
+        </div>
       ) : null;
+
+      const heroDragOverlay =
+        isHeroRepositioning && currentImg && onUpdateImageFocus ? (
+          <CanvasPhotoDragOverlay
+            focus={currentImgFocus}
+            onChange={next =>
+              onUpdateImageFocus(block.id, { kind: 'image', key: currentImg, index: safeHeroIdx }, next)
+            }
+            onDone={() => setRepositioningKey(null)}
+          />
+        ) : null;
 
       const watchHeroVideoBtn =
         heroVideo && heroVideo.mode === 'playable' ? (
@@ -299,12 +346,16 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             showPauseControl={heroVideo.mode === 'ambient'}
           />
         ) : currentImg ? (
-          <img
-            src={currentImg}
-            alt={block.heading || 'Hero'}
-            fetchPriority="high"
-            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${opacityClass}`}
-          />
+          <>
+            <img
+              src={currentImg}
+              alt={block.heading || 'Hero'}
+              fetchPriority="high"
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${opacityClass}`}
+              style={getImageFocusCssStyle(currentImgFocus)}
+            />
+            {heroDragOverlay}
+          </>
         ) : null;
 
       const wrapHero = (content: React.ReactNode) => (
@@ -487,6 +538,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       alt={card.title}
                       loading="lazy"
                       className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:scale-105 transition duration-500"
+                      style={getImageFocusCssStyle(getBlockImageFocus(block.data, card.img))}
                     />
                   )}
                   <div
@@ -667,8 +719,10 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                           alt={block.heading || 'Church family'}
                           fetchPriority="high"
                           className="w-full h-full object-cover"
+                          style={getImageFocusCssStyle(currentImgFocus)}
                         />
                       )}
+                      {heroDragOverlay}
                       {swapHeroBtn}
                     </div>
 
@@ -683,9 +737,41 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
                     {/* Taped Polaroid Inset */}
                     {insetImg && (
-                      <div className="absolute left-0 bottom-0 w-40 sm:w-44 bg-white p-2 pb-4 shadow-2xl -rotate-3 border border-black/5">
-                        <div className="aspect-[4/3] overflow-hidden bg-slate-100">
-                          <img src={insetImg} alt="Our church family" loading="lazy" className="w-full h-full object-cover" />
+                      <div
+                        className={`absolute left-0 bottom-0 w-40 sm:w-44 bg-white p-2 pb-4 shadow-2xl border border-black/5 transition-transform ${
+                          repositioningKey === 'cl_inset' ? 'rotate-0 z-30' : '-rotate-3 group/pol'
+                        }`}
+                      >
+                        <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
+                          <img
+                            src={insetImg}
+                            alt="Our church family"
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                            style={getImageFocusCssStyle(getBlockImageFocus(block.data, insetImg, 1))}
+                          />
+                          {editable && repositioningKey !== 'cl_inset' && onUpdateImageFocus && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setRepositioningKey('cl_inset');
+                              }}
+                              className="absolute bottom-1.5 right-1.5 z-20 inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-600/90 hover:bg-indigo-500 text-white text-[10px] font-bold opacity-0 group-hover/pol:opacity-100 transition shadow"
+                            >
+                              <Move size={10} /> Move
+                            </button>
+                          )}
+                          {editable && repositioningKey === 'cl_inset' && onUpdateImageFocus && (
+                            <CanvasPhotoDragOverlay
+                              focus={getBlockImageFocus(block.data, insetImg, 1)}
+                              compact
+                              onChange={next =>
+                                onUpdateImageFocus(block.id, { kind: 'image', key: insetImg, index: 1 }, next)
+                              }
+                              onDone={() => setRepositioningKey(null)}
+                            />
+                          )}
                         </div>
                         <p
                           className="text-center text-sm italic mt-1.5 text-slate-900"
@@ -1109,7 +1195,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 {heroVideo ? (
                   <BlockAmbientVideoLayer video={heroVideo} aboveFold showPauseControl />
                 ) : (
-                  currentImg && <img src={currentImg} alt={block.heading || 'Sanctuary'} fetchPriority="high" className="w-full h-full object-cover" />
+                  currentImg && (
+                    <>
+                      <img
+                        src={currentImg}
+                        alt={block.heading || 'Sanctuary'}
+                        fetchPriority="high"
+                        className="w-full h-full object-cover"
+                        style={getImageFocusCssStyle(currentImgFocus)}
+                      />
+                      {heroDragOverlay}
+                    </>
+                  )
                 )}
                 {swapHeroBtn}
               </div>
@@ -1180,19 +1277,86 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 )
               ) : pImgs.length > 0 ? (
                 <div className="relative w-full max-w-md h-72 sm:h-80">
-                  <div className="absolute left-0 top-4 w-[62%] aspect-[4/3] bg-white p-2 pb-7 shadow-xl -rotate-6 transition hover:rotate-0 hover:z-20">
-                    <img src={pImgs[0]} alt="Church family" fetchPriority="high" className="w-full h-full object-cover" />
-                  </div>
-                  {pImgs[1] && (
-                    <div className="absolute right-0 top-0 w-[56%] aspect-[4/3] bg-white p-2 pb-7 shadow-xl rotate-6 transition hover:rotate-0 hover:z-20">
-                      <img src={pImgs[1]} alt="Worship" className="w-full h-full object-cover" />
-                    </div>
-                  )}
-                  {pImgs[2] && (
-                    <div className="absolute left-[18%] bottom-0 w-[58%] aspect-[4/3] bg-white p-2 pb-7 shadow-2xl -rotate-2 z-10 transition hover:rotate-0">
-                      <img src={pImgs[2]} alt="Community" className="w-full h-full object-cover" />
-                    </div>
-                  )}
+                  {[
+                    {
+                      src: pImgs[0],
+                      alt: 'Church family',
+                      idx: 0,
+                      key: 'pol_0',
+                      posClass: 'left-0 top-4 w-[62%] -rotate-6 shadow-xl',
+                      eager: true,
+                    },
+                    ...(pImgs[1]
+                      ? [
+                          {
+                            src: pImgs[1],
+                            alt: 'Worship',
+                            idx: 1,
+                            key: 'pol_1',
+                            posClass: 'right-0 top-0 w-[56%] rotate-6 shadow-xl',
+                            eager: false,
+                          },
+                        ]
+                      : []),
+                    ...(pImgs[2]
+                      ? [
+                          {
+                            src: pImgs[2],
+                            alt: 'Community',
+                            idx: 2,
+                            key: 'pol_2',
+                            posClass: 'left-[18%] bottom-0 w-[58%] -rotate-2 z-10 shadow-2xl',
+                            eager: false,
+                          },
+                        ]
+                      : []),
+                  ].map(pol => {
+                    const isMoving =
+                      editable &&
+                      Boolean(onUpdateImageFocus) &&
+                      (repositioningKey === pol.key || (pol.idx === 0 && repositioningKey === 'hero'));
+                    const polFocus = getBlockImageFocus(block.data, pol.src, pol.idx);
+                    return (
+                      <div
+                        key={pol.key}
+                        className={`group/pol absolute aspect-[4/3] bg-white p-2 pb-7 transition overflow-hidden ${
+                          isMoving ? 'rotate-0 z-30 w-[72%] left-[14%] top-[8%] shadow-2xl' : `${pol.posClass} hover:rotate-0 hover:z-20`
+                        }`}
+                      >
+                        <div className="relative w-full h-full overflow-hidden">
+                          <img
+                            src={pol.src}
+                            alt={pol.alt}
+                            fetchPriority={pol.eager ? 'high' : undefined}
+                            className="w-full h-full object-cover"
+                            style={getImageFocusCssStyle(polFocus)}
+                          />
+                          {editable && !isMoving && onUpdateImageFocus && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setRepositioningKey(pol.key);
+                              }}
+                              className="absolute bottom-1.5 right-1.5 z-20 inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-600/90 hover:bg-indigo-500 text-white text-[10px] font-bold opacity-0 group-hover/pol:opacity-100 transition shadow"
+                            >
+                              <Move size={10} /> Move
+                            </button>
+                          )}
+                          {isMoving && onUpdateImageFocus && (
+                            <CanvasPhotoDragOverlay
+                              focus={polFocus}
+                              compact
+                              onChange={next =>
+                                onUpdateImageFocus(block.id, { kind: 'image', key: pol.src, index: pol.idx }, next)
+                              }
+                              onDone={() => setRepositioningKey(null)}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="text-white/80 text-xs font-semibold">Add church photos or a video to populate this stage</div>
@@ -1405,7 +1569,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     <BlockAmbientVideoLayer video={heroVideo} aboveFold showPauseControl />
                   )
                 ) : (
-                  currentImg && <img src={currentImg} alt={block.heading || 'Hero'} fetchPriority="high" className="w-full h-full object-cover" />
+                  currentImg && (
+                    <>
+                      <img
+                        src={currentImg}
+                        alt={block.heading || 'Hero'}
+                        fetchPriority="high"
+                        className="w-full h-full object-cover"
+                        style={getImageFocusCssStyle(currentImgFocus)}
+                      />
+                      {heroDragOverlay}
+                    </>
+                  )
                 )}
                 {swapHeroBtn}
               </div>
@@ -1826,16 +2001,59 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 )
               ) : photos.length > 0 ? (
                 <div className="grid grid-cols-2 gap-4">
-                  {photos.slice(0, 2).map((u, idx) => (
-                    <div key={idx} className="relative aspect-[16/10] overflow-hidden group">
-                      <img src={u} alt={`Church ${idx + 1}`} loading="lazy" className="w-full h-full object-cover" />
-                      {editable && onRequestImagePicker && (
-                        <button type="button" onClick={() => onRequestImagePicker(block.id, `images.${idx}`)} className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-bold gap-1.5">
-                          <ImageIcon size={14} /> Swap Photo
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                  {photos.slice(0, 2).map((u, idx) => {
+                    const focus = getBlockImageFocus(block.data, u, idx);
+                    const isMoving = editable && repositioningKey === `story_${idx}`;
+                    return (
+                      <div key={idx} className="relative aspect-[16/10] overflow-hidden group">
+                        <img
+                          src={u}
+                          alt={`Church ${idx + 1}`}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                          style={getImageFocusCssStyle(focus)}
+                        />
+                        {editable && !isMoving && (onRequestImagePicker || onUpdateImageFocus) && (
+                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+                            {onUpdateImageFocus && (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  setRepositioningKey(`story_${idx}`);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow"
+                              >
+                                <Move size={13} /> Move
+                              </button>
+                            )}
+                            {onRequestImagePicker && (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  onRequestImagePicker(block.id, `images.${idx}`);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-bold"
+                              >
+                                <ImageIcon size={13} /> Swap
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {isMoving && onUpdateImageFocus && (
+                          <CanvasPhotoDragOverlay
+                            focus={focus}
+                            compact
+                            onChange={next =>
+                              onUpdateImageFocus(block.id, { kind: 'image', key: u, index: idx }, next)
+                            }
+                            onDone={() => setRepositioningKey(null)}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : null}
               {block.data?.cta?.label && (
@@ -1923,24 +2141,63 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               )
             ) : photos.length >= 2 && !isMeadowBadge ? (
               <div className="grid grid-cols-2 gap-3">
-                {photos.map((url, idx) => (
-                  <div
-                    key={idx}
-                    className={`relative overflow-hidden aspect-[4/3] group ${idx === 0 ? 'translate-y-2' : ''}`}
-                    style={{ borderRadius: 'var(--site-radius-card)' }}
-                  >
-                    <img src={url} alt={`Church life ${idx + 1}`} loading="lazy" className="w-full h-full object-cover" />
-                    {editable && onRequestImagePicker && (
-                      <button
-                        type="button"
-                        onClick={() => onRequestImagePicker(block.id, `images.${idx}`)}
-                        className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-bold gap-1.5"
-                      >
-                        <ImageIcon size={15} /> Swap Photo
-                      </button>
-                    )}
-                  </div>
-                ))}
+                {photos.map((url, idx) => {
+                  const focus = getBlockImageFocus(block.data, url, idx);
+                  const isMoving = editable && repositioningKey === `story_${idx}`;
+                  return (
+                    <div
+                      key={idx}
+                      className={`relative overflow-hidden aspect-[4/3] group ${idx === 0 ? 'translate-y-2' : ''}`}
+                      style={{ borderRadius: 'var(--site-radius-card)' }}
+                    >
+                      <img
+                        src={url}
+                        alt={`Church life ${idx + 1}`}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                        style={getImageFocusCssStyle(focus)}
+                      />
+                      {editable && !isMoving && (onRequestImagePicker || onUpdateImageFocus) && (
+                        <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+                          {onUpdateImageFocus && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setRepositioningKey(`story_${idx}`);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow"
+                            >
+                              <Move size={13} /> Move
+                            </button>
+                          )}
+                          {onRequestImagePicker && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onRequestImagePicker(block.id, `images.${idx}`);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-bold"
+                            >
+                              <ImageIcon size={13} /> Swap
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {isMoving && onUpdateImageFocus && (
+                        <CanvasPhotoDragOverlay
+                          focus={focus}
+                          compact
+                          onChange={next =>
+                            onUpdateImageFocus(block.id, { kind: 'image', key: url, index: idx }, next)
+                          }
+                          onDone={() => setRepositioningKey(null)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div
@@ -1948,7 +2205,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 style={{ ...cardStyle, background: 'var(--site-surface-alt)' }}
               >
                 {photos[0] ? (
-                  <img src={photos[0]} alt={block.heading || 'Church'} loading="lazy" className="w-full h-full object-cover" />
+                  <img
+                    src={photos[0]}
+                    alt={block.heading || 'Church'}
+                    loading="lazy"
+                    className="w-full h-full object-cover"
+                    style={getImageFocusCssStyle(getBlockImageFocus(block.data, photos[0], 0))}
+                  />
                 ) : (
                   <div className="text-center p-6" style={{ color: 'var(--site-muted)' }}>
                     <ImageIcon size={32} className="mx-auto mb-2 opacity-40" />
@@ -1963,14 +2226,42 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     <div className="text-xs font-bold">{firstSvc.time} · {firstSvc.label}</div>
                   </div>
                 )}
-                {editable && onRequestImagePicker && (
-                  <button
-                    type="button"
-                    onClick={() => onRequestImagePicker(block.id, 'images.0')}
-                    className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-bold gap-1.5"
-                  >
-                    <ImageIcon size={15} /> Choose Photo
-                  </button>
+                {editable && repositioningKey !== 'story_0' && (onRequestImagePicker || onUpdateImageFocus) && (
+                  <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+                    {photos[0] && onUpdateImageFocus && (
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          setRepositioningKey('story_0');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow"
+                      >
+                        <Move size={13} /> Move Photo
+                      </button>
+                    )}
+                    {onRequestImagePicker && (
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          onRequestImagePicker(block.id, 'images.0');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-bold"
+                      >
+                        <ImageIcon size={14} /> {photos[0] ? 'Swap Photo' : 'Choose Photo'}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {editable && photos[0] && repositioningKey === 'story_0' && onUpdateImageFocus && (
+                  <CanvasPhotoDragOverlay
+                    focus={getBlockImageFocus(block.data, photos[0], 0)}
+                    onChange={next =>
+                      onUpdateImageFocus(block.id, { kind: 'image', key: photos[0], index: 0 }, next)
+                    }
+                    onDone={() => setRepositioningKey(null)}
+                  />
                 )}
               </div>
             )}
@@ -2827,7 +3118,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 <article key={item.id || idx} className="p-6 border flex items-start gap-5 shadow-xs" style={cardStyle}>
                   <div className="relative w-18 h-18 rounded-full overflow-hidden shrink-0 group" style={{ background: 'var(--site-primary)' }}>
                     {item.imageUrl ? (
-                      <img src={item.imageUrl} alt={item.name} loading="lazy" className="w-full h-full object-cover" />
+                      <img
+                        src={item.imageUrl}
+                        alt={item.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                        style={getImageFocusCssStyle(item.imageFocus)}
+                      />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-white font-bold text-lg">{getInitials(item.name)}</div>
                     )}
@@ -2879,20 +3176,61 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         <div>
           {header}
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {items.map((item, idx) => (
+            {items.map((item, idx) => {
+              const isMoving = editable && repositioningKey === `min_${idx}`;
+              return (
               <article key={item.id || idx} className="overflow-hidden border flex flex-col shadow-sm" style={cardStyle}>
                 <div className="relative h-44 overflow-hidden group" style={{ background: 'linear-gradient(135deg, var(--site-primary), #1e293b)' }}>
                   {item.imageUrl ? (
-                    <img src={item.imageUrl} alt={item.name} loading="lazy" className="w-full h-full object-cover" />
+                    <img
+                      src={item.imageUrl}
+                      alt={item.name}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                      style={getImageFocusCssStyle(item.imageFocus)}
+                    />
                   ) : (
                     <div className="w-full h-full flex items-end p-4 text-white/90 font-bold text-lg" style={headingStyle}>
                       {item.name}
                     </div>
                   )}
-                  {editable && onRequestImagePicker && (
-                    <button type="button" onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)} className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-bold gap-1.5">
-                      <ImageIcon size={14} /> Swap Photo
-                    </button>
+                  {editable && !isMoving && (onRequestImagePicker || onUpdateImageFocus) && (
+                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+                      {item.imageUrl && onUpdateImageFocus && (
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            setRepositioningKey(`min_${idx}`);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow"
+                        >
+                          <Move size={13} /> Move
+                        </button>
+                      )}
+                      {onRequestImagePicker && (
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            onRequestImagePicker(block.id, `items.${idx}.imageUrl`);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-bold"
+                        >
+                          <ImageIcon size={13} /> Swap
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {isMoving && item.imageUrl && onUpdateImageFocus && (
+                    <CanvasPhotoDragOverlay
+                      focus={item.imageFocus}
+                      compact
+                      onChange={next =>
+                        onUpdateImageFocus(block.id, { kind: 'item', key: item.imageUrl, index: idx }, next)
+                      }
+                      onDone={() => setRepositioningKey(null)}
+                    />
                   )}
                 </div>
                 <div className="p-5 flex-1 flex flex-col">
@@ -2906,7 +3244,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   <p className="text-sm leading-relaxed" style={{ color: cardMutedColor }}>{item.description}</p>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         </div>
       );
@@ -2925,7 +3264,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               <div key={person.id || idx} className="p-6 border flex items-start gap-4 shadow-sm" style={cardStyle}>
                 <div className="relative w-16 h-16 rounded-full overflow-hidden shrink-0 group">
                   {person.imageUrl ? (
-                    <img src={person.imageUrl} alt={person.name} loading="lazy" className="w-full h-full object-cover" />
+                    <img
+                      src={person.imageUrl}
+                      alt={person.name}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                      style={getImageFocusCssStyle(person.imageFocus)}
+                    />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center font-bold text-lg" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}>
                       {getInitials(person.name || 'S')}

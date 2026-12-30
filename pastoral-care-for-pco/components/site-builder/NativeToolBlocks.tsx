@@ -30,19 +30,25 @@ import {
   Target,
   Award,
   DollarSign,
+  Move,
 } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
 import {
   getBlockBackgroundConfig,
+  getBlockImageFocus,
+  getImageFocusCssStyle,
+  normalizeImageFocus,
   PLEDGE_ACCENT_PALETTES,
   resolvePledgeCampaignDisplayConfig,
 } from '../../shared/siteToolHelpers';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
+import { CanvasPhotoDragOverlay } from './ImagePositionEditor';
 import { PledgeCampaignWidget, formatShortDate } from '../widgets/PledgeCampaignWidget';
 import type {
   SiteBlock,
   SiteChurchInfo,
+  SiteImageFocus,
   SiteSermon,
   SiteThemeId,
   SiteYoutubePlaylist,
@@ -79,6 +85,11 @@ interface ToolBlockProps {
   onNavigate?: (href: string) => void;
   editable?: boolean;
   onRequestImagePicker?: (blockId: string, targetPath: string) => void;
+  onUpdateImageFocus?: (
+    blockId: string,
+    target: { kind: 'image' | 'item' | 'background'; key: string; index?: number },
+    focus: SiteImageFocus
+  ) => void;
 }
 
 const sectionTitleStyle: React.CSSProperties = {
@@ -2990,9 +3001,26 @@ export const NativeNewsletterBlock: React.FC<ToolBlockProps> = ({
 };
 
 // ── 7. Live Photo Gallery ────────────────────────────────────────────────────
-export const NativePhotoGalleryBlock: React.FC<ToolBlockProps> = ({ block, apiBaseUrl = '' }) => {
+export const NativePhotoGalleryBlock: React.FC<ToolBlockProps> = ({
+  block,
+  apiBaseUrl = '',
+  editable,
+  onUpdateImageFocus,
+}) => {
   const [photos, setPhotos] = useState<Array<{ id: string; url: string; caption?: string }>>([]);
+  const [movingPhotoUrl, setMovingPhotoUrl] = useState<string | null>(null);
   const token = block.data?.galleryToken;
+  const photoCrop = String(block.data?.photoCrop || 'square');
+  const defaultFocusY =
+    block.data?.photoFocusY === 'top' ? 15 : block.data?.photoFocusY === 'bottom' ? 85 : 50;
+  const aspectCls =
+    photoCrop === 'landscape'
+      ? 'aspect-[4/3]'
+      : photoCrop === 'portrait'
+      ? 'aspect-[4/5]'
+      : photoCrop === 'natural'
+      ? ''
+      : 'aspect-square';
 
   useEffect(() => {
     if (!token) return;
@@ -3021,12 +3049,55 @@ export const NativePhotoGalleryBlock: React.FC<ToolBlockProps> = ({ block, apiBa
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {photos.map(p => (
-            <div key={p.id} className="aspect-square overflow-hidden" style={{ borderRadius: 'var(--site-radius-card)' }}>
-              <img src={p.url} alt={p.caption || 'Church photo'} loading="lazy" className="w-full h-full object-cover hover:scale-105 transition duration-300" />
-            </div>
-          ))}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-start">
+          {photos.map((p, idx) => {
+            const hasExplicit = Boolean(block.data?.imageFocuses?.[p.url]);
+            const focus = hasExplicit
+              ? getBlockImageFocus(block.data, p.url, idx)
+              : normalizeImageFocus({ x: 50, y: defaultFocusY, zoom: 1 });
+            const isMoving = editable && movingPhotoUrl === p.url;
+            return (
+              <div
+                key={p.id}
+                className={`relative overflow-hidden group ${aspectCls}`}
+                style={{ borderRadius: 'var(--site-radius-card)', background: 'var(--site-surface-alt)' }}
+              >
+                <img
+                  src={p.url}
+                  alt={p.caption || 'Church photo'}
+                  loading="lazy"
+                  className={
+                    photoCrop === 'natural'
+                      ? 'w-full h-auto block'
+                      : `w-full h-full object-cover ${isMoving || (focus.zoom ?? 1) > 1.005 ? '' : 'hover:scale-105'} transition duration-300`
+                  }
+                  style={photoCrop === 'natural' ? undefined : getImageFocusCssStyle(focus)}
+                />
+                {editable && onUpdateImageFocus && photoCrop !== 'natural' && !isMoving && (
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      setMovingPhotoUrl(p.url);
+                    }}
+                    className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/75 hover:bg-indigo-600 text-white text-[11px] font-bold opacity-0 group-hover:opacity-100 transition backdrop-blur-xs"
+                  >
+                    <Move size={11} /> Move
+                  </button>
+                )}
+                {isMoving && onUpdateImageFocus && (
+                  <CanvasPhotoDragOverlay
+                    focus={focus}
+                    compact
+                    onChange={next =>
+                      onUpdateImageFocus(block.id, { kind: 'image', key: p.url, index: idx }, next)
+                    }
+                    onDone={() => setMovingPhotoUrl(null)}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

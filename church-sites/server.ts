@@ -166,11 +166,62 @@ const SSR_BANNER_BG_TYPES = new Set([
 ]);
 const SSR_NO_BG_TYPES = new Set(['hero', 'tool_photo_gallery', 'tool_custom_html']);
 
+interface SsrImageFocus {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+function normalizeSsrImageFocus(raw: any, legacyPosition?: string): SsrImageFocus {
+  const defaultY = legacyPosition === 'top' ? 15 : legacyPosition === 'bottom' ? 85 : 50;
+  if (!raw || typeof raw !== 'object') {
+    return { x: 50, y: defaultY, zoom: 1 };
+  }
+  const rawX = Number(raw.x);
+  const rawY = Number(raw.y);
+  const rawZoom = Number(raw.zoom);
+  return {
+    x: Number.isFinite(rawX) ? Math.max(0, Math.min(100, Math.round(rawX * 10) / 10)) : 50,
+    y: Number.isFinite(rawY) ? Math.max(0, Math.min(100, Math.round(rawY * 10) / 10)) : defaultY,
+    zoom: Number.isFinite(rawZoom) ? Math.max(1, Math.min(2.2, Math.round(rawZoom * 100) / 100)) : 1,
+  };
+}
+
+function getSsrBlockImageFocus(data: any, imageUrl?: string, index?: number): SsrImageFocus {
+  const map = data?.imageFocuses;
+  if (map && typeof map === 'object') {
+    if (imageUrl && map[imageUrl]) return normalizeSsrImageFocus(map[imageUrl]);
+    if (typeof index === 'number' && map[String(index)]) return normalizeSsrImageFocus(map[String(index)]);
+  }
+  return { x: 50, y: 50, zoom: 1 };
+}
+
+function getSsrImageFocusCss(focus?: any, legacyPosition?: string): string {
+  const f = normalizeSsrImageFocus(focus, legacyPosition);
+  const pos = `${f.x}% ${f.y}%`;
+  if (f.zoom > 1.005) {
+    return `object-position:${pos};transform:scale(${f.zoom});transform-origin:${pos};`;
+  }
+  return `object-position:${pos};`;
+}
+
+function renderSsrHeroImgBackdrop(
+  heroImg: string,
+  focus: SsrImageFocus,
+  scrimGradient: string,
+  opacity?: number
+): string {
+  if (!heroImg) return '';
+  const opCss = typeof opacity === 'number' ? `opacity:${opacity};` : '';
+  return `<img class="s-bg-img" fetchpriority="high" decoding="async" alt="" aria-hidden="true" src="${escapeHtml(safeUrl(heroImg))}" style="${opCss}${getSsrImageFocusCss(focus)}" /><div class="s-bg-scrim" aria-hidden="true" style="background:${scrimGradient}"></div>`;
+}
+
 interface SsrBlockBg {
   imageUrl: string;
   overlay: 'dark' | 'brand' | 'light';
   opacity: number;
   objectPosition: 'top' | 'center' | 'bottom';
+  focus: SsrImageFocus;
   placement: 'card' | 'section';
   isLight: boolean;
 }
@@ -189,6 +240,7 @@ function getSsrBlockBg(block: any): SsrBlockBg | null {
     block.data?.backgroundPosition === 'top' || block.data?.backgroundPosition === 'bottom'
       ? block.data.backgroundPosition
       : 'center';
+  const focus = normalizeSsrImageFocus(block.data?.backgroundFocus, objectPosition);
   const canCard =
     SSR_BANNER_BG_TYPES.has(String(block.type || '')) &&
     !(block.type === 'tool_assessment' && block.data?.displayMode === 'inline_embed');
@@ -199,14 +251,14 @@ function getSsrBlockBg(block: any): SsrBlockBg | null {
     overlay,
     opacity: pct / 100,
     objectPosition,
+    focus,
     placement,
     isLight: overlay === 'light',
   };
 }
 
 function renderSsrBgLayers(bg: SsrBlockBg, extraDarken = false): string {
-  const pos = bg.objectPosition === 'top' ? 'center top' : bg.objectPosition === 'bottom' ? 'center bottom' : 'center center';
-  const img = `<img class="s-bg-img" alt="" aria-hidden="true" loading="lazy" decoding="async" src="${escapeHtml(bg.imageUrl)}" style="object-position:${pos}" />`;
+  const img = `<img class="s-bg-img" alt="" aria-hidden="true" loading="lazy" decoding="async" src="${escapeHtml(bg.imageUrl)}" style="${getSsrImageFocusCss(bg.focus, bg.objectPosition)}" />`;
   if (bg.overlay === 'brand') {
     const vig = extraDarken
       ? 'linear-gradient(180deg,rgba(127,29,29,.55) 0%,rgba(15,23,42,.55) 100%)'
@@ -758,6 +810,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
     case 'hero': {
       const imgs: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean) : [];
       const heroImg = imgs[0] || '';
+      const heroFocus = getSsrBlockImageFocus(block.data, heroImg, 0);
       const addr = snapshot.churchInfo?.address || {};
       const cityState = [addr.city, addr.state].filter(Boolean).join(', ');
       const fullAddr = [addr.street, cityState, addr.zip].filter(Boolean).join(' · ');
@@ -806,17 +859,20 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             ext: Boolean(snapshot.churchInfo?.givingUrl),
           },
         ];
+        const nsScrim = 'linear-gradient(to top,color-mix(in srgb,var(--footer-bg) 78%,transparent),color-mix(in srgb,var(--footer-bg) 12%,transparent))';
         const stageHtml =
           heroVideo && heroVideo.mode === 'playable'
             ? `<div style="border-radius:26px;overflow:hidden;border:1px solid var(--border);box-shadow:0 20px 50px rgba(27,42,56,.14)">${renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)}</div>`
             : `<div class="s-hero s-bg-host" style="border-radius:26px;min-height:420px;text-align:left;align-items:flex-end;justify-content:space-between;padding:28px 32px;box-shadow:0 20px 50px rgba(0,0,0,.16);${
-                heroVideo
+                heroVideo || heroImg
                   ? 'background:var(--footer-bg)'
-                  : heroImg
-                  ? `background-image:linear-gradient(to top,color-mix(in srgb,var(--footer-bg) 78%,transparent),color-mix(in srgb,var(--footer-bg) 12%,transparent)),url('${escapeHtml(safeUrl(heroImg))}')`
                   : 'background:linear-gradient(135deg,var(--footer-bg),color-mix(in srgb,var(--footer-bg) 75%,#ffffff))'
               }">
-                ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,color-mix(in srgb,var(--footer-bg) 78%,transparent),color-mix(in srgb,var(--footer-bg) 12%,transparent))"></div>` : ''}
+                ${
+                  heroVideo
+                    ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${nsScrim}"></div>`
+                    : renderSsrHeroImgBackdrop(heroImg, heroFocus, nsScrim)
+                }
                 <div class="s-bg-inner" style="width:100%;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px">
                   <div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:rgba(255,255,255,.95);color:#0f172a;font-size:.84rem;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.22)">
                     <span style="color:var(--primary)">&#128339; ${escapeHtml(svcLine)}</span>
@@ -846,7 +902,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 .map(
                   c => `
                 <a class="s-ns-qcard s-bg-host" href="${escapeHtml(c.href)}"${c.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>
-                  ${c.img ? `<img class="s-bg-img" loading="lazy" src="${escapeHtml(safeUrl(c.img))}" alt="${escapeHtml(c.title)}" style="opacity:.55" />` : ''}
+                  ${c.img ? `<img class="s-bg-img" loading="lazy" src="${escapeHtml(safeUrl(c.img))}" alt="${escapeHtml(c.title)}" style="opacity:.55;${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, c.img))}" />` : ''}
                   <div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,color-mix(in srgb,var(--footer-bg) 94%,transparent),color-mix(in srgb,var(--footer-bg) 52%,transparent),color-mix(in srgb,var(--footer-bg) 20%,transparent))"></div>
                   <div class="s-bg-inner">
                     <div style="font-size:.66rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:color-mix(in srgb,var(--primary) 52%,#ffffff)">${escapeHtml(c.eyebrow)}</div>
@@ -878,10 +934,10 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             }</div>`
           : `<div class="s-cl-stage">
               <div class="s-cl-arch">
-                ${heroImg ? `<img src="${escapeHtml(safeUrl(heroImg))}" alt="${escapeHtml(rawH)}" />` : ''}
+                ${heroImg ? `<img src="${escapeHtml(safeUrl(heroImg))}" alt="${escapeHtml(rawH)}" style="${getSsrImageFocusCss(heroFocus)}" />` : ''}
               </div>
               <div class="s-cl-sun" aria-hidden="true">&#10022;</div>
-              ${insetImg ? `<div class="s-cl-pol"><img src="${escapeHtml(safeUrl(insetImg))}" alt="Our church family" /><div>Our church family</div></div>` : ''}
+              ${insetImg ? `<div class="s-cl-pol"><span style="display:block;overflow:hidden;aspect-ratio:4/3"><img src="${escapeHtml(safeUrl(insetImg))}" alt="Our church family" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, insetImg, 1))}" /></span><div>Our church family</div></div>` : ''}
             </div>`;
         return `
           <div style="width:100%">
@@ -927,14 +983,14 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             .slice(0, 2)
             .map(t => `${t.day} AT ${t.time}`)
             .join(' · ') || 'SUNDAYS AT 10:00 AM';
-        const bgStyle = heroVideo
-          ? 'background:var(--footer-bg)'
-          : heroImg
-          ? `background-image:linear-gradient(to bottom,color-mix(in srgb,var(--footer-bg) 72%,transparent),color-mix(in srgb,var(--footer-bg) 48%,transparent),color-mix(in srgb,var(--footer-bg) 78%,transparent)),url('${escapeHtml(safeUrl(heroImg))}')`
-          : 'background:var(--footer-bg)';
+        const fhScrim = 'linear-gradient(to bottom,color-mix(in srgb,var(--footer-bg) 72%,transparent),color-mix(in srgb,var(--footer-bg) 48%,transparent),color-mix(in srgb,var(--footer-bg) 78%,transparent))';
         return `
-          <div class="s-hero s-bg-host" style="border-radius:0;min-height:620px;padding:128px 24px 80px;${bgStyle}">
-            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to bottom,color-mix(in srgb,var(--footer-bg) 72%,transparent),color-mix(in srgb,var(--footer-bg) 48%,transparent),color-mix(in srgb,var(--footer-bg) 78%,transparent))"></div>` : ''}
+          <div class="s-hero s-bg-host" style="border-radius:0;min-height:620px;padding:128px 24px 80px;background:var(--footer-bg)">
+            ${
+              heroVideo
+                ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${fhScrim}"></div>`
+                : renderSsrHeroImgBackdrop(heroImg, heroFocus, fhScrim)
+            }
             <div class="s-hero-inner s-bg-inner">
               <div style="display:flex;align-items:center;justify-content:center;gap:14px;opacity:.8;margin-bottom:20px" aria-hidden="true">
                 <span style="height:1px;width:54px;background:rgba(255,255,255,.55)"></span>
@@ -961,14 +1017,14 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             .slice(0, 2)
             .map(t => `${t.day} at ${t.time}`)
             .join(' · ') || 'Sundays at 9:00 & 11:00 AM';
-        const bgStyle = heroVideo
-          ? 'background:var(--footer-bg)'
-          : heroImg
-          ? `background-image:linear-gradient(to right,color-mix(in srgb,var(--footer-bg) 90%,transparent),color-mix(in srgb,var(--footer-bg) 60%,transparent),color-mix(in srgb,var(--footer-bg) 22%,transparent)),url('${escapeHtml(safeUrl(heroImg))}')`
-          : 'background:var(--footer-bg)';
+        const stScrim = 'linear-gradient(to right,color-mix(in srgb,var(--footer-bg) 90%,transparent),color-mix(in srgb,var(--footer-bg) 60%,transparent),color-mix(in srgb,var(--footer-bg) 22%,transparent))';
         return `
-          <div class="s-hero s-bg-host" style="border-radius:0;min-height:560px;text-align:left;justify-content:flex-start;padding:84px 0;${bgStyle}">
-            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to right,color-mix(in srgb,var(--footer-bg) 90%,transparent),color-mix(in srgb,var(--footer-bg) 60%,transparent),color-mix(in srgb,var(--footer-bg) 22%,transparent))"></div>` : ''}
+          <div class="s-hero s-bg-host" style="border-radius:0;min-height:560px;text-align:left;justify-content:flex-start;padding:84px 0;background:var(--footer-bg)">
+            ${
+              heroVideo
+                ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${stScrim}"></div>`
+                : renderSsrHeroImgBackdrop(heroImg, heroFocus, stScrim)
+            }
             <div class="s-wrap s-bg-inner" style="width:100%">
               <div style="max-width:650px">
                 <p style="font-size:.74rem;font-weight:800;letter-spacing:.2em;text-transform:uppercase;color:color-mix(in srgb,var(--primary) 42%,#ffffff);margin:0 0 12px">${escapeHtml(block.eyebrow || cityState || 'WELCOME HOME')}</p>
@@ -989,14 +1045,14 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'fullbleed_community') {
-        const bgStyle = heroVideo
-          ? 'background:var(--footer-bg)'
-          : heroImg
-          ? `background-image:linear-gradient(to bottom,color-mix(in srgb,var(--footer-bg) 68%,transparent),color-mix(in srgb,var(--footer-bg) 45%,transparent),color-mix(in srgb,var(--footer-bg) 76%,transparent)),url('${escapeHtml(safeUrl(heroImg))}')`
-          : 'background:var(--footer-bg)';
+        const cmScrim = 'linear-gradient(to bottom,color-mix(in srgb,var(--footer-bg) 68%,transparent),color-mix(in srgb,var(--footer-bg) 45%,transparent),color-mix(in srgb,var(--footer-bg) 76%,transparent))';
         return `
-          <div class="s-hero s-bg-host" style="border-radius:0;min-height:600px;padding:128px 24px 80px;${bgStyle}">
-            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to bottom,color-mix(in srgb,var(--footer-bg) 68%,transparent),color-mix(in srgb,var(--footer-bg) 45%,transparent),color-mix(in srgb,var(--footer-bg) 76%,transparent))"></div>` : ''}
+          <div class="s-hero s-bg-host" style="border-radius:0;min-height:600px;padding:128px 24px 80px;background:var(--footer-bg)">
+            ${
+              heroVideo
+                ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${cmScrim}"></div>`
+                : renderSsrHeroImgBackdrop(heroImg, heroFocus, cmScrim)
+            }
             <div class="s-hero-inner s-bg-inner" style="max-width:860px">
               <div style="margin-bottom:18px">
                 <span style="display:inline-block;padding:6px 18px;background:#fff;color:#0f172a;font-size:.74rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;transform:rotate(-1deg);box-shadow:0 10px 24px rgba(0,0,0,.22)">${escapeHtml(block.eyebrow || 'WELCOME HOME!')}</span>
@@ -1026,7 +1082,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             ? `<div style="margin-top:24px">${renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)}</div>`
             : `<div class="s-bg-host" style="width:100%;aspect-ratio:21/9;min-height:240px;margin-top:24px;background:#192921">${renderSsrAmbientVideo(heroVideo, true)}</div>`
           : heroImg
-          ? `<img class="s-hero-wide-img" src="${escapeHtml(safeUrl(heroImg))}" alt="${escapeHtml(block.heading || 'Sanctuary')}" />`
+          ? `<div style="margin-top:24px;overflow:hidden"><img class="s-hero-wide-img" style="margin-top:0;${getSsrImageFocusCss(heroFocus)}" src="${escapeHtml(safeUrl(heroImg))}" alt="${escapeHtml(block.heading || 'Sanctuary')}" /></div>`
           : '';
         return `
           <div class="s-hero-ed-grid">
@@ -1053,9 +1109,9 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             ? `<div style="border-radius:var(--r-card);overflow:hidden">${renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)}</div>`
             : `<div class="s-bg-host" style="border-radius:var(--r-card);min-height:340px;aspect-ratio:16/9;background:#0f172a">${renderSsrAmbientVideo(heroVideo, true)}</div>`
           : `<div class="s-polaroid-stage">
-              ${heroImg ? `<div class="s-polaroid s-pol-1"><img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" /></div>` : ''}
-              ${p2 ? `<div class="s-polaroid s-pol-2"><img src="${escapeHtml(safeUrl(p2))}" alt="Worship" /></div>` : ''}
-              ${p3 ? `<div class="s-polaroid s-pol-3"><img src="${escapeHtml(safeUrl(p3))}" alt="Community" /></div>` : ''}
+              ${heroImg ? `<div class="s-polaroid s-pol-1"><div style="overflow:hidden;aspect-ratio:4/3"><img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(heroFocus)}" /></div></div>` : ''}
+              ${p2 ? `<div class="s-polaroid s-pol-2"><div style="overflow:hidden;aspect-ratio:4/3"><img src="${escapeHtml(safeUrl(p2))}" alt="Worship" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, p2, 1))}" /></div></div>` : ''}
+              ${p3 ? `<div class="s-polaroid s-pol-3"><div style="overflow:hidden;aspect-ratio:4/3"><img src="${escapeHtml(safeUrl(p3))}" alt="Community" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, p3, 2))}" /></div></div>` : ''}
             </div>`;
         return `
           <div class="s-grid-2" style="padding:18px 0">
@@ -1071,15 +1127,15 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'bento_hub') {
-        const bgStyle = heroVideo
-          ? 'background:#0f172a'
-          : heroImg
-          ? `background-image:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2)),url('${escapeHtml(safeUrl(heroImg))}')`
-          : 'background:linear-gradient(135deg,var(--primary),#0f172a)';
+        const bentoScrim = 'linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.22))';
         return `
           <div class="s-bento-hero">
-            <div class="s-hero s-bg-host" style="min-height:430px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:36px;${bgStyle}">
-              ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.22))"></div>` : ''}
+            <div class="s-hero s-bg-host" style="min-height:430px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:36px;background:${heroVideo || heroImg ? '#0f172a' : 'linear-gradient(135deg,var(--primary),#0f172a)'}">
+              ${
+                heroVideo
+                  ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${bentoScrim}"></div>`
+                  : renderSsrHeroImgBackdrop(heroImg, heroFocus, bentoScrim)
+              }
               <div class="s-bg-inner" style="max-width:540px">
                 ${block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
                 <h1 class="s-h1" style="font-size:clamp(2rem,4vw,3.1rem)">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
@@ -1119,7 +1175,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             ? renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)
             : `<div class="s-bg-host" style="width:100%;height:100%;min-height:280px;background:#0f172a">${renderSsrAmbientVideo(heroVideo, true)}</div>`
           : heroImg
-          ? `<img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" style="width:100%;height:100%;object-fit:cover;display:block" />`
+          ? `<img src="${escapeHtml(safeUrl(heroImg))}" alt="Church" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(heroFocus)}" />`
           : '';
         return `
           <div style="padding:24px 0 16px">
@@ -1135,7 +1191,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 ${times.slice(0, 3).map(t => `<div style="padding:12px 0;border-bottom:1px solid rgba(0,0,0,.15)"><strong style="font-size:1.15rem">${escapeHtml(t.day)} &middot; ${escapeHtml(t.time)}</strong><div class="s-muted" style="font-size:.82rem">${escapeHtml(t.label)}</div></div>`).join('')}
                 ${fullAddr ? `<p style="font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-top:16px">${escapeHtml(fullAddr)}</p>` : ''}
               </div>
-              <div style="min-height:280px;background:#f4f4f5">
+              <div style="min-height:280px;background:#f4f4f5;overflow:hidden">
                 ${swissMedia}
               </div>
             </div>
@@ -1143,14 +1199,14 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'panoramic_below_cta') {
-        const bgStyle = heroVideo
-          ? 'background:#254457'
-          : heroImg
-          ? `background-image:linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,.15)),url('${escapeHtml(safeUrl(heroImg))}')`
-          : 'background:var(--primary)';
+        const panScrim = 'linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,.15))';
         return `
-          <div class="s-hero s-bg-host" style="min-height:420px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:42px;${bgStyle}">
-            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,.15))"></div>` : ''}
+          <div class="s-hero s-bg-host" style="min-height:420px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:42px;background:${heroVideo || heroImg ? '#254457' : 'var(--primary)'}">
+            ${
+              heroVideo
+                ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${panScrim}"></div>`
+                : renderSsrHeroImgBackdrop(heroImg, heroFocus, panScrim)
+            }
             <h1 class="s-h1 s-bg-inner" style="margin:0;font-weight:500;max-width:720px">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
           </div>
           <div class="s-grid-2" style="margin-top:28px;align-items:end">
@@ -1163,14 +1219,14 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'floating_corner_rails') {
-        const bgStyle = heroVideo
-          ? 'background:#111'
-          : heroImg
-          ? `background-image:linear-gradient(to right,rgba(0,0,0,.78),rgba(0,0,0,.28)),url('${escapeHtml(safeUrl(heroImg))}')`
-          : 'background:#111';
+        const fcScrim = 'linear-gradient(to right,rgba(0,0,0,.78),rgba(0,0,0,.28))';
         return `
-          <div class="s-hero s-bg-host" style="min-height:520px;text-align:left;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap;padding:44px;${bgStyle}">
-            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true, 0.8)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to right,rgba(0,0,0,.78),rgba(0,0,0,.28))"></div>` : ''}
+          <div class="s-hero s-bg-host" style="min-height:520px;text-align:left;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap;padding:44px;background:#111">
+            ${
+              heroVideo
+                ? `${renderSsrAmbientVideo(heroVideo, true, 0.8)}<div class="s-bg-scrim" aria-hidden="true" style="background:${fcScrim}"></div>`
+                : renderSsrHeroImgBackdrop(heroImg, heroFocus, fcScrim, 0.8)
+            }
             <div class="s-bg-inner" style="max-width:580px">
               ${block.eyebrow ? `<p style="font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;opacity:.8">${escapeHtml(block.eyebrow)}</p>` : ''}
               <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
@@ -1190,15 +1246,15 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'dark_concert') {
-        const bgStyle = heroVideo
-          ? 'background:#111216'
-          : heroImg
-          ? `background-image:linear-gradient(to right,rgba(17,18,22,.92),rgba(17,18,22,.45)),url('${escapeHtml(safeUrl(heroImg))}')`
-          : 'background:#111216';
+        const dcScrim = 'linear-gradient(to right,rgba(17,18,22,.92),rgba(17,18,22,.45))';
         return `
           <div style="overflow:hidden;border-radius:var(--r-card)">
-            <div class="s-hero s-bg-host" style="border-radius:0;min-height:500px;text-align:left;justify-content:flex-start;padding:56px 44px;${bgStyle}">
-              ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true, 0.55)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to right,rgba(17,18,22,.92),rgba(17,18,22,.45))"></div>` : ''}
+            <div class="s-hero s-bg-host" style="border-radius:0;min-height:500px;text-align:left;justify-content:flex-start;padding:56px 44px;background:#111216">
+              ${
+                heroVideo
+                  ? `${renderSsrAmbientVideo(heroVideo, true, 0.55)}<div class="s-bg-scrim" aria-hidden="true" style="background:${dcScrim}"></div>`
+                  : renderSsrHeroImgBackdrop(heroImg, heroFocus, dcScrim, 0.55)
+              }
               <div class="s-bg-inner" style="max-width:640px">
                 ${block.eyebrow ? `<span class="s-pill" style="background:var(--accent);color:#111;font-weight:800">${escapeHtml(block.eyebrow)}</span>` : ''}
                 <h1 class="s-h1" style="font-size:clamp(2.8rem,6vw,4.5rem);line-height:.98">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
@@ -1214,15 +1270,15 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       if (hv === 'lower_left_bar') {
-        const bgStyle = heroVideo
-          ? 'background:#1F2A1E'
-          : heroImg
-          ? `background-image:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2)),url('${escapeHtml(safeUrl(heroImg))}')`
-          : 'background:#1F2A1E';
+        const llScrim = 'linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2))';
         return `
           <div style="overflow:hidden;border-radius:var(--r-card);background:#1F2A1E">
-            <div class="s-hero s-bg-host" style="border-radius:0;min-height:460px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:44px;${bgStyle}">
-              ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2))"></div>` : ''}
+            <div class="s-hero s-bg-host" style="border-radius:0;min-height:460px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:44px;background:#1F2A1E">
+              ${
+                heroVideo
+                  ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${llScrim}"></div>`
+                  : renderSsrHeroImgBackdrop(heroImg, heroFocus, llScrim)
+              }
               <div class="s-bg-inner" style="max-width:620px">
                 ${block.eyebrow ? `<p style="font-size:.75rem;letter-spacing:.2em;text-transform:uppercase;opacity:.85;margin:0 0 8px">${escapeHtml(block.eyebrow)}</p>` : ''}
                 <h1 class="s-h1" style="font-style:italic">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
@@ -1238,14 +1294,14 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       }
 
       // Beacon (framed) & Cornerstone (centered_pills)
-      const defBgStyle = heroVideo
-        ? 'background:#0f172a'
-        : heroImg
-        ? `background-image:linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.35)), url('${escapeHtml(safeUrl(heroImg))}')`
-        : 'background:linear-gradient(135deg, var(--primary), #111827)';
+      const defScrim = 'linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.35))';
       return `
-        <div class="s-hero s-bg-host" style="${defBgStyle}">
-          ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(0,0,0,.75),rgba(0,0,0,.35))"></div>` : ''}
+        <div class="s-hero s-bg-host" style="background:${heroVideo || heroImg ? '#0f172a' : 'linear-gradient(135deg, var(--primary), #111827)'}">
+          ${
+            heroVideo
+              ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${defScrim}"></div>`
+              : renderSsrHeroImgBackdrop(heroImg, heroFocus, defScrim)
+          }
           <div class="s-hero-inner s-bg-inner">
             ${hv === 'centered_pills' && times.length
               ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:18px">${times.slice(0, 2).map(t => `<span class="s-pill" style="margin:0">${escapeHtml(t.day)} at ${escapeHtml(t.time)}</span>`).join('')}</div>`
@@ -1265,7 +1321,12 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
           ? `<div class="s-bg-host" style="border-radius:var(--r-card);aspect-ratio:16/9;background:#0f172a;border:1px solid var(--border)">${renderSsrAmbientVideo(storyVideo, false)}</div>`
           : `<div style="border-radius:var(--r-card);overflow:hidden;border:1px solid var(--border)">${renderSsrPlayableVideo(storyVideo, block.heading || 'Welcome Story Video', false)}</div>`
         : `<div class="${imgs.length >= 2 ? 's-collage' : ''}">
-            ${imgs.map(u => `<img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(u))}" alt="${escapeHtml(block.heading || 'Church life')}" />`).join('')}
+            ${imgs
+              .map(
+                (u, idx) =>
+                  `<div class="s-img-frame"><img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(u))}" alt="${escapeHtml(block.heading || 'Church life')}" style="${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, u, idx))}" /></div>`
+              )
+              .join('')}
           </div>`;
       return `
         <div class="s-grid-2">
@@ -1569,8 +1630,8 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
           ${items
             .map((m: any) =>
               cv === 'circular_rustic'
-                ? `<article class="s-card" style="display:flex;gap:18px;align-items:flex-start">${m.imageUrl ? `<img class="s-avatar" loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" />` : `<div class="s-avatar s-avatar-init">${escapeHtml(String(m.name || 'M').slice(0, 2).toUpperCase())}</div>`}<div>${m.ageGroup ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.ageGroup)}</div>` : ''}<h3 class="s-h3" style="margin-top:0">${escapeHtml(m.name)}</h3><p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p></div></article>`
-                : `<article class="s-card" style="padding:0;overflow:hidden">${m.imageUrl ? `<img class="s-card-img" loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" />` : `<div class="s-card-grad">${escapeHtml(m.name)}</div>`}<div style="padding:20px">${m.ageGroup ? `<span class="s-badge">${escapeHtml(m.ageGroup)}</span>` : ''}<h3 class="s-h3">${escapeHtml(m.name)}</h3><p class="s-muted">${escapeHtml(m.description || '')}</p></div></article>`
+                ? `<article class="s-card" style="display:flex;gap:18px;align-items:flex-start">${m.imageUrl ? `<div class="s-avatar" style="overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init">${escapeHtml(String(m.name || 'M').slice(0, 2).toUpperCase())}</div>`}<div>${m.ageGroup ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.ageGroup)}</div>` : ''}<h3 class="s-h3" style="margin-top:0">${escapeHtml(m.name)}</h3><p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p></div></article>`
+                : `<article class="s-card" style="padding:0;overflow:hidden">${m.imageUrl ? `<div style="height:180px;overflow:hidden"><img class="s-card-img" loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" style="${getSsrImageFocusCss(m.imageFocus)}" /></div>` : `<div class="s-card-grad">${escapeHtml(m.name)}</div>`}<div style="padding:20px">${m.ageGroup ? `<span class="s-badge">${escapeHtml(m.ageGroup)}</span>` : ''}<h3 class="s-h3">${escapeHtml(m.name)}</h3><p class="s-muted">${escapeHtml(m.description || '')}</p></div></article>`
             )
             .join('')}
         </div>`;
@@ -1590,7 +1651,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 .join('');
               return `
                 <article class="s-card" style="display:flex;gap:16px;align-items:flex-start">
-                  ${p.imageUrl ? `<img class="s-avatar" loading="lazy" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name)}" />` : `<div class="s-avatar s-avatar-init">${escapeHtml(initials)}</div>`}
+                  ${p.imageUrl ? `<div class="s-avatar" style="overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(p.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init">${escapeHtml(initials)}</div>`}
                   <div>
                     <h3 class="s-h3" style="margin:0">${escapeHtml(p.name)}</h3>
                     <div class="s-role">${escapeHtml(p.role || '')}</div>
@@ -2834,7 +2895,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:24px}
     .s-grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px}
     .s-collage{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-    .s-img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:var(--r-card)}
+    .s-img-frame{overflow:hidden;border-radius:var(--r-card);aspect-ratio:4/3}
+    .s-img{width:100%;height:100%;object-fit:cover;display:block}
     .s-card-img{width:100%;height:180px;object-fit:cover;display:block}
     .s-card-grad{height:160px;background:linear-gradient(135deg,var(--primary),#1e293b);color:#fff;font-family:var(--font-h);font-size:1.2rem;padding:16px;display:flex;align-items:flex-end}
     .s-badge{display:inline-block;font-size:.7rem;font-weight:700;text-transform:uppercase;padding:3px 10px;border-radius:999px;background:var(--surface-alt);color:var(--primary)}
@@ -2935,8 +2997,12 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-progress-fill{height:100%;border-radius:999px;background:var(--primary);transition:width .6s ease}
     .s-photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
     .s-photo-tile{aspect-ratio:1/1;border-radius:var(--r-card);overflow:hidden;border:0;padding:0;cursor:pointer;background:var(--surface-alt);display:block;width:100%}
+    .s-photo-tile.is-landscape{aspect-ratio:4/3}
+    .s-photo-tile.is-portrait{aspect-ratio:4/5}
+    .s-photo-tile.is-natural{aspect-ratio:auto}
+    .s-photo-tile.is-natural img{height:auto}
     .s-photo-tile img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s ease}
-    .s-photo-tile:hover img{transform:scale(1.05)}
+    .s-photo-tile:hover img:not([data-zoomed="1"]){transform:scale(1.05)}
     .s-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--border);border-left:1px solid var(--border)}
     .s-cal-cell{min-height:84px;padding:6px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface);text-align:left;vertical-align:top;cursor:pointer;display:flex;flex-direction:column;gap:3px;font-family:inherit;color:var(--text)}
     .s-cal-cell.is-sel{background:var(--surface-alt)}
@@ -3541,19 +3607,32 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         if (c === '4') return 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px';
         return 'display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:24px';
       }
+      function focusCss(raw, legacyPos){
+        var defY = legacyPos === 'top' ? 15 : legacyPos === 'bottom' ? 85 : 50;
+        var x = 50, y = defY, z = 1;
+        if (raw && typeof raw === 'object') {
+          var rx = Number(raw.x), ry = Number(raw.y), rz = Number(raw.zoom);
+          if (isFinite(rx)) x = Math.max(0, Math.min(100, Math.round(rx * 10) / 10));
+          if (isFinite(ry)) y = Math.max(0, Math.min(100, Math.round(ry * 10) / 10));
+          if (isFinite(rz)) z = Math.max(1, Math.min(2.2, Math.round(rz * 100) / 100));
+        }
+        var pos = x + '% ' + y + '%';
+        if (z > 1.005) return { css: 'object-position:'+pos+';transform:scale('+z+');transform-origin:'+pos+';', zoomed: true };
+        return { css: 'object-position:'+pos+';', zoomed: false };
+      }
       function bgInfo(cfg){
         var u = typeof cfg.backgroundImageUrl === 'string' ? cfg.backgroundImageUrl.trim() : '';
         if (!u || !/^https?:\\/\\//i.test(u)) return null;
         var ov = (cfg.backgroundOverlay === 'brand' || cfg.backgroundOverlay === 'light') ? cfg.backgroundOverlay : 'dark';
         var rawPct = Number(cfg.backgroundOverlayOpacity);
         var pct = isFinite(rawPct) ? Math.max(15, Math.min(90, Math.round(rawPct))) : 60;
-        var pos = cfg.backgroundPosition === 'top' ? 'center top' : cfg.backgroundPosition === 'bottom' ? 'center bottom' : 'center center';
+        var f = focusCss(cfg.backgroundFocus, cfg.backgroundPosition);
         var plc = cfg.backgroundPlacement === 'section' ? 'section' : 'card';
-        return { url: u, overlay: ov, opacity: pct / 100, pos: pos, placement: plc, isLight: ov === 'light' };
+        return { url: u, overlay: ov, opacity: pct / 100, styleCss: f.css, placement: plc, isLight: ov === 'light' };
       }
       function bgLayers(bg, extraDarken){
         if (!bg || bg.placement !== 'card') return '';
-        var img = '<img class="s-bg-img" alt="" aria-hidden="true" loading="lazy" decoding="async" src="'+esc(bg.url)+'" style="object-position:'+bg.pos+'" />';
+        var img = '<img class="s-bg-img" alt="" aria-hidden="true" loading="lazy" decoding="async" src="'+esc(bg.url)+'" style="'+bg.styleCss+'" />';
         if (bg.overlay === 'brand') {
           var vig = extraDarken ? 'linear-gradient(180deg,rgba(127,29,29,.55) 0%,rgba(15,23,42,.55) 100%)' : 'linear-gradient(180deg,rgba(15,23,42,.14) 0%,rgba(15,23,42,.34) 100%)';
           return img + '<div class="s-bg-scrim" aria-hidden="true" style="background:var(--primary);opacity:'+bg.opacity+'"></div><div class="s-bg-scrim" aria-hidden="true" style="background:'+vig+'"></div>';
@@ -4463,7 +4542,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           });
         }
 
-        // 8. Live Photo Gallery (Fixed SSR Parity + Native Lightbox!)
+        // 8. Live Photo Gallery (Fixed SSR Parity + Photo Framing + Native Lightbox!)
         else if (type === 'tool_photo_gallery') {
           if (!cfg.galleryToken) { el.innerHTML = '<div class="s-card">Photo gallery coming soon.</div>'; return; }
           fetch(API + '/api/public/gallery/' + encodeURIComponent(cfg.galleryToken))
@@ -4471,8 +4550,15 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             .then(function(data){
               var photos = (Array.isArray(data && data.photos) ? data.photos : Array.isArray(data && data.files) ? data.files : []).slice(0, cfg.maxPhotos || 12);
               if (!photos.length) { el.innerHTML = '<div class="s-card">No photos published yet.</div>'; return; }
-              el.innerHTML = '<div class="s-photo-grid">' + photos.map(function(p){
-                return '<button type="button" class="s-photo-tile" data-photo-src="'+esc(safeHref(p.url))+'" data-photo-cap="'+esc(p.caption||'Church photo')+'"><img loading="lazy" src="'+esc(safeHref(p.url))+'" alt="'+esc(p.caption||'Church photo')+'" /></button>';
+              var cropCls = cfg.photoCrop === 'landscape' ? ' is-landscape' : cfg.photoCrop === 'portrait' ? ' is-portrait' : cfg.photoCrop === 'natural' ? ' is-natural' : '';
+              var defFocusPos = cfg.photoFocusY === 'top' ? 'top' : cfg.photoFocusY === 'bottom' ? 'bottom' : 'center';
+              var focusMap = (cfg.imageFocuses && typeof cfg.imageFocuses === 'object') ? cfg.imageFocuses : {};
+              el.innerHTML = '<div class="s-photo-grid">' + photos.map(function(p, idx){
+                var rawF = (p.url && focusMap[p.url]) ? focusMap[p.url] : focusMap[String(idx)];
+                var f = focusCss(rawF, defFocusPos);
+                var styleAttr = cfg.photoCrop === 'natural' && !rawF ? '' : (' style="'+f.css+'"');
+                var zAttr = f.zoomed ? ' data-zoomed="1"' : '';
+                return '<button type="button" class="s-photo-tile'+cropCls+'" data-photo-src="'+esc(safeHref(p.url))+'" data-photo-cap="'+esc(p.caption||'Church photo')+'"><img loading="lazy" src="'+esc(safeHref(p.url))+'" alt="'+esc(p.caption||'Church photo')+'"'+styleAttr+zAttr+' /></button>';
               }).join('') + '</div>';
               el.querySelectorAll('[data-photo-src]').forEach(function(b){
                 b.onclick = function(){ if(window.__barnabasOpenModal) window.__barnabasOpenModal(b.getAttribute('data-photo-cap'), b.getAttribute('data-photo-src'), true); };

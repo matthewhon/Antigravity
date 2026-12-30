@@ -16,16 +16,23 @@ import {
   Code2,
   Video,
   Upload,
+  Move,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
 import { SERVICE_TIMES_MAP_LAYOUTS } from '../../constants/siteThemes';
 import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
 import {
+  getBlockImageFocus,
   getBlockVideoConfig,
   isBannerBackgroundBlock,
+  isCustomImageFocus,
+  normalizeImageFocus,
   supportsBlockBackgroundImage,
 } from '../../shared/siteToolHelpers';
-import type { SiteBlock, SiteSermon, SiteYoutubePlaylist } from '../../types/siteBuilder';
+import { ImagePositionEditor } from './ImagePositionEditor';
+import type { SiteBlock, SiteImageFocus, SiteSermon, SiteYoutubePlaylist } from '../../types/siteBuilder';
 
 export interface StudioToolsInventory {
   forms: Array<{ id: string; title: string; workflowNames?: string[] }>;
@@ -96,6 +103,13 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   const [hubForms, setHubForms] = useState<Array<{ id: string; name: string; source: string }>>([]);
   const [loadingHubForms, setLoadingHubForms] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [activeItemFocusIdx, setActiveItemFocusIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setActivePhotoIdx(0);
+    setActiveItemFocusIdx(null);
+  }, [block.id]);
 
   useEffect(() => {
     if (block.type !== 'tool_featured_event') return;
@@ -156,6 +170,24 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
       ...block,
       data: { ...(block.data || {}), [key]: value },
     });
+  };
+
+  const updateImageUrlFocus = (imageUrl: string, focus: SiteImageFocus) => {
+    const prevMap =
+      block.data?.imageFocuses && typeof block.data.imageFocuses === 'object'
+        ? block.data.imageFocuses
+        : {};
+    updateData('imageFocuses', { ...prevMap, [imageUrl]: normalizeImageFocus(focus) });
+  };
+
+  const movePhotoInArray = (fromIdx: number, delta: -1 | 1) => {
+    const imgs: string[] = Array.isArray(block.data?.images) ? [...block.data.images] : [];
+    const toIdx = fromIdx + delta;
+    if (toIdx < 0 || toIdx >= imgs.length) return;
+    const [moved] = imgs.splice(fromIdx, 1);
+    imgs.splice(toIdx, 0, moved);
+    updateData('images', imgs);
+    setActivePhotoIdx(toIdx);
   };
 
   const handleAiRewrite = async (fieldLabel: string, currentText: string, onResult: (text: string) => void) => {
@@ -502,40 +534,30 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
 
             {block.data?.backgroundImageUrl ? (
               <>
-                <div className="relative aspect-[16/7] rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 group">
-                  <img
-                    src={block.data.backgroundImageUrl}
-                    alt="Section background preview"
-                    className="w-full h-full object-cover"
-                    style={{
-                      objectPosition:
-                        block.data?.backgroundPosition === 'top'
-                          ? 'center top'
-                          : block.data?.backgroundPosition === 'bottom'
-                          ? 'center bottom'
-                          : 'center center',
-                    }}
-                  />
-                  <div
-                    className="absolute inset-0 pointer-events-none"
-                    style={{
-                      background:
-                        block.data?.backgroundOverlay === 'brand'
-                          ? 'var(--site-primary, #4f46e5)'
-                          : block.data?.backgroundOverlay === 'light'
-                          ? '#ffffff'
-                          : '#0f172a',
-                      opacity: Math.max(15, Math.min(90, Number(block.data?.backgroundOverlayOpacity ?? 60))) / 100,
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => onOpenMediaPicker('backgroundImageUrl')}
-                    className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 group-hover:opacity-100 transition text-white text-[11px] font-bold gap-1.5"
-                  >
-                    <ImageIcon size={13} /> Change Photo
-                  </button>
-                </div>
+                <ImagePositionEditor
+                  imageUrl={block.data.backgroundImageUrl}
+                  focus={normalizeImageFocus(block.data?.backgroundFocus, block.data?.backgroundPosition)}
+                  aspectClass="aspect-[16/7]"
+                  label="Drag background photo to move"
+                  onChange={next =>
+                    onChange({
+                      ...block,
+                      data: {
+                        ...(block.data || {}),
+                        backgroundFocus: next,
+                        backgroundPosition: next.y <= 30 ? 'top' : next.y >= 70 ? 'bottom' : 'center',
+                      },
+                    })
+                  }
+                />
+
+                <button
+                  type="button"
+                  onClick={() => onOpenMediaPicker('backgroundImageUrl')}
+                  className="w-full py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <ImageIcon size={12} /> Change Background Photo
+                </button>
 
                 <div>
                   <label className={labelCls}>Overlay Tint</label>
@@ -581,34 +603,20 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className={labelCls}>Focal Point</label>
-                    <select
-                      value={block.data?.backgroundPosition || 'center'}
-                      onChange={e => updateData('backgroundPosition', e.target.value)}
-                      className={inputCls}
-                    >
-                      <option value="top">Top</option>
-                      <option value="center">Center</option>
-                      <option value="bottom">Bottom</option>
-                    </select>
-                  </div>
-                  {isBannerBackgroundBlock(block.type) &&
-                    !(block.type === 'tool_assessment' && block.data?.displayMode === 'inline_embed') && (
-                      <div>
-                        <label className={labelCls}>Photo Area</label>
-                        <select
-                          value={block.data?.backgroundPlacement || 'card'}
-                          onChange={e => updateData('backgroundPlacement', e.target.value)}
-                          className={inputCls}
-                        >
-                          <option value="card">Banner Card</option>
-                          <option value="section">Full-Width Band</option>
-                        </select>
-                      </div>
-                    )}
-                </div>
+                {isBannerBackgroundBlock(block.type) &&
+                  !(block.type === 'tool_assessment' && block.data?.displayMode === 'inline_embed') && (
+                    <div>
+                      <label className={labelCls}>Photo Area</label>
+                      <select
+                        value={block.data?.backgroundPlacement || 'card'}
+                        onChange={e => updateData('backgroundPlacement', e.target.value)}
+                        className={inputCls}
+                      >
+                        <option value="card">Banner Card</option>
+                        <option value="section">Full-Width Band</option>
+                      </select>
+                    </div>
+                  )}
               </>
             ) : (
               <>
@@ -648,24 +656,89 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              {(block.data?.images || []).map((img: string, idx: number) => (
-                <div key={idx} className="relative aspect-video rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 group">
-                  <img src={img} alt="" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateData(
-                        'images',
-                        (block.data?.images || []).filter((_: any, i: number) => i !== idx)
-                      )
-                    }
-                    className="absolute top-1 right-1 p-1 rounded bg-black/70 text-white opacity-0 group-hover:opacity-100"
+              {(block.data?.images || []).map((img: string, idx: number, arr: string[]) => {
+                const isSelected = Math.min(activePhotoIdx, Math.max(0, arr.length - 1)) === idx;
+                const focus = getBlockImageFocus(block.data, img, idx);
+                return (
+                  <div
+                    key={`${img}_${idx}`}
+                    onClick={() => setActivePhotoIdx(idx)}
+                    className={`relative aspect-video rounded-lg overflow-hidden border-2 cursor-pointer group transition ${
+                      isSelected
+                        ? 'border-indigo-500 ring-2 ring-indigo-500/25'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                    }`}
                   >
-                    <X size={10} />
-                  </button>
-                </div>
-              ))}
+                    <img
+                      src={img}
+                      alt=""
+                      className="w-full h-full object-cover"
+                      style={{ objectPosition: `${focus.x}% ${focus.y}%` }}
+                    />
+                    <span className="absolute bottom-0.5 left-0.5 px-1 py-0.2 rounded bg-black/70 text-white text-[8px] font-bold">
+                      #{idx + 1}
+                    </span>
+                    <div className="absolute top-0.5 right-0.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          title="Move earlier"
+                          onClick={e => {
+                            e.stopPropagation();
+                            movePhotoInArray(idx, -1);
+                          }}
+                          className="p-0.5 rounded bg-black/75 text-white hover:bg-indigo-600"
+                        >
+                          <ChevronLeft size={10} />
+                        </button>
+                      )}
+                      {idx < arr.length - 1 && (
+                        <button
+                          type="button"
+                          title="Move later"
+                          onClick={e => {
+                            e.stopPropagation();
+                            movePhotoInArray(idx, 1);
+                          }}
+                          className="p-0.5 rounded bg-black/75 text-white hover:bg-indigo-600"
+                        >
+                          <ChevronRight size={10} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        title="Remove photo"
+                        onClick={e => {
+                          e.stopPropagation();
+                          updateData(
+                            'images',
+                            arr.filter((_: any, i: number) => i !== idx)
+                          );
+                        }}
+                        className="p-0.5 rounded bg-black/75 text-white hover:bg-red-600"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
+            {Array.isArray(block.data?.images) && block.data.images.length > 0 && (() => {
+              const safeIdx = Math.min(activePhotoIdx, block.data.images.length - 1);
+              const selectedUrl = block.data.images[safeIdx];
+              if (!selectedUrl) return null;
+              return (
+                <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40">
+                  <ImagePositionEditor
+                    imageUrl={selectedUrl}
+                    focus={getBlockImageFocus(block.data, selectedUrl, safeIdx)}
+                    label={`Position Photo #${safeIdx + 1}`}
+                    onChange={next => updateImageUrlFocus(selectedUrl, next)}
+                  />
+                </div>
+              );
+            })()}
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className={labelCls}>Primary Button</label>
@@ -758,25 +831,94 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 </button>
               </div>
               {(block.data?.images || []).length > 0 && (
-                <div className="grid grid-cols-3 gap-2">
-                  {(block.data?.images || []).map((img: string, idx: number) => (
-                    <div key={idx} className="relative aspect-video rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 group">
-                      <img src={img} alt="" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateData(
-                            'images',
-                            (block.data?.images || []).filter((_: any, i: number) => i !== idx)
-                          )
-                        }
-                        className="absolute top-1 right-1 p-1 rounded bg-black/70 text-white opacity-0 group-hover:opacity-100"
-                      >
-                        <X size={10} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                <>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(block.data?.images || []).map((img: string, idx: number, arr: string[]) => {
+                      const isSelected = Math.min(activePhotoIdx, Math.max(0, arr.length - 1)) === idx;
+                      const focus = getBlockImageFocus(block.data, img, idx);
+                      return (
+                        <div
+                          key={`${img}_${idx}`}
+                          onClick={() => setActivePhotoIdx(idx)}
+                          className={`relative aspect-video rounded-lg overflow-hidden border-2 cursor-pointer group transition ${
+                            isSelected
+                              ? 'border-indigo-500 ring-2 ring-indigo-500/25'
+                              : 'border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                          }`}
+                        >
+                          <img
+                            src={img}
+                            alt=""
+                            className="w-full h-full object-cover"
+                            style={{ objectPosition: `${focus.x}% ${focus.y}%` }}
+                          />
+                          <span className="absolute bottom-0.5 left-0.5 px-1 py-0.2 rounded bg-black/70 text-white text-[8px] font-bold">
+                            #{idx + 1}
+                          </span>
+                          <div className="absolute top-0.5 right-0.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                title="Move earlier"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  movePhotoInArray(idx, -1);
+                                }}
+                                className="p-0.5 rounded bg-black/75 text-white hover:bg-indigo-600"
+                              >
+                                <ChevronLeft size={10} />
+                              </button>
+                            )}
+                            {idx < arr.length - 1 && (
+                              <button
+                                type="button"
+                                title="Move later"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  movePhotoInArray(idx, 1);
+                                }}
+                                className="p-0.5 rounded bg-black/75 text-white hover:bg-indigo-600"
+                              >
+                                <ChevronRight size={10} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Remove photo"
+                              onClick={e => {
+                                e.stopPropagation();
+                                updateData(
+                                  'images',
+                                  arr.filter((_: any, i: number) => i !== idx)
+                                );
+                              }}
+                              className="p-0.5 rounded bg-black/75 text-white hover:bg-red-600"
+                            >
+                              <X size={10} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {(() => {
+                    const arr: string[] = block.data?.images || [];
+                    const safeIdx = Math.min(activePhotoIdx, arr.length - 1);
+                    const selectedUrl = arr[safeIdx];
+                    if (!selectedUrl) return null;
+                    return (
+                      <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40">
+                        <ImagePositionEditor
+                          imageUrl={selectedUrl}
+                          focus={getBlockImageFocus(block.data, selectedUrl, safeIdx)}
+                          aspectClass="aspect-[4/3]"
+                          label={`Position Story Photo #${safeIdx + 1}`}
+                          onChange={next => updateImageUrlFocus(selectedUrl, next)}
+                        />
+                      </div>
+                    );
+                  })()}
+                </>
               )}
               <button
                 type="button"
@@ -2494,6 +2636,36 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 className={inputCls}
               />
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Photo Frame</label>
+                <select
+                  value={block.data?.photoCrop || 'square'}
+                  onChange={e => updateData('photoCrop', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="square">Square (1:1)</option>
+                  <option value="landscape">Landscape (4:3)</option>
+                  <option value="portrait">Portrait (4:5)</option>
+                  <option value="natural">Full Photo (No Crop)</option>
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Default Focus</label>
+                <select
+                  value={block.data?.photoFocusY || 'center'}
+                  onChange={e => updateData('photoFocusY', e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="top">Faces / Top</option>
+                  <option value="center">Center</option>
+                  <option value="bottom">Bottom</option>
+                </select>
+              </div>
+            </div>
+            <p className="text-[10px] text-slate-500 leading-snug">
+              Tip: Hover any photo in the gallery on the live canvas and click <strong>Move</strong> to drag and zoom its exact crop.
+            </p>
           </div>
         )}
 
@@ -3340,6 +3512,84 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   placeholder="Description..."
                   className={inputCls}
                 />
+                {(block.type === 'ministries_grid' || block.type === 'staff_grid') && (
+                  <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt=""
+                            className={`w-8 h-8 object-cover shrink-0 border border-slate-200 dark:border-slate-700 ${
+                              block.type === 'staff_grid' ? 'rounded-full' : 'rounded-md'
+                            }`}
+                            style={{
+                              objectPosition: item.imageFocus
+                                ? `${normalizeImageFocus(item.imageFocus).x}% ${normalizeImageFocus(item.imageFocus).y}%`
+                                : '50% 50%',
+                            }}
+                          />
+                        ) : (
+                          <span className="w-8 h-8 rounded-md bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-400 shrink-0">
+                            <ImageIcon size={12} />
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenMediaPicker(`items.${idx}.imageUrl`)}
+                          className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline truncate"
+                        >
+                          {item.imageUrl ? 'Swap Photo' : 'Add Photo'}
+                        </button>
+                      </div>
+                      {item.imageUrl && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveItemFocusIdx(prev => (prev === idx ? null : idx))
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
+                              activeItemFocusIdx === idx || isCustomImageFocus(item.imageFocus)
+                                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                            }`}
+                          >
+                            <Move size={10} /> {activeItemFocusIdx === idx ? 'Done' : 'Move'}
+                          </button>
+                          <button
+                            type="button"
+                            title="Remove photo"
+                            onClick={() => {
+                              const next = [...(block.data?.items || [])];
+                              next[idx] = { ...item, imageUrl: '', imageFocus: undefined };
+                              updateData('items', next);
+                              if (activeItemFocusIdx === idx) setActiveItemFocusIdx(null);
+                            }}
+                            className="p-1 text-slate-400 hover:text-red-500"
+                          >
+                            <X size={11} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {item.imageUrl && activeItemFocusIdx === idx && (
+                      <ImagePositionEditor
+                        imageUrl={item.imageUrl}
+                        focus={item.imageFocus}
+                        aspectClass="aspect-[4/3]"
+                        circular={block.type === 'staff_grid'}
+                        compact
+                        label="Drag to frame photo"
+                        onChange={nextFocus => {
+                          const next = [...(block.data?.items || [])];
+                          next[idx] = { ...item, imageFocus: nextFocus };
+                          updateData('items', next);
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

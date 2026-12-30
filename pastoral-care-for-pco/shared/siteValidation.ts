@@ -3,6 +3,7 @@
  * for the AI Website Scanner, Site Builder, and Multi-Tenant Domain Router.
  */
 import {
+  normalizeImageFocus,
   sanitizePledgeActionHref,
   sanitizePledgeCustomButtons,
 } from './siteToolHelpers';
@@ -18,6 +19,7 @@ import type {
   SiteBlockType,
   SiteColorOverrides,
   SiteCustomCode,
+  SiteImageFocus,
   SiteThemeId,
   SiteYoutubeSettings,
 } from '../types/siteBuilder';
@@ -867,6 +869,39 @@ export function normalizeServiceTimesMapData(raw: any): Record<string, any> {
   };
 }
 
+export function sanitizeImageFocusMap(raw: any): Record<string, SiteImageFocus> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, SiteImageFocus> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (count >= 40) break;
+    if (!k || k.length > 1000 || !v || typeof v !== 'object') continue;
+    out[k] = normalizeImageFocus(v as Partial<SiteImageFocus>);
+    count++;
+  }
+  return count > 0 ? out : undefined;
+}
+
+function sanitizeBlockImageFraming(data: Record<string, any>): Record<string, any> {
+  const next: Record<string, any> = { ...data };
+  if (next.backgroundFocus && typeof next.backgroundFocus === 'object') {
+    next.backgroundFocus = normalizeImageFocus(next.backgroundFocus);
+  }
+  if (next.imageFocuses) {
+    const cleanMap = sanitizeImageFocusMap(next.imageFocuses);
+    if (cleanMap) next.imageFocuses = cleanMap;
+    else delete next.imageFocuses;
+  }
+  if (Array.isArray(next.items)) {
+    next.items = next.items.map((item: any) =>
+      item && typeof item === 'object' && item.imageFocus
+        ? { ...item, imageFocus: normalizeImageFocus(item.imageFocus) }
+        : item
+    );
+  }
+  return next;
+}
+
 /**
  * Ensures blocks saved by clients or AI conform to valid SiteBlock shapes.
  */
@@ -889,9 +924,9 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
         b.type === 'tool_custom_html'
           ? normalizeCustomHtmlBlockData(b.data)
           : b.type === 'service_times_map'
-          ? normalizeServiceTimesMapData(b.data)
+          ? sanitizeBlockImageFraming(normalizeServiceTimesMapData(b.data))
           : b.type === 'tool_pledge_campaign' && b.data && typeof b.data === 'object'
-          ? {
+          ? sanitizeBlockImageFraming({
               ...b.data,
               ...(typeof b.data.givingButtonUrl === 'string'
                 ? { givingButtonUrl: sanitizePledgeActionHref(b.data.givingButtonUrl) }
@@ -899,9 +934,9 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
               ...(Array.isArray(b.data.customButtons)
                 ? { customButtons: sanitizePledgeCustomButtons(b.data.customButtons) }
                 : {}),
-            }
+            })
           : b.data && typeof b.data === 'object'
-          ? b.data
+          ? sanitizeBlockImageFraming(b.data)
           : {},
     }));
 }

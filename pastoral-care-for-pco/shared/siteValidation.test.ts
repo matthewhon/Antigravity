@@ -40,9 +40,13 @@ import {
   computeNextServiceOccurrence,
   extractVimeoVideoInfo,
   getBlockBackgroundConfig,
+  getBlockImageFocus,
   getBlockVideoConfig,
+  getImageFocusCssStyle,
   isAnnouncementBarActive,
   isBannerBackgroundBlock,
+  isCustomImageFocus,
+  normalizeImageFocus,
   parsePodcastRssXml,
   resolvePledgeCampaignDisplayConfig,
   sanitizePledgeActionHref,
@@ -594,5 +598,76 @@ assert.equal(fallbackStm[0].data.layout, 'split_cards');
 assert.equal(fallbackStm[0].data.mapHeight, 'standard');
 assert.equal(fallbackStm[0].data.showMap, false);
 assert.equal(fallbackStm[0].data.reverseColumns, true);
+
+// 13. Interactive Image Focal-Point, Zoom & Block Framing Sanitization
+assert.deepEqual(normalizeImageFocus(undefined, 'top'), { x: 50, y: 15, zoom: 1 });
+assert.deepEqual(normalizeImageFocus(undefined, 'bottom'), { x: 50, y: 85, zoom: 1 });
+assert.deepEqual(normalizeImageFocus({ x: -20, y: 140, zoom: 5 }), { x: 0, y: 100, zoom: 2.2 });
+assert.deepEqual(normalizeImageFocus({ x: 34.56, y: 22.14, zoom: 0.5 }), { x: 34.6, y: 22.1, zoom: 1 });
+assert.equal(isCustomImageFocus({ x: 50, y: 50, zoom: 1 }), false);
+assert.equal(isCustomImageFocus({ x: 50, y: 25, zoom: 1 }), true);
+assert.equal(isCustomImageFocus({ x: 50, y: 50, zoom: 1.3 }), true);
+
+assert.deepEqual(getImageFocusCssStyle({ x: 40, y: 20, zoom: 1 }), { objectPosition: '40% 20%' });
+assert.deepEqual(getImageFocusCssStyle({ x: 35, y: 25, zoom: 1.4 }), {
+  objectPosition: '35% 25%',
+  transform: 'scale(1.4)',
+  transformOrigin: '35% 25%',
+});
+
+const urlA = 'https://cdn.example.com/a.jpg';
+const urlB = 'https://cdn.example.com/b.jpg';
+const heroFocusData = {
+  images: [urlA, urlB],
+  imageFocuses: {
+    [urlA]: { x: 20, y: 30, zoom: 1.25 },
+    '1': { x: 75, y: 15, zoom: 1 },
+  },
+};
+assert.deepEqual(getBlockImageFocus(heroFocusData, urlA, 0), { x: 20, y: 30, zoom: 1.25 });
+assert.deepEqual(getBlockImageFocus(heroFocusData, urlB, 1), { x: 75, y: 15, zoom: 1 });
+assert.deepEqual(getBlockImageFocus(heroFocusData, 'https://cdn.example.com/c.jpg', 2), { x: 50, y: 50, zoom: 1 });
+
+// Background config inherits backgroundFocus and falls back to legacy backgroundPosition
+const bgWithFocus = getBlockBackgroundConfig({
+  type: 'cta_banner',
+  data: {
+    backgroundImageUrl: urlA,
+    backgroundPosition: 'bottom',
+    backgroundFocus: { x: 62, y: 18, zoom: 1.35 },
+  },
+});
+assert.deepEqual(bgWithFocus?.focus, { x: 62, y: 18, zoom: 1.35 });
+assert.deepEqual(givingBg.focus, { x: 50, y: 15, zoom: 1 }); // legacy backgroundPosition: 'top'
+
+// sanitizeSiteBlocks clamps backgroundFocus, imageFocuses, and items[i].imageFocus
+const framedBlocks = sanitizeSiteBlocks([
+  {
+    id: 'hero_f',
+    type: 'hero',
+    visible: true,
+    data: {
+      images: [urlA],
+      imageFocuses: {
+        [urlA]: { x: 150, y: -10, zoom: 4.5 },
+      },
+    },
+  },
+  {
+    id: 'staff_f',
+    type: 'staff_grid',
+    visible: true,
+    data: {
+      backgroundImageUrl: urlB,
+      backgroundFocus: { x: -5, y: 200, zoom: 0.2 },
+      items: [
+        { id: 's1', name: 'Pastor Mark', role: 'Lead Pastor', imageUrl: urlA, imageFocus: { x: 48, y: 12, zoom: 1.5 } },
+      ],
+    },
+  },
+]);
+assert.deepEqual(framedBlocks[0].data.imageFocuses[urlA], { x: 100, y: 0, zoom: 2.2 });
+assert.deepEqual(framedBlocks[1].data.backgroundFocus, { x: 0, y: 100, zoom: 1 });
+assert.deepEqual(framedBlocks[1].data.items[0].imageFocus, { x: 48, y: 12, zoom: 1.5 });
 
 console.log('✓ All siteValidation tests passed!');

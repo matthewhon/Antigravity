@@ -1,5 +1,5 @@
 import React from 'react';
-import type { BlockBackgroundConfig } from '../../shared/siteToolHelpers';
+import { getImageFocusCssStyle, type BlockBackgroundConfig } from '../../shared/siteToolHelpers';
 
 interface BlockBackgroundLayersProps {
   bg: BlockBackgroundConfig;
@@ -12,12 +12,7 @@ interface BlockBackgroundLayersProps {
  * and foreground content should have `position: relative; z-index: 10;`.
  */
 export const BlockBackgroundLayers: React.FC<BlockBackgroundLayersProps> = ({ bg, extraDarken }) => {
-  const objectPosition =
-    bg.objectPosition === 'top'
-      ? 'center top'
-      : bg.objectPosition === 'bottom'
-      ? 'center bottom'
-      : 'center center';
+  const focusStyle = getImageFocusCssStyle(bg.focus);
 
   return (
     <>
@@ -28,7 +23,7 @@ export const BlockBackgroundLayers: React.FC<BlockBackgroundLayersProps> = ({ bg
         loading="lazy"
         decoding="async"
         className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
-        style={{ objectPosition, zIndex: 0 }}
+        style={{ ...focusStyle, zIndex: 0 }}
       />
       {bg.overlay === 'brand' ? (
         <>

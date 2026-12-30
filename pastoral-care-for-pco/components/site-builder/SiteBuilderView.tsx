@@ -106,6 +106,7 @@ import type {
   SiteBlock,
   SiteColorOverrides,
   SiteFooterColumn,
+  SiteImageFocus,
   SiteNavItem,
   SitePage,
   SiteSermon,
@@ -563,6 +564,46 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
         if (field === 'body') return { ...b, data: { ...(b.data || {}), body: value } };
         return { ...b, [field]: value };
       })
+    );
+  };
+
+  const handleUpdateImageFocus = (
+    blockId: string,
+    target: { kind: 'image' | 'item' | 'background'; key: string; index?: number },
+    focus: SiteImageFocus
+  ) => {
+    if (!activePage) return;
+    commitPageBlocks(
+      activePage.draftBlocks.map(b => {
+        if (b.id !== blockId) return b;
+        if (target.kind === 'background') {
+          return {
+            ...b,
+            data: {
+              ...(b.data || {}),
+              backgroundFocus: focus,
+              backgroundPosition: focus.y <= 30 ? 'top' : focus.y >= 70 ? 'bottom' : 'center',
+            },
+          };
+        }
+        if (target.kind === 'item' && typeof target.index === 'number') {
+          const items = Array.isArray(b.data?.items) ? [...b.data.items] : [];
+          if (items[target.index]) {
+            items[target.index] = { ...items[target.index], imageFocus: focus };
+          }
+          return { ...b, data: { ...(b.data || {}), items } };
+        }
+        const prevMap =
+          b.data?.imageFocuses && typeof b.data.imageFocuses === 'object' ? b.data.imageFocuses : {};
+        return {
+          ...b,
+          data: {
+            ...(b.data || {}),
+            imageFocuses: { ...prevMap, [target.key]: focus },
+          },
+        };
+      }),
+      false
     );
   };
 
@@ -2762,6 +2803,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                           editable
                           onInlineTextChange={handleInlineTextChange}
                           onRequestImagePicker={handleOpenMediaPicker}
+                          onUpdateImageFocus={handleUpdateImageFocus}
                         />
                       </SortableBlockWrapper>
                     ))}

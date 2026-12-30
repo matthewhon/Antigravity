@@ -104,6 +104,15 @@ export interface SiteServiceTime {
   description?: string;
 }
 
+export interface SiteImageFocus {
+  /** Horizontal focal point percentage (0 = left, 50 = center, 100 = right) */
+  x: number;
+  /** Vertical focal point percentage (0 = top, 50 = center, 100 = bottom) */
+  y: number;
+  /** Optional zoom multiplier (1 = default cover, up to 2.2 = 220%) */
+  zoom?: number;
+}
+
 export interface SiteMinistryItem {
   id: string;
   name: string;
@@ -111,6 +120,7 @@ export interface SiteMinistryItem {
   schedule?: string;
   description: string;
   imageUrl?: string;
+  imageFocus?: SiteImageFocus;
   ctaLabel?: string;
   ctaHref?: string;
 }
@@ -122,6 +132,7 @@ export interface SiteStaffItem {
   bio?: string;
   email?: string;
   imageUrl?: string;
+  imageFocus?: SiteImageFocus;
 }
 
 export interface SiteBeliefItem {
