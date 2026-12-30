@@ -10,6 +10,7 @@ import {
   isValidBlockType,
   isValidCustomHostname,
   isValidSubdomain,
+  isValidThemeId,
   MAX_CUSTOM_HTML_LENGTH,
   MAX_SITE_CUSTOM_CODE_LENGTH,
   normalizeAndValidateAddress,
@@ -22,6 +23,13 @@ import {
   validateExternalCrawlUrl,
   validateExtractedSitePayload,
 } from './siteValidation';
+import {
+  getSiteTheme,
+  getSiteThemeCssVars,
+  getThemeGoogleFontsUrl,
+  resolveSiteThemeId,
+  SITE_THEME_LIST,
+} from '../constants/siteThemes';
 import {
   computeNextServiceOccurrence,
   extractVimeoVideoInfo,
@@ -472,5 +480,38 @@ const cleanedPledgeBlocks = sanitizeSiteBlocks([
 assert.equal(cleanedPledgeBlocks[0].data.givingButtonUrl, '');
 assert.equal(cleanedPledgeBlocks[0].data.customButtons.length, 1);
 assert.equal(cleanedPledgeBlocks[0].data.customButtons[0].href, '/give');
+
+// 10. All 15 Architectural Church Website Templates (including White Oak-inspired designs)
+assert.equal(SITE_THEME_LIST.length, 15);
+for (const tid of [
+  'beacon',
+  'cornerstone',
+  'cathedral',
+  'revival',
+  'table',
+  'editorial',
+  'bento',
+  'meadow',
+  'stillwater',
+  'monolith',
+  'northshore',
+  'citylight',
+  'foothills',
+  'parish',
+  'commons',
+]) {
+  assert.equal(isValidThemeId(tid), true, `Expected theme ${tid} to be valid`);
+  assert.equal(resolveSiteThemeId(tid), tid);
+  const vars = getSiteThemeCssVars(tid);
+  assert.ok(vars['--site-font-accent'], `Expected --site-font-accent for ${tid}`);
+  assert.ok(getThemeGoogleFontsUrl(tid).startsWith('https://fonts.googleapis.com/css2?'));
+}
+assert.equal(getSiteTheme('northshore').layout.darkSermonBand, true);
+assert.equal(getSiteTheme('citylight').layout.fullBleedHero, true);
+assert.equal(getSiteTheme('foothills').layout.fullBleedHero, true);
+assert.equal(getSiteTheme('foothills').layout.overlayHeader, true);
+assert.equal(getSiteTheme('parish').layout.fullBleedHero, true);
+assert.equal(getSiteTheme('commons').layout.fullBleedHero, true);
+assert.equal(getSiteTheme('commons').layout.overlayHeader, true);
 
 console.log('✓ All siteValidation tests passed!');

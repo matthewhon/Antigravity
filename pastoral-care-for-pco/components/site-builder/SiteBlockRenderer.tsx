@@ -2,9 +2,10 @@
  * Renders every Content Block and Native Barnabas Tool Block in either
  * public read-only mode OR live click-to-edit WYSIWYG Studio mode.
  *
- * Implements all 10 distinct architectural Hero compositions and card/section
- * variants so switching between Beacon, Cornerstone, Cathedral, Revival, Table,
- * Editorial, Bento, Meadow, Stillwater, and Monolith reshapes the entire page structure.
+ * Implements all 15 distinct architectural Hero compositions and card/section
+ * variants across Beacon, Cornerstone, Cathedral, Revival, Table, Editorial,
+ * Bento, Meadow, Stillwater, Monolith, Northshore, Citylight, Foothills,
+ * Parish, and Commons.
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -261,7 +262,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
   switch (block.type) {
     // ═══════════════════════════════════════════════════════════════════
-    // 10 DISTINCT ARCHITECTURAL HERO COMPOSITIONS
+    // 15 DISTINCT ARCHITECTURAL HERO COMPOSITIONS
     // ═══════════════════════════════════════════════════════════════════
     case 'hero': {
       const currentImg = heroImages[heroIdx % Math.max(1, heroImages.length)];
@@ -269,6 +270,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       const cityState = [churchInfo?.address?.city, churchInfo?.address?.state].filter(Boolean).join(', ');
       const serviceTimes = churchInfo?.serviceTimes || [];
       const latestSermon = sermons.find(s => !s.isShort) || sermons[0];
+      const swapBtnTopClass = theme.layout.overlayHeader ? 'top-24' : 'top-3.5';
 
       const swapHeroBtn = editable && onRequestImagePicker ? (
         <button
@@ -277,7 +279,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             e.stopPropagation();
             onRequestImagePicker(block.id, heroVideo ? 'videoPosterUrl' : 'images.0');
           }}
-          className="absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-sm transition"
+          className={`absolute ${swapBtnTopClass} right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-sm transition`}
         >
           <ImageIcon size={13} /> {heroVideo ? 'Poster Photo' : 'Swap Hero Photo'}
         </button>
@@ -327,6 +329,681 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           )}
         </>
       );
+
+      // 11. NORTHSHORE — Light Editorial Script Eyebrow + Bold Sans + Rounded Photo Stage + 3-Card Quick-Action Strip
+      if (hv === 'editorial_card_stage') {
+        const svcLine =
+          serviceTimes
+            .slice(0, 2)
+            .map(s => `${s.day} · ${s.time}`)
+            .join('  •  ') || 'Sundays at 9:00 & 11:00 AM';
+        const quickCards = [
+          {
+            eyebrow: 'NEW HERE',
+            title: "I'm New",
+            sub: 'Plan your visit & what to expect',
+            href: block.data?.primaryCta?.href || '/visit',
+            img: heroImages[1] || heroImages[0],
+          },
+          {
+            eyebrow: 'SERMONS',
+            title: 'Watch a Message',
+            sub: 'Catch up on recent Sunday teaching',
+            href: block.data?.secondaryCta?.href || '/sermons',
+            img: latestSermon?.thumbnailUrl || heroImages[2] || heroImages[0],
+          },
+          {
+            eyebrow: 'GENEROSITY',
+            title: churchInfo?.givingUrl ? 'Give Online' : 'Get Connected',
+            sub: churchInfo?.givingUrl
+              ? 'Partner with our local & global mission'
+              : 'Find a small group or ministry team',
+            href: churchInfo?.givingUrl || '/groups',
+            isExternal: Boolean(churchInfo?.givingUrl),
+            img: heroImages[3] || heroImages[0],
+          },
+        ];
+
+        return wrapHero(
+          <div className="space-y-8 pt-4 sm:pt-8">
+            <div className="max-w-3xl space-y-4">
+              <EditableText
+                editable={editable}
+                value={block.eyebrow || 'Welcome home'}
+                placeholder="Welcome home"
+                as="p"
+                className="text-2xl sm:text-3xl font-bold leading-none"
+                style={{ fontFamily: 'var(--site-font-accent)', color: 'var(--site-primary)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="A safe place to explore your faith"
+                as="h1"
+                className="text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="Join a welcoming church family this Sunday."
+                as="p"
+                className="text-base sm:text-lg leading-relaxed max-w-2xl"
+                style={{ color: 'var(--site-muted)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                {block.data?.primaryCta?.label && (
+                  <a
+                    href={block.data.primaryCta.href || '/visit'}
+                    onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+                    className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold shadow-md hover:opacity-90 transition"
+                    style={primaryBtn}
+                  >
+                    {block.data.primaryCta.label} <ArrowRight size={15} />
+                  </a>
+                )}
+                {block.data?.secondaryCta?.label && (
+                  <a
+                    href={block.data.secondaryCta.href || '/sermons'}
+                    onClick={e => handleLinkClick(e, block.data.secondaryCta.href)}
+                    className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-bold border-2 transition hover:bg-black/5"
+                    style={{
+                      borderColor: 'var(--site-text)',
+                      color: 'var(--site-text)',
+                      borderRadius: 'var(--site-radius-btn)',
+                    }}
+                  >
+                    <Play size={13} fill="currentColor" /> {block.data.secondaryCta.label}
+                  </a>
+                )}
+                {watchHeroVideoBtn}
+              </div>
+            </div>
+
+            {/* Rounded Community Photo / Video Stage with Floating Times Pill & Circular Stamp */}
+            {heroVideo && heroVideo.mode === 'playable' ? (
+              <div
+                className="relative overflow-hidden shadow-xl border"
+                style={{ borderRadius: '26px', borderColor: 'var(--site-border)' }}
+              >
+                <BlockPlayableVideoPlayer video={heroVideo} title={block.heading || 'Hero Video'} aboveFold />
+                {swapHeroBtn}
+              </div>
+            ) : (
+              <div
+                className="relative overflow-hidden min-h-[340px] sm:min-h-[450px] flex items-end justify-between p-5 sm:p-8 shadow-xl"
+                style={{
+                  borderRadius: '26px',
+                  background: currentImg || heroVideo ? '#1B2A38' : 'linear-gradient(135deg, #1B2A38, #2e4356)',
+                }}
+              >
+                {renderHeroBackdrop()}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1B2A38]/75 via-[#1B2A38]/15 to-transparent" />
+                {swapHeroBtn}
+
+                <div className="relative z-10 w-full flex flex-wrap items-end justify-between gap-4">
+                  <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 rounded-full bg-white/95 backdrop-blur-md text-[#1B2A38] shadow-lg text-xs sm:text-sm font-bold">
+                    <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--site-primary)' }}>
+                      <Clock size={14} /> {svcLine}
+                    </span>
+                    {cityState && (
+                      <span className="text-[#546472] font-semibold">· {cityState}</span>
+                    )}
+                  </div>
+
+                  <a
+                    href={block.data?.primaryCta?.href || '/visit'}
+                    onClick={e => handleLinkClick(e, block.data?.primaryCta?.href || '/visit')}
+                    className="hidden sm:flex w-24 h-24 rounded-full flex-col items-center justify-center text-center p-2 shadow-xl hover:scale-105 transition text-[10px] font-extrabold uppercase tracking-[0.14em] leading-tight"
+                    style={{ background: 'var(--site-primary)', color: '#FFFFFF' }}
+                  >
+                    <span>Get</span>
+                    <span>Connected</span>
+                    <ArrowRight size={13} className="mt-1" />
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {/* 3-Card Photo Quick-Action Strip */}
+            <div className="grid md:grid-cols-3 gap-4">
+              {quickCards.map((card, cIdx) => (
+                <a
+                  key={cIdx}
+                  href={card.href}
+                  target={card.isExternal ? '_blank' : undefined}
+                  rel={card.isExternal ? 'noopener noreferrer' : undefined}
+                  onClick={e => {
+                    if (!card.isExternal) handleLinkClick(e, card.href);
+                    else if (editable) e.preventDefault();
+                  }}
+                  className="group relative overflow-hidden min-h-[168px] p-6 flex flex-col justify-end text-white shadow-sm hover:shadow-lg transition"
+                  style={{
+                    borderRadius: 'var(--site-radius-card)',
+                    background: '#1B2A38',
+                  }}
+                >
+                  {card.img && (
+                    <img
+                      src={card.img}
+                      alt={card.title}
+                      loading="lazy"
+                      className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:scale-105 transition duration-500"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#1B2A38]/92 via-[#1B2A38]/55 to-[#1B2A38]/20" />
+                  <div className="relative z-10">
+                    <span
+                      className="text-[10px] font-extrabold uppercase tracking-[0.18em]"
+                      style={{ color: '#FF9E8D' }}
+                    >
+                      {card.eyebrow}
+                    </span>
+                    <div className="flex items-center justify-between gap-2 mt-1">
+                      <h3 className="text-xl font-extrabold">{card.title}</h3>
+                      <ArrowRight size={16} className="shrink-0 group-hover:translate-x-1 transition" />
+                    </div>
+                    <p className="text-xs text-white/80 mt-0.5">{card.sub}</p>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // 12. CITYLIGHT — Warm Cream Split (Sans + Italic Serif Accent & Amber Underline | Arched Photo + Polaroid) + Full-Width Dark 3-Column Info Bar
+      if (hv === 'arched_split_bar') {
+        const rawHeading = (block.heading || 'See you Sunday.').trim();
+        const headingWords = rawHeading.split(/\s+/);
+        const leadWords = headingWords.length > 1 ? headingWords.slice(0, -1).join(' ') : '';
+        const accentWord = headingWords[headingWords.length - 1] || rawHeading;
+        const insetImg = heroImages[1] || heroImages[0];
+        const mapQuery = encodeURIComponent(
+          [churchInfo?.address?.street, churchInfo?.address?.city, churchInfo?.address?.state, churchInfo?.address?.zip]
+            .filter(Boolean)
+            .join(', ')
+        );
+
+        return wrapHero(
+          <div className="w-full">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-14 sm:pt-14 sm:pb-16 grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+              <div className="lg:col-span-6 space-y-5">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow || cityState || 'JOIN US THIS WEEKEND'}
+                  placeholder="JOIN US THIS WEEKEND"
+                  as="p"
+                  className="text-xs font-extrabold uppercase tracking-[0.18em]"
+                  style={{ color: '#B4761A' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+
+                {editable ? (
+                  <div>
+                    <EditableText
+                      editable={editable}
+                      value={block.heading}
+                      placeholder="See you Sunday."
+                      as="h1"
+                      className="text-4xl sm:text-6xl font-extrabold leading-[1.05] tracking-tight"
+                      style={headingStyle}
+                      onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                    />
+                    <svg viewBox="0 0 220 14" className="w-44 h-3.5 mt-1" aria-hidden="true">
+                      <path
+                        d="M3 10.5C58 3.5 152 2.5 217 8.5"
+                        fill="none"
+                        stroke="#E2A03F"
+                        strokeWidth="4.5"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </div>
+                ) : (
+                  <h1
+                    className="text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight"
+                    style={headingStyle}
+                  >
+                    {leadWords ? `${leadWords} ` : ''}
+                    <span className="relative inline-block">
+                      <span
+                        className="italic font-normal text-[1.12em]"
+                        style={{ fontFamily: 'var(--site-font-accent)' }}
+                      >
+                        {accentWord}
+                      </span>
+                      <svg
+                        viewBox="0 0 200 14"
+                        className="absolute left-0 -bottom-2 w-full h-3 pointer-events-none"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M3 10.5C52 3.5 142 2.5 197 8.5"
+                          fill="none"
+                          stroke="#E2A03F"
+                          strokeWidth="4.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </span>
+                  </h1>
+                )}
+
+                <EditableText
+                  editable={editable}
+                  value={block.subheading}
+                  placeholder="Warm, welcoming worship and community for every generation."
+                  as="p"
+                  className="text-base sm:text-lg leading-relaxed max-w-xl pt-1"
+                  style={{ color: 'var(--site-muted)' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                />
+
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  {block.data?.primaryCta?.label && (
+                    <a
+                      href={block.data.primaryCta.href || '/visit'}
+                      onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+                      className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold shadow-md hover:opacity-90 transition"
+                      style={primaryBtn}
+                    >
+                      {block.data.primaryCta.label} <ArrowRight size={15} />
+                    </a>
+                  )}
+                  {block.data?.secondaryCta?.label && (
+                    <a
+                      href={block.data.secondaryCta.href || '/sermons'}
+                      onClick={e => handleLinkClick(e, block.data.secondaryCta.href)}
+                      className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-bold border transition hover:bg-black/5"
+                      style={{
+                        borderColor: 'var(--site-border)',
+                        background: 'var(--site-surface)',
+                        color: 'var(--site-text)',
+                        borderRadius: 'var(--site-radius-btn)',
+                      }}
+                    >
+                      <Play size={13} fill="currentColor" /> {block.data.secondaryCta.label}
+                    </a>
+                  )}
+                  {watchHeroVideoBtn}
+                </div>
+              </div>
+
+              {/* Right Column: Arched Photo Stage + Golden Accent Badge + Tilted Polaroid Inset */}
+              <div className="lg:col-span-6 relative flex items-center justify-center">
+                {heroVideo ? (
+                  <div
+                    className="relative w-full overflow-hidden shadow-xl border"
+                    style={{ borderRadius: '26px', borderColor: 'var(--site-border)', background: '#172B3A' }}
+                  >
+                    {swapHeroBtn}
+                    {heroVideo.mode === 'playable' ? (
+                      <BlockPlayableVideoPlayer video={heroVideo} title={block.heading || 'Hero Video'} aboveFold />
+                    ) : (
+                      <div className="relative aspect-[4/3] min-h-[340px]">
+                        <BlockAmbientVideoLayer video={heroVideo} aboveFold showPauseControl />
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="relative w-full max-w-md mx-auto pb-8 sm:pl-6">
+                    <div
+                      className="relative overflow-hidden aspect-[4/5] max-h-[460px] w-full shadow-2xl border-4 border-white"
+                      style={{
+                        borderRadius: '999px 999px 28px 28px',
+                        background: currentImg ? '#172B3A' : 'linear-gradient(160deg, #172B3A, #2d4d63)',
+                      }}
+                    >
+                      {currentImg && (
+                        <img
+                          src={currentImg}
+                          alt={block.heading || 'Church family'}
+                          fetchPriority="high"
+                          className="w-full h-full object-cover"
+                        />
+                      )}
+                      {swapHeroBtn}
+                    </div>
+
+                    {/* Golden-Amber Sun Accent Seal */}
+                    <div
+                      aria-hidden="true"
+                      className="hidden sm:flex absolute -top-2 right-3 w-14 h-14 rounded-full items-center justify-center shadow-lg text-[#172B3A] font-black text-xl"
+                      style={{ background: '#E2A03F' }}
+                    >
+                      ✦
+                    </div>
+
+                    {/* Taped Polaroid Inset */}
+                    {insetImg && (
+                      <div className="absolute left-0 bottom-0 w-40 sm:w-44 bg-white p-2 pb-4 shadow-2xl -rotate-3 border border-black/5">
+                        <div className="aspect-[4/3] overflow-hidden bg-slate-100">
+                          <img src={insetImg} alt="Our church family" loading="lazy" className="w-full h-full object-cover" />
+                        </div>
+                        <p
+                          className="text-center text-sm italic mt-1.5 text-[#172B3A]"
+                          style={{ fontFamily: 'var(--site-font-accent)' }}
+                        >
+                          Our church family
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Anchored Full-Width Deep Navy-Teal 3-Column Sunday Info Bar */}
+            <div style={{ background: '#172B3A', color: '#FAF8F3' }}>
+              <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 grid md:grid-cols-3 gap-6 md:divide-x divide-white/15">
+                <div className="flex items-start gap-3.5">
+                  <Clock size={18} className="mt-0.5 shrink-0" style={{ color: '#E2A03F' }} />
+                  <div>
+                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: '#E2A03F' }}>
+                      Service Time
+                    </div>
+                    <div className="text-sm font-bold mt-1">
+                      {serviceTimes
+                        .slice(0, 2)
+                        .map(s => `${s.day} · ${s.time}`)
+                        .join(' | ') || 'Sundays at 9:00 & 11:00 AM'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3.5 md:pl-6">
+                  <MapPin size={18} className="mt-0.5 shrink-0" style={{ color: '#E2A03F' }} />
+                  <div>
+                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: '#E2A03F' }}>
+                      Get Directions
+                    </div>
+                    <div className="text-sm font-bold mt-1">
+                      {formatFullAddress(churchInfo) || 'Visit us this Sunday'}
+                    </div>
+                    {mapQuery && (
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${mapQuery}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold underline underline-offset-4 mt-1 opacity-85 hover:opacity-100"
+                      >
+                        Open in Maps <ExternalLink size={11} />
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-start justify-between gap-3.5 md:pl-6">
+                  <div>
+                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: '#E2A03F' }}>
+                      Kids &amp; First-Time Guests
+                    </div>
+                    <div className="text-sm font-semibold mt-1 text-white/90">
+                      {churchInfo?.nurseryNote || 'Safe, welcoming kids classes every Sunday.'}
+                    </div>
+                    <a
+                      href="/visit"
+                      onClick={e => handleLinkClick(e, '/visit')}
+                      className="inline-flex items-center gap-1 text-xs font-bold mt-1.5"
+                      style={{ color: '#E2A03F' }}
+                    >
+                      Plan your visit <ArrowRight size={12} />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 13. FOOTHILLS — Edge-to-Edge Full-Bleed Heritage Scenic Hero Under Transparent Header
+      if (hv === 'fullbleed_heritage') {
+        const sundayLine =
+          serviceTimes
+            .slice(0, 2)
+            .map(s => `${s.day} AT ${s.time}`)
+            .join(' · ') || 'SUNDAYS AT 10:00 AM';
+
+        return wrapHero(
+          <div className="relative w-full min-h-[580px] sm:min-h-[660px] flex items-center justify-center overflow-hidden bg-[#243028] text-white">
+            {renderHeroBackdrop()}
+            <div className="absolute inset-0 bg-gradient-to-b from-[#17211a]/72 via-[#17211a]/50 to-[#17211a]/78" />
+            {swapHeroBtn}
+
+            <div className="relative z-10 max-w-3xl mx-auto px-6 pt-28 sm:pt-32 pb-20 text-center space-y-6">
+              {/* Ornamental Diamond-and-Rule Divider */}
+              <div className="flex items-center justify-center gap-4 text-white/80" aria-hidden="true">
+                <span className="h-px w-12 sm:w-16 bg-white/55" />
+                <span className="text-xs">◆</span>
+                <span className="h-px w-12 sm:w-16 bg-white/55" />
+              </div>
+
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="Welcome Home"
+                as="h1"
+                className="text-5xl sm:text-7xl font-semibold leading-[1.04] tracking-tight"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="A family of faith rooted in Scripture and love for our community."
+                as="p"
+                className="text-xl sm:text-2xl italic text-white/90 max-w-2xl mx-auto leading-relaxed"
+                style={{ fontFamily: 'var(--site-font-heading)' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+
+              <div className="pt-1">
+                <span className="inline-block px-5 py-2 border border-white/60 bg-black/20 backdrop-blur-xs text-[11px] font-bold uppercase tracking-[0.22em]">
+                  {block.eyebrow || sundayLine}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+                {block.data?.primaryCta?.label && (
+                  <a
+                    href={block.data.primaryCta.href || '/visit'}
+                    onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+                    className="inline-flex items-center gap-2 px-8 py-3.5 text-xs font-bold uppercase tracking-[0.16em] shadow-lg hover:opacity-90 transition"
+                    style={primaryBtn}
+                  >
+                    {block.data.primaryCta.label} <ArrowRight size={14} />
+                  </a>
+                )}
+                {block.data?.secondaryCta?.label && (
+                  <a
+                    href={block.data.secondaryCta.href || '/about'}
+                    onClick={e => handleLinkClick(e, block.data.secondaryCta.href)}
+                    className="inline-flex items-center gap-2 px-8 py-3.5 text-xs font-bold uppercase tracking-[0.16em] border border-white/80 text-white hover:bg-white hover:text-[#243028] transition"
+                    style={{ borderRadius: 'var(--site-radius-btn)' }}
+                  >
+                    {block.data.secondaryCta.label}
+                  </a>
+                )}
+                {watchHeroVideoBtn}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 14. PARISH — Edge-to-Edge Daylight Steeple Hero Flush Below Cream Header, Left-Aligned Bold Sans
+      if (hv === 'fullbleed_steeple') {
+        const timesSummary =
+          serviceTimes
+            .slice(0, 2)
+            .map(s => `${s.day} at ${s.time}`)
+            .join(' · ') || 'Sundays at 9:00 & 11:00 AM';
+
+        return wrapHero(
+          <div className="relative w-full min-h-[520px] sm:min-h-[600px] flex items-center overflow-hidden bg-[#1E3A2F] text-white">
+            {renderHeroBackdrop()}
+            <div className="absolute inset-0 bg-gradient-to-r from-[#13241c]/90 via-[#13241c]/62 to-[#13241c]/22" />
+            {swapHeroBtn}
+
+            <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-24">
+              <div className="max-w-2xl space-y-5">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow || cityState || 'WELCOME HOME'}
+                  placeholder="WELCOME HOME"
+                  as="p"
+                  className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#F2B8A2]"
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.heading}
+                  placeholder="There's a place here for everyone"
+                  as="h1"
+                  className="text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight"
+                  style={headingStyle}
+                  onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.subheading}
+                  placeholder="A praying, worshipping church family ready to welcome you this Sunday."
+                  as="p"
+                  className="text-base sm:text-lg text-white/90 leading-relaxed max-w-xl"
+                  onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                />
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm font-semibold text-white/85 pt-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock size={14} className="text-[#F2B8A2]" /> {timesSummary}
+                  </span>
+                  {cityState && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin size={14} className="text-[#F2B8A2]" /> {cityState}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3.5 pt-2">
+                  {block.data?.primaryCta?.label && (
+                    <a
+                      href={block.data.primaryCta.href || '/visit'}
+                      onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+                      className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold shadow-lg hover:opacity-90 transition"
+                      style={primaryBtn}
+                    >
+                      {block.data.primaryCta.label} <ArrowRight size={15} />
+                    </a>
+                  )}
+                  {block.data?.secondaryCta?.label && (
+                    <a
+                      href={block.data.secondaryCta.href || '/sermons'}
+                      onClick={e => handleLinkClick(e, block.data.secondaryCta.href)}
+                      className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-bold bg-white/15 hover:bg-white/25 text-white border border-white/35 backdrop-blur-sm transition"
+                      style={{ borderRadius: 'var(--site-radius-btn)' }}
+                    >
+                      <Play size={13} fill="currentColor" /> {block.data.secondaryCta.label}
+                    </a>
+                  )}
+                  {watchHeroVideoBtn}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 15. COMMONS — Edge-to-Edge Daylight Arrival/Worship Hero Under Frosted Pill Nav + Ribbon Welcome Badge
+      if (hv === 'fullbleed_community') {
+        return wrapHero(
+          <div className="relative w-full min-h-[560px] sm:min-h-[640px] flex items-center justify-center overflow-hidden bg-[#1C242B] text-white">
+            {renderHeroBackdrop()}
+            <div className="absolute inset-0 bg-gradient-to-b from-[#10181f]/68 via-[#10181f]/45 to-[#10181f]/75" />
+            {swapHeroBtn}
+
+            <div className="relative z-10 max-w-4xl mx-auto px-6 pt-28 sm:pt-32 pb-20 text-center space-y-5">
+              <div>
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow || 'WELCOME HOME!'}
+                  placeholder="WELCOME HOME!"
+                  as="span"
+                  className="inline-block px-4 py-1.5 bg-white text-[#1C242B] text-xs font-extrabold uppercase tracking-[0.18em] shadow-md -rotate-1"
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+              </div>
+
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                placeholder="Love God, Love People"
+                as="h1"
+                className="text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight drop-shadow-sm"
+                style={headingStyle}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="A vibrant church community gathering every week in worship and outreach."
+                as="p"
+                className="text-base sm:text-xl text-white/90 max-w-2xl mx-auto leading-relaxed"
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+
+              {serviceTimes.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {serviceTimes.slice(0, 2).map(s => (
+                    <span
+                      key={s.id}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold"
+                    >
+                      <Clock size={12} className="text-[#6EE2EE]" /> {s.day} · {s.time}
+                    </span>
+                  ))}
+                  {cityState && (
+                    <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold">
+                      <MapPin size={12} className="text-[#6EE2EE]" /> {cityState}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-3.5 pt-3">
+                {block.data?.primaryCta?.label && (
+                  <a
+                    href={block.data.primaryCta.href || '/visit'}
+                    onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+                    className="inline-flex items-center gap-2 px-8 py-3.5 text-sm font-bold shadow-lg hover:scale-[1.02] transition"
+                    style={primaryBtn}
+                  >
+                    {block.data.primaryCta.label} <ArrowRight size={15} />
+                  </a>
+                )}
+                {block.data?.secondaryCta?.label && (
+                  <a
+                    href={block.data.secondaryCta.href || '/sermons'}
+                    onClick={e => handleLinkClick(e, block.data.secondaryCta.href)}
+                    className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold bg-white/15 hover:bg-white/25 text-white border border-white/40 backdrop-blur-sm transition"
+                    style={{ borderRadius: 'var(--site-radius-btn)' }}
+                  >
+                    <Play size={13} fill="currentColor" /> {block.data.secondaryCta.label}
+                  </a>
+                )}
+                {watchHeroVideoBtn}
+              </div>
+            </div>
+          </div>
+        );
+      }
 
       // 1. CATHEDRAL — Typographic-First Editorial Split Hero ABOVE the Photo / Video
       if (hv === 'editorial_above') {
@@ -1649,7 +2326,14 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       const bg = getBlockBackgroundConfig(block);
       const hasCardBg = Boolean(bg && bg.placement === 'card');
       const hasSectionBg = Boolean(bg && bg.placement === 'section');
-      const useLightText = hasCardBg ? !bg!.isLightOverlay : hasSectionBg ? !bg!.isLightOverlay : block.variant === 'accent';
+      const isWarmAmberAccent = !hasCardBg && !hasSectionBg && block.variant === 'accent' && cv === 'warm_editorial';
+      const useLightText = isWarmAmberAccent
+        ? false
+        : hasCardBg
+        ? !bg!.isLightOverlay
+        : hasSectionBg
+        ? !bg!.isLightOverlay
+        : block.variant === 'accent';
 
       return (
         <div
@@ -1664,6 +2348,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   borderColor: 'transparent',
                   borderRadius: 'var(--site-radius-card)',
                   color: bg!.isLightOverlay ? '#0f172a' : '#ffffff',
+                }
+              : isWarmAmberAccent
+              ? {
+                  background: 'var(--site-accent)',
+                  color: '#172B3A',
+                  borderColor: 'transparent',
+                  borderRadius: 'var(--site-radius-card)',
                 }
               : block.variant === 'accent'
               ? {

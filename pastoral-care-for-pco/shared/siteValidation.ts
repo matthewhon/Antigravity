@@ -31,6 +31,11 @@ const VALID_THEMES = new Set<SiteThemeId>([
   'meadow',
   'stillwater',
   'monolith',
+  'northshore',
+  'citylight',
+  'foothills',
+  'parish',
+  'commons',
   // Legacy aliases
   'sanctuary',
   'harbor',

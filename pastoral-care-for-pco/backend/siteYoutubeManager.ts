@@ -191,12 +191,24 @@ export function buildManagedYoutubePage(params: {
 
 const YOUTUBE_MANAGED_HREFS = new Set(['/sermons', '/playlists', '/shorts']);
 
+function isYoutubeManagedHref(href?: string): boolean {
+  const h = String(href || '').trim();
+  return YOUTUBE_MANAGED_HREFS.has(h) || h.startsWith('/playlists/');
+}
+
 function isYoutubeManagedNavItem(item: SiteNavItem): boolean {
+  // If the user placed non-YouTube children inside this dropdown, preserve it as a custom dropdown
+  if (
+    Array.isArray(item.children) &&
+    item.children.some(c => !isYoutubeManagedHref(c.href))
+  ) {
+    return false;
+  }
   if (item.id === 'nav_watch' || item.id === 'nav_sermons' || item.id === 'nav_playlists' || item.id === 'nav_shorts') {
     return true;
   }
   if (item.id.startsWith('nav_yt_pl_')) return true;
-  if (YOUTUBE_MANAGED_HREFS.has(item.href) || item.href.startsWith('/playlists/')) return true;
+  if (isYoutubeManagedHref(item.href)) return true;
   return false;
 }
 
@@ -458,23 +470,47 @@ export function reconcileYoutubePagesAndNav(params: {
     }
   }
 
+  const activeYtHrefSet = new Set(ytNavEntries.map(e => e.href));
   const prevNav = Array.isArray(params.config.navigation) ? params.config.navigation : [];
   const firstYtIndex = prevNav.findIndex(isYoutubeManagedNavItem);
-  const nonYtNav = prevNav.filter(item => !isYoutubeManagedNavItem(item));
+
+  // Preserve custom dropdowns where the user manually placed YouTube links,
+  // pruning any disabled YouTube child links so no broken links remain.
+  const customPlacedYtHrefs = new Set<string>();
+  const nonYtNav = prevNav
+    .filter(item => !isYoutubeManagedNavItem(item))
+    .map(item => {
+      if (!Array.isArray(item.children) || item.children.length === 0) return item;
+      const nextChildren = item.children.filter(c => {
+        if (!isYoutubeManagedHref(c.href)) return true;
+        if (activeYtHrefSet.has(c.href)) {
+          customPlacedYtHrefs.add(c.href);
+          return true;
+        }
+        return false;
+      });
+      if (nextChildren.length === item.children.length) return item;
+      const updated: SiteNavItem = { ...item };
+      if (nextChildren.length > 0 || item.isFolder) updated.children = nextChildren;
+      else delete updated.children;
+      return updated;
+    });
+
+  const remainingYtNavEntries = ytNavEntries.filter(e => !customPlacedYtHrefs.has(e.href));
 
   const newYtNavItems: SiteNavItem[] = [];
-  if (ytNavEntries.length === 1) {
-    newYtNavItems.push({ ...ytNavEntries[0] });
-  } else if (ytNavEntries.length >= 2) {
+  if (remainingYtNavEntries.length === 1) {
+    newYtNavItems.push({ ...remainingYtNavEntries[0] });
+  } else if (remainingYtNavEntries.length >= 2) {
     if (finalSettings.navGrouping === 'watch_dropdown') {
       newYtNavItems.push({
         id: 'nav_watch',
         label: 'Watch',
-        href: ytNavEntries[0].href,
-        children: ytNavEntries.slice(0, 10),
+        href: remainingYtNavEntries[0].href,
+        children: remainingYtNavEntries.slice(0, 10),
       });
     } else {
-      for (const entry of ytNavEntries.slice(0, 6)) {
+      for (const entry of remainingYtNavEntries.slice(0, 6)) {
         newYtNavItems.push({ ...entry });
       }
     }

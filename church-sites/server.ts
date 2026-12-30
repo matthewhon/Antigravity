@@ -540,6 +540,65 @@ const THEME_TOKENS: Record<string, Record<string, string>> = {
     fontsQuery: 'family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600;700',
     headerVariant: 'swiss_flush', heroVariant: 'swiss_poster', cardVariant: 'swiss_rules', annPos: 'top',
   },
+  northshore: {
+    bg: '#F7F6F2', surface: '#FFFFFF', surfaceAlt: '#EFECE5', border: '#DFDBD2',
+    text: '#1B2A38', muted: '#546472', defaultPrimary: '#E85D4A', accent: '#1B2A38',
+    annBg: '#1B2A38', annFg: '#F8FAFC', headerMode: 'bg', headerFg: '#1B2A38',
+    footerBg: '#1B2A38', footerFg: '#F1F5F9',
+    headingFont: '"Plus Jakarta Sans", system-ui, sans-serif', bodyFont: '"Plus Jakarta Sans", system-ui, sans-serif',
+    accentFont: '"Caveat", cursive',
+    headingTransform: 'none', radiusCard: '20px', radiusBtn: '9999px',
+    fontsQuery: 'family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Caveat:wght@600;700',
+    headerVariant: 'northshore_clean', heroVariant: 'editorial_card_stage', cardVariant: 'editorial_rounded',
+    annPos: 'none', darkSermonBand: '1',
+  },
+  citylight: {
+    bg: '#FAF8F3', surface: '#FFFFFF', surfaceAlt: '#F2ECE0', border: '#E5DCCB',
+    text: '#172B3A', muted: '#52606D', defaultPrimary: '#172B3A', accent: '#E2A03F',
+    annBg: '#172B3A', annFg: '#FAF8F3', headerMode: 'bg', headerFg: '#172B3A',
+    footerBg: '#172B3A', footerFg: '#F2ECE0',
+    headingFont: '"Plus Jakarta Sans", system-ui, sans-serif', bodyFont: '"Plus Jakarta Sans", system-ui, sans-serif',
+    accentFont: '"Instrument Serif", Georgia, serif',
+    headingTransform: 'none', radiusCard: '18px', radiusBtn: '9999px',
+    fontsQuery: 'family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1',
+    headerVariant: 'cream_editorial', heroVariant: 'arched_split_bar', cardVariant: 'warm_editorial',
+    annPos: 'none', fullBleedHero: '1',
+  },
+  foothills: {
+    bg: '#F6F3EC', surface: '#FFFFFF', surfaceAlt: '#ECE7DC', border: '#DBD3C4',
+    text: '#243028', muted: '#57645A', defaultPrimary: '#B85D3B', accent: '#243028',
+    annBg: '#243028', annFg: '#F6F3EC', headerMode: 'dark', headerFg: '#FFFFFF',
+    footerBg: '#243028', footerFg: '#ECE7DC',
+    headingFont: '"Cormorant Garamond", Georgia, serif', bodyFont: '"Inter", system-ui, sans-serif',
+    accentFont: '"Cormorant Garamond", Georgia, serif',
+    headingTransform: 'none', radiusCard: '2px', radiusBtn: '2px',
+    fontsQuery: 'family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Inter:wght@400;500;600;700',
+    headerVariant: 'transparent_overlay', heroVariant: 'fullbleed_heritage', cardVariant: 'heritage_sharp',
+    annPos: 'none', fullBleedHero: '1', overlayHeader: '1',
+  },
+  parish: {
+    bg: '#F9F6F0', surface: '#FFFFFF', surfaceAlt: '#F0EBE1', border: '#E2DACB',
+    text: '#1C2A24', muted: '#59665F', defaultPrimary: '#C15B3E', accent: '#1E3A2F',
+    annBg: '#1E3A2F', annFg: '#F9F6F0', headerMode: 'bg', headerFg: '#1C2A24',
+    footerBg: '#1E3A2F', footerFg: '#F2EEE6',
+    headingFont: '"Plus Jakarta Sans", system-ui, sans-serif', bodyFont: '"Plus Jakarta Sans", system-ui, sans-serif',
+    accentFont: '"Playfair Display", Georgia, serif',
+    headingTransform: 'none', radiusCard: '16px', radiusBtn: '9999px',
+    fontsQuery: 'family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,500',
+    headerVariant: 'parish_cream', heroVariant: 'fullbleed_steeple', cardVariant: 'parish_clean',
+    annPos: 'none', fullBleedHero: '1',
+  },
+  commons: {
+    bg: '#F8FAFB', surface: '#FFFFFF', surfaceAlt: '#EDF3F5', border: '#DCE6E9',
+    text: '#1C242B', muted: '#52626E', defaultPrimary: '#189AA7', accent: '#2563EB',
+    annBg: '#1C242B', annFg: '#FFFFFF', headerMode: 'surface', headerFg: '#1C242B',
+    footerBg: '#1C242B', footerFg: '#E6EEF1',
+    headingFont: '"Plus Jakarta Sans", system-ui, sans-serif', bodyFont: '"Inter", system-ui, sans-serif',
+    headingTransform: 'none', radiusCard: '18px', radiusBtn: '9999px',
+    fontsQuery: 'family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700',
+    headerVariant: 'frosted_overlay_pill', heroVariant: 'fullbleed_community', cardVariant: 'community_clean',
+    annPos: 'none', fullBleedHero: '1', overlayHeader: '1',
+  },
 };
 
 function resolveSsrTheme(themeId?: string): Record<string, string> {
@@ -578,6 +637,254 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         : '';
       const heroVideo = getSsrBlockVideo(block);
       const watchBtn = renderSsrHeroWatchBtn(heroVideo, block.heading || snapshot.brand?.churchName || 'Hero Video');
+
+      if (hv === 'editorial_card_stage') {
+        const svcLine =
+          times
+            .slice(0, 2)
+            .map(t => `${t.day} · ${t.time}`)
+            .join('  •  ') || 'Sundays at 9:00 & 11:00 AM';
+        const quickCards = [
+          {
+            eyebrow: 'NEW HERE',
+            title: "I'm New",
+            sub: 'Plan your visit & what to expect',
+            href: safeUrl(block.data?.primaryCta?.href || '/visit', basePrefix),
+            img: imgs[1] || heroImg,
+            ext: false,
+          },
+          {
+            eyebrow: 'SERMONS',
+            title: 'Watch a Message',
+            sub: 'Catch up on recent Sunday teaching',
+            href: safeUrl(block.data?.secondaryCta?.href || '/sermons', basePrefix),
+            img: latestSermon?.thumbnailUrl || imgs[2] || heroImg,
+            ext: false,
+          },
+          {
+            eyebrow: 'GENEROSITY',
+            title: snapshot.churchInfo?.givingUrl ? 'Give Online' : 'Get Connected',
+            sub: snapshot.churchInfo?.givingUrl
+              ? 'Partner with our local & global mission'
+              : 'Find a small group or ministry team',
+            href: safeUrl(snapshot.churchInfo?.givingUrl || '/groups', basePrefix),
+            img: imgs[3] || heroImg,
+            ext: Boolean(snapshot.churchInfo?.givingUrl),
+          },
+        ];
+        const stageHtml =
+          heroVideo && heroVideo.mode === 'playable'
+            ? `<div style="border-radius:26px;overflow:hidden;border:1px solid var(--border);box-shadow:0 20px 50px rgba(27,42,56,.14)">${renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)}</div>`
+            : `<div class="s-hero s-bg-host" style="border-radius:26px;min-height:420px;text-align:left;align-items:flex-end;justify-content:space-between;padding:28px 32px;box-shadow:0 20px 50px rgba(27,42,56,.14);${
+                heroVideo
+                  ? 'background:#1B2A38'
+                  : heroImg
+                  ? `background-image:linear-gradient(to top,rgba(27,42,56,.78),rgba(27,42,56,.12)),url('${escapeHtml(safeUrl(heroImg))}')`
+                  : 'background:linear-gradient(135deg,#1B2A38,#2e4356)'
+              }">
+                ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(27,42,56,.78),rgba(27,42,56,.12))"></div>` : ''}
+                <div class="s-bg-inner" style="width:100%;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px">
+                  <div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:rgba(255,255,255,.95);color:#1B2A38;font-size:.84rem;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.22)">
+                    <span style="color:var(--primary)">&#128339; ${escapeHtml(svcLine)}</span>
+                    ${cityState ? `<span style="color:#546472">&middot; ${escapeHtml(cityState)}</span>` : ''}
+                  </div>
+                  <a href="${escapeHtml(safeUrl(block.data?.primaryCta?.href || '/visit', basePrefix))}" class="s-ns-stamp">
+                    <span>Get</span><span>Connected</span><span>&rarr;</span>
+                  </a>
+                </div>
+              </div>`;
+
+        return `
+          <div style="padding:18px 0 8px;display:grid;gap:30px">
+            <div style="max-width:740px">
+              <p style="font-family:var(--font-accent);color:var(--primary);font-size:1.75rem;font-weight:700;line-height:1.1;margin:0 0 10px">${escapeHtml(block.eyebrow || 'Welcome home')}</p>
+              <h1 class="s-h1" style="font-weight:800;letter-spacing:-.025em">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+              ${block.subheading ? `<p class="s-muted" style="font-size:1.08rem;max-width:620px;margin:0 0 24px">${escapeHtml(block.subheading)}</p>` : ''}
+              <div class="s-cta-row" style="justify-content:flex-start">
+                ${pCta}
+                ${block.data?.secondaryCta?.label ? `<a class="s-btn" style="border:2px solid var(--text);color:var(--text);background:transparent" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">&#9654; ${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
+                ${watchBtn}
+              </div>
+            </div>
+            ${stageHtml}
+            <div class="s-grid-3">
+              ${quickCards
+                .map(
+                  c => `
+                <a class="s-ns-qcard s-bg-host" href="${escapeHtml(c.href)}"${c.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>
+                  ${c.img ? `<img class="s-bg-img" loading="lazy" src="${escapeHtml(safeUrl(c.img))}" alt="${escapeHtml(c.title)}" style="opacity:.55" />` : ''}
+                  <div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to top,rgba(27,42,56,.94),rgba(27,42,56,.52),rgba(27,42,56,.2))"></div>
+                  <div class="s-bg-inner">
+                    <div style="font-size:.66rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:#FF9E8D">${escapeHtml(c.eyebrow)}</div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px">
+                      <strong style="font-size:1.25rem;color:#fff">${escapeHtml(c.title)}</strong>
+                      <span style="color:#fff">&rarr;</span>
+                    </div>
+                    <div style="font-size:.8rem;color:rgba(255,255,255,.8);margin-top:3px">${escapeHtml(c.sub)}</div>
+                  </div>
+                </a>`
+                )
+                .join('')}
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'arched_split_bar') {
+        const rawH = String(block.heading || snapshot.brand?.churchName || 'See you Sunday.').trim();
+        const words = rawH.split(/\s+/);
+        const leadW = words.length > 1 ? words.slice(0, -1).join(' ') : '';
+        const accW = words[words.length - 1] || rawH;
+        const insetImg = imgs[1] || heroImg;
+        const mapQ = encodeURIComponent([addr.street, addr.city, addr.state, addr.zip].filter(Boolean).join(', '));
+        const rightStage = heroVideo
+          ? `<div style="border-radius:26px;overflow:hidden;border:1px solid var(--border);box-shadow:0 20px 50px rgba(23,43,58,.15)">${
+              heroVideo.mode === 'playable'
+                ? renderSsrPlayableVideo(heroVideo, rawH, true)
+                : `<div class="s-bg-host" style="aspect-ratio:4/3;min-height:340px;background:#172B3A">${renderSsrAmbientVideo(heroVideo, true)}</div>`
+            }</div>`
+          : `<div class="s-cl-stage">
+              <div class="s-cl-arch">
+                ${heroImg ? `<img src="${escapeHtml(safeUrl(heroImg))}" alt="${escapeHtml(rawH)}" />` : ''}
+              </div>
+              <div class="s-cl-sun" aria-hidden="true">&#10022;</div>
+              ${insetImg ? `<div class="s-cl-pol"><img src="${escapeHtml(safeUrl(insetImg))}" alt="Our church family" /><div>Our church family</div></div>` : ''}
+            </div>`;
+        return `
+          <div style="width:100%">
+            <div class="s-wrap s-cl-grid">
+              <div>
+                <p style="font-size:.74rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:#B4761A;margin:0 0 14px">${escapeHtml(block.eyebrow || cityState || 'JOIN US THIS WEEKEND')}</p>
+                <h1 class="s-h1" style="font-weight:800;letter-spacing:-.02em;font-size:clamp(2.5rem,5vw,3.9rem)">
+                  ${leadW ? `${escapeHtml(leadW)} ` : ''}<span style="position:relative;display:inline-block"><span style="font-family:var(--font-accent);font-style:italic;font-weight:400;font-size:1.12em">${escapeHtml(accW)}</span><svg viewBox="0 0 200 14" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;left:0;bottom:-6px;width:100%;height:12px;pointer-events:none"><path d="M3 10.5C52 3.5 142 2.5 197 8.5" fill="none" stroke="#E2A03F" stroke-width="4.5" stroke-linecap="round" /></svg></span>
+                </h1>
+                ${block.subheading ? `<p class="s-muted" style="font-size:1.08rem;max-width:540px;margin:16px 0 26px">${escapeHtml(block.subheading)}</p>` : ''}
+                <div class="s-cta-row" style="justify-content:flex-start">
+                  ${pCta}
+                  ${block.data?.secondaryCta?.label ? `<a class="s-btn" style="background:var(--surface);border:1px solid var(--border);color:var(--text)" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">&#9654; ${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
+                  ${watchBtn}
+                </div>
+              </div>
+              <div>${rightStage}</div>
+            </div>
+            <div style="background:#172B3A;color:#FAF8F3">
+              <div class="s-wrap s-cl-bar">
+                <div>
+                  <div style="font-size:.68rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#E2A03F">Service Time</div>
+                  <div style="font-size:.92rem;font-weight:700;margin-top:5px">${escapeHtml(times.slice(0, 2).map(t => `${t.day} · ${t.time}`).join(' | ') || 'Sundays at 9:00 & 11:00 AM')}</div>
+                </div>
+                <div class="s-cl-bar-div">
+                  <div style="font-size:.68rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#E2A03F">Get Directions</div>
+                  <div style="font-size:.92rem;font-weight:700;margin-top:5px">${escapeHtml(fullAddr || 'Visit us this Sunday')}</div>
+                  ${mapQ ? `<a href="https://www.google.com/maps/search/?api=1&query=${mapQ}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:5px;font-size:.78rem;font-weight:600;color:#FAF8F3;opacity:.85">Open in Maps &#8599;</a>` : ''}
+                </div>
+                <div class="s-cl-bar-div">
+                  <div style="font-size:.68rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#E2A03F">Kids &amp; First-Time Guests</div>
+                  <div style="font-size:.9rem;margin-top:5px;opacity:.92">${escapeHtml(snapshot.churchInfo?.nurseryNote || 'Safe, welcoming kids classes every Sunday.')}</div>
+                  <a href="${escapeHtml(safeUrl('/visit', basePrefix))}" style="display:inline-block;margin-top:5px;font-size:.78rem;font-weight:700;color:#E2A03F;text-decoration:none">Plan your visit &rarr;</a>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'fullbleed_heritage') {
+        const sundayLine =
+          times
+            .slice(0, 2)
+            .map(t => `${t.day} AT ${t.time}`)
+            .join(' · ') || 'SUNDAYS AT 10:00 AM';
+        const bgStyle = heroVideo
+          ? 'background:#243028'
+          : heroImg
+          ? `background-image:linear-gradient(to bottom,rgba(23,33,26,.72),rgba(23,33,26,.48),rgba(23,33,26,.78)),url('${escapeHtml(safeUrl(heroImg))}')`
+          : 'background:#243028';
+        return `
+          <div class="s-hero s-bg-host" style="border-radius:0;min-height:620px;padding:128px 24px 80px;${bgStyle}">
+            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to bottom,rgba(23,33,26,.72),rgba(23,33,26,.48),rgba(23,33,26,.78))"></div>` : ''}
+            <div class="s-hero-inner s-bg-inner">
+              <div style="display:flex;align-items:center;justify-content:center;gap:14px;opacity:.8;margin-bottom:20px" aria-hidden="true">
+                <span style="height:1px;width:54px;background:rgba(255,255,255,.55)"></span>
+                <span style="font-size:.72rem">&#9670;</span>
+                <span style="height:1px;width:54px;background:rgba(255,255,255,.55)"></span>
+              </div>
+              <h1 class="s-h1" style="font-size:clamp(2.9rem,6.5vw,4.7rem);font-weight:600;line-height:1.04">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+              ${block.subheading ? `<p style="font-family:var(--font-h);font-style:italic;font-size:clamp(1.2rem,2.2vw,1.55rem);opacity:.92;margin:0 auto 24px;max-width:640px">${escapeHtml(block.subheading)}</p>` : ''}
+              <div style="margin-bottom:26px">
+                <span style="display:inline-block;padding:8px 20px;border:1px solid rgba(255,255,255,.6);background:rgba(0,0,0,.22);font-size:.7rem;font-weight:700;letter-spacing:.22em;text-transform:uppercase">${escapeHtml(block.eyebrow || sundayLine)}</span>
+              </div>
+              <div class="s-cta-row">
+                ${block.data?.primaryCta?.label ? `<a class="s-btn s-btn-primary" style="text-transform:uppercase;letter-spacing:.16em;font-size:.76rem;padding:14px 30px" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
+                ${block.data?.secondaryCta?.label ? `<a class="s-btn s-btn-outline-light" style="text-transform:uppercase;letter-spacing:.16em;font-size:.76rem;padding:14px 30px;border-width:1px" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
+                ${watchBtn}
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'fullbleed_steeple') {
+        const timesSummary =
+          times
+            .slice(0, 2)
+            .map(t => `${t.day} at ${t.time}`)
+            .join(' · ') || 'Sundays at 9:00 & 11:00 AM';
+        const bgStyle = heroVideo
+          ? 'background:#1E3A2F'
+          : heroImg
+          ? `background-image:linear-gradient(to right,rgba(19,36,28,.9),rgba(19,36,28,.6),rgba(19,36,28,.22)),url('${escapeHtml(safeUrl(heroImg))}')`
+          : 'background:#1E3A2F';
+        return `
+          <div class="s-hero s-bg-host" style="border-radius:0;min-height:560px;text-align:left;justify-content:flex-start;padding:84px 0;${bgStyle}">
+            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to right,rgba(19,36,28,.9),rgba(19,36,28,.6),rgba(19,36,28,.22))"></div>` : ''}
+            <div class="s-wrap s-bg-inner" style="width:100%">
+              <div style="max-width:650px">
+                <p style="font-size:.74rem;font-weight:800;letter-spacing:.2em;text-transform:uppercase;color:#F2B8A2;margin:0 0 12px">${escapeHtml(block.eyebrow || cityState || 'WELCOME HOME')}</p>
+                <h1 class="s-h1" style="font-weight:800;letter-spacing:-.02em">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+                ${block.subheading ? `<p class="s-hero-sub" style="max-width:560px;margin-bottom:18px">${escapeHtml(block.subheading)}</p>` : ''}
+                <div style="display:flex;flex-wrap:wrap;gap:16px;font-size:.86rem;font-weight:600;opacity:.9;margin-bottom:26px">
+                  <span>&#128339; ${escapeHtml(timesSummary)}</span>
+                  ${cityState ? `<span>&#128205; ${escapeHtml(cityState)}</span>` : ''}
+                </div>
+                <div class="s-cta-row" style="justify-content:flex-start">
+                  ${pCta}
+                  ${block.data?.secondaryCta?.label ? `<a class="s-btn" style="background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.38);color:#fff;backdrop-filter:blur(6px)" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">&#9654; ${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
+                  ${watchBtn}
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'fullbleed_community') {
+        const bgStyle = heroVideo
+          ? 'background:#1C242B'
+          : heroImg
+          ? `background-image:linear-gradient(to bottom,rgba(16,24,31,.68),rgba(16,24,31,.45),rgba(16,24,31,.76)),url('${escapeHtml(safeUrl(heroImg))}')`
+          : 'background:#1C242B';
+        return `
+          <div class="s-hero s-bg-host" style="border-radius:0;min-height:600px;padding:128px 24px 80px;${bgStyle}">
+            ${heroVideo ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:linear-gradient(to bottom,rgba(16,24,31,.68),rgba(16,24,31,.45),rgba(16,24,31,.76))"></div>` : ''}
+            <div class="s-hero-inner s-bg-inner" style="max-width:860px">
+              <div style="margin-bottom:18px">
+                <span style="display:inline-block;padding:6px 18px;background:#fff;color:#1C242B;font-size:.74rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;transform:rotate(-1deg);box-shadow:0 10px 24px rgba(0,0,0,.22)">${escapeHtml(block.eyebrow || 'WELCOME HOME!')}</span>
+              </div>
+              <h1 class="s-h1" style="font-weight:800;letter-spacing:-.025em">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+              ${block.subheading ? `<p class="s-hero-sub" style="max-width:640px;margin:0 auto 22px">${escapeHtml(block.subheading)}</p>` : ''}
+              ${
+                times.length || cityState
+                  ? `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:28px">
+                      ${times.slice(0, 2).map(t => `<span class="s-pill" style="margin:0;border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(6px)">${escapeHtml(t.day)} &middot; ${escapeHtml(t.time)}</span>`).join('')}
+                      ${cityState ? `<span class="s-pill" style="margin:0;border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(6px)">${escapeHtml(cityState)}</span>` : ''}
+                    </div>`
+                  : ''
+              }
+              <div class="s-cta-row">
+                ${pCta}
+                ${block.data?.secondaryCta?.label ? `<a class="s-btn" style="background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.42);color:#fff;backdrop-filter:blur(6px)" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">&#9654; ${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
+                ${watchBtn}
+              </div>
+            </div>
+          </div>`;
+      }
 
       if (hv === 'editorial_above') {
         const mediaHtml = heroVideo
@@ -1566,9 +1873,12 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       const hasCardBg = Boolean(bg && bg.placement === 'card');
       const hasSectionBg = Boolean(bg && bg.placement === 'section');
       const isAccent = block.variant === 'accent';
-      const useLightText = bg ? !bg.isLight : isAccent;
-      const fg = useLightText ? '#fff' : hasCardBg || hasSectionBg ? '#0f172a' : 'var(--text)';
-      const subStyle = useLightText
+      const isWarmAmber = !hasCardBg && !hasSectionBg && isAccent && cv === 'warm_editorial';
+      const useLightText = isWarmAmber ? false : bg ? !bg.isLight : isAccent;
+      const fg = isWarmAmber ? '#172B3A' : useLightText ? '#fff' : hasCardBg || hasSectionBg ? '#0f172a' : 'var(--text)';
+      const subStyle = isWarmAmber
+        ? 'color:#172B3A;opacity:.88;'
+        : useLightText
         ? 'opacity:.92;color:#fff;'
         : hasCardBg || hasSectionBg
         ? 'color:#334155;'
@@ -1579,6 +1889,8 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         ? `text-align:center;padding:36px 20px;color:${fg}`
         : hasCardBg
         ? `background:transparent;color:${fg}`
+        : isWarmAmber
+        ? 'background:var(--accent);color:#172B3A'
         : isAccent
         ? ''
         : 'text-align:center;padding:48px 28px';
@@ -1586,7 +1898,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         <div class="${boxCls}" style="${boxStyle}">
           ${hasCardBg && bg ? renderSsrBgLayers(bg) : ''}
           <div class="s-bg-inner">
-            ${block.eyebrow ? `<p class="s-eyebrow" style="${useLightText ? 'color:#fff;opacity:.85' : ''}">${escapeHtml(block.eyebrow)}</p>` : ''}
+            ${block.eyebrow ? `<p class="s-eyebrow" style="${isWarmAmber ? 'color:#172B3A;opacity:.75' : useLightText ? 'color:#fff;opacity:.85' : ''}">${escapeHtml(block.eyebrow)}</p>` : ''}
             ${block.heading ? `<h2 class="s-h2" style="color:${fg}">${escapeHtml(block.heading)}</h2>` : ''}
             ${block.subheading ? `<p style="${subStyle}max-width:600px;margin:12px auto 26px">${escapeHtml(block.subheading)}</p>` : ''}
             ${cta?.label ? `<a class="s-btn ${useLightText ? '' : 's-btn-primary'}" style="${useLightText ? 'background:#fff;color:#0f172a' : ''}" href="${escapeHtml(safeUrl(cta.href || '/contact', basePrefix))}">${escapeHtml(cta.label)} &rarr;</a>` : ''}
@@ -1736,6 +2048,247 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
   }
 }
 
+function getMonogram(name: string): string {
+  const words = String(name || 'C').trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  return (words[0]?.slice(0, 2) || 'CH').toUpperCase();
+}
+
+function hasSsrDropdownOwnLandingHref(n: any): boolean {
+  if (!n || !Array.isArray(n.children) || n.children.length === 0) return false;
+  const href = String(n.href || '').trim();
+  if (!href || href === '#') return false;
+  return !n.children.some((c: any) => String(c?.href || '').trim() === href);
+}
+
+function renderSsrNavLinks(navItems: any[], pageSlug: string, basePrefix: string): string {
+  const visibleItems = navItems.filter(
+    n => Boolean(n?.href) || (Array.isArray(n?.children) && n.children.length > 0)
+  );
+  return visibleItems
+    .map((n, idx) => {
+      const hasChildren = Array.isArray(n.children) && n.children.length > 0;
+      if (hasChildren) {
+        const dropId = `drop_${String(n.id || 'nav').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        const hasOwnLanding = hasSsrDropdownOwnLandingHref(n);
+        const alignLeft = idx < Math.ceil(visibleItems.length / 2);
+        const triggerHtml = hasOwnLanding
+          ? `<span class="s-nav-drop-split"><a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${!n.isExternal && pageSlug === n.href ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(n.label)}</a><button type="button" class="s-nav-drop-btn" aria-expanded="false" aria-controls="${escapeHtml(dropId)}" aria-label="Toggle ${escapeHtml(n.label)} menu" data-nav-drop-btn="${escapeHtml(dropId)}">&#9662;</button></span>`
+          : `<button type="button" class="s-nav-drop-btn" aria-expanded="false" aria-controls="${escapeHtml(dropId)}" data-nav-drop-btn="${escapeHtml(dropId)}">${escapeHtml(n.label)} &#9662;</button>`;
+        return `
+          <div class="s-nav-drop" data-nav-drop>
+            ${triggerHtml}
+            <ul id="${escapeHtml(dropId)}" class="s-nav-drop-list${alignLeft ? ' is-left' : ''}" hidden>
+              ${n.children
+                .map(
+                  (c: any) =>
+                    `<li><a href="${escapeHtml(safeUrl(c.href, basePrefix))}"${!c.isExternal && pageSlug === c.href ? ' aria-current="page"' : ''}${c.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="s-nav-drop-lbl">${escapeHtml(c.label)}</span>${c.description ? `<span class="s-nav-drop-desc">${escapeHtml(c.description)}</span>` : ''}</a></li>`
+                )
+                .join('')}
+            </ul>
+          </div>`;
+      }
+      return `<a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${!n.isExternal && pageSlug === n.href ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(n.label)}</a>`;
+    })
+    .join('');
+}
+
+function renderSsrHeaderHtml(
+  snapshot: any,
+  page: any,
+  t: Record<string, string>,
+  navItems: any[],
+  hasHomeNavItem: boolean,
+  hasHeroFirst: boolean,
+  basePrefix: string
+): string {
+  const hv = t.headerVariant;
+  const addr = snapshot.churchInfo?.address || {};
+  const cityState = [addr.city, addr.state].filter(Boolean).join(', ');
+  const firstSvc = snapshot.churchInfo?.serviceTimes?.[0];
+  const annText = [
+    firstSvc ? `${firstSvc.day} · ${firstSvc.time}` : '',
+    cityState,
+  ]
+    .filter(Boolean)
+    .join(' · ') || snapshot.brand?.churchName || '';
+  const churchName = snapshot.brand?.churchName || 'Our Church';
+  const monogram = getMonogram(churchName);
+
+  const regularLinks = navItems.filter(
+    n => !n.isCta && (Boolean(n.href) || (Array.isArray(n.children) && n.children.length > 0))
+  );
+  const giveLink = snapshot.hideHeaderCta
+    ? null
+    : navItems.find(n => n.isCta) ||
+      (snapshot.churchInfo?.givingUrl
+        ? { id: 'give', label: 'Give', href: snapshot.churchInfo.givingUrl, isExternal: true, isCta: true }
+        : null);
+
+  const drawerHtml = `
+    <div id="s-mobile-drawer" class="s-mobile-drawer${hv === 'transparent_overlay' ? ' is-forest' : hv === 'floating_pill' || hv === 'frosted_overlay_pill' ? ' is-light' : ''}" hidden>
+      ${!hasHomeNavItem ? `<a href="${escapeHtml(safeUrl('/', basePrefix))}"${page.slug === '/' ? ' aria-current="page"' : ''}>Home</a>` : ''}
+      ${regularLinks
+        .map(n => {
+          const hasChildren = Array.isArray(n.children) && n.children.length > 0;
+          if (hasChildren) {
+            const hasOwnLanding = hasSsrDropdownOwnLandingHref(n);
+            const headingHtml = hasOwnLanding
+              ? `<a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${!n.isExternal && page.slug === n.href ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''} style="padding:8px 8px 2px;font-size:.78rem;text-transform:uppercase;letter-spacing:.12em;opacity:.85;font-weight:700">${escapeHtml(n.label)}</a>`
+              : `<div style="padding:8px 8px 2px;font-size:.75rem;text-transform:uppercase;letter-spacing:.12em;opacity:.7;font-weight:700">${escapeHtml(n.label)}</div>`;
+            return `
+              ${headingHtml}
+              <div class="s-mobile-sub">
+                ${n.children
+                  .map(
+                    (c: any) =>
+                      `<a href="${escapeHtml(safeUrl(c.href, basePrefix))}"${!c.isExternal && page.slug === c.href ? ' aria-current="page"' : ''}${c.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}><span style="display:block">${escapeHtml(c.label)}</span>${c.description ? `<span class="s-mobile-desc">${escapeHtml(c.description)}</span>` : ''}</a>`
+                  )
+                  .join('')}
+              </div>`;
+          }
+          return `<a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${!n.isExternal && page.slug === n.href ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(n.label)}</a>`;
+        })
+        .join('')}
+      ${giveLink ? `<a href="${escapeHtml(safeUrl(giveLink.href, basePrefix))}"${giveLink.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''} style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:10px 16px;background:var(--primary);color:#fff;border-radius:var(--r-btn);font-weight:700">${escapeHtml(giveLink.label)}</a>` : ''}
+    </div>`;
+
+  const brandMark = snapshot.brand?.logoUrl
+    ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" />`
+    : `<span class="s-mono" style="${hv === 'solid_brand' ? 'background:rgba(255,255,255,.2);color:#fff' : hv === 'cream_editorial' ? 'background:var(--accent);color:#172B3A' : ''}">${escapeHtml(monogram)}</span><span>${escapeHtml(churchName)}</span>`;
+
+  const giveBtnAttr = giveLink
+    ? `href="${escapeHtml(safeUrl(giveLink.href, basePrefix))}"${giveLink.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}`
+    : '';
+
+  // 1. Foothills: Transparent Overlay Header Over Full-Bleed Hero (Solid Forest Fallback on Subpages)
+  if (hv === 'transparent_overlay') {
+    const overCls = hasHeroFirst ? ' is-overlay-transparent' : ' is-solid-forest';
+    const logoHtml = snapshot.brand?.logoUrl
+      ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" />`
+      : `<span style="font-family:var(--font-h);font-size:1.4rem;font-weight:600;letter-spacing:.03em;color:#fff">${escapeHtml(churchName)}</span>`;
+    return `
+      <header class="s-header${overCls}">
+        <div class="s-wrap s-header-in" style="height:78px">
+          <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${logoHtml}</a>
+          <nav class="s-nav s-nav-upper" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
+          <div class="s-hdr-actions">
+            ${giveLink ? `<a class="s-hdr-give-outline" ${giveBtnAttr}>${escapeHtml(giveLink.label)}</a>` : ''}
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+          </div>
+        </div>
+        ${drawerHtml}
+      </header>`;
+  }
+
+  // 2. Commons: Frosted Glass Pill Navbar Floating Over Hero (Solid Frosted White Pill on Subpages)
+  if (hv === 'frosted_overlay_pill') {
+    const pillCls = hasHeroFirst ? ' is-frosted-overlay' : ' is-floating';
+    return `
+      <header class="s-header${pillCls}">
+        <div class="s-wrap s-header-in">
+          <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${brandMark}</a>
+          <nav class="s-nav s-nav-upper" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
+          <div class="s-hdr-actions">
+            ${giveLink ? `<a class="s-hdr-give" ${giveBtnAttr}>&#9829; ${escapeHtml(giveLink.label)}</a>` : ''}
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+          </div>
+        </div>
+        ${drawerHtml}
+      </header>`;
+  }
+
+  // 3. Parish: Warm Cream Header with Refined Serif 2-Line Church Mark & Terracotta Pill Give
+  if (hv === 'parish_cream') {
+    const parishLogo = snapshot.brand?.logoUrl
+      ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" />`
+      : `<span class="s-mono-ring">${escapeHtml(monogram)}</span><span class="s-logo-stack"><strong style="font-family:var(--font-accent);font-weight:600;font-size:1.1rem">${escapeHtml(churchName)}</strong>${cityState ? `<small>${escapeHtml(cityState)}</small>` : ''}</span>`;
+    return `
+      <header class="s-header" style="border-bottom:1px solid var(--border)">
+        <div class="s-wrap s-header-in" style="height:76px">
+          <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${parishLogo}</a>
+          <nav class="s-nav" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
+          <div class="s-hdr-actions">
+            ${giveLink ? `<a class="s-hdr-give" ${giveBtnAttr}>&#9829; ${escapeHtml(giveLink.label)}</a>` : ''}
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+          </div>
+        </div>
+        ${drawerHtml}
+      </header>`;
+  }
+
+  // 4. Cathedral: 3-Tier Split Nav Flanking Center Monogram
+  if (hv === 'three_tier_split') {
+    const mid = Math.ceil(regularLinks.length / 2);
+    const leftLinks = regularLinks.slice(0, mid);
+    const rightLinks = regularLinks.slice(mid);
+    const centerMark = snapshot.brand?.logoUrl
+      ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" style="height:36px" />`
+      : `<span class="s-mono-ring" style="width:40px;height:40px;font-family:var(--font-h)">${escapeHtml(monogram)}</span>`;
+    return `
+      <div class="s-ann-bar">${escapeHtml(annText)}</div>
+      <header class="s-header" style="border-bottom:1px solid var(--border)">
+        <div class="s-wrap s-cathedral-in">
+          <nav class="s-nav" aria-label="Primary left">${renderSsrNavLinks(leftLinks, page.slug, basePrefix)}</nav>
+          <a class="s-logo" style="justify-content:center" href="${escapeHtml(safeUrl('/', basePrefix))}">${centerMark}</a>
+          <div class="s-hdr-actions" style="justify-content:flex-end">
+            <nav class="s-nav" aria-label="Primary right">${renderSsrNavLinks(rightLinks, page.slug, basePrefix)}</nav>
+            ${giveLink ? `<a class="s-hdr-give" style="border-radius:2px" ${giveBtnAttr}>${escapeHtml(giveLink.label)}</a>` : ''}
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+          </div>
+        </div>
+        ${drawerHtml}
+      </header>`;
+  }
+
+  // 5. Monolith: Pure White Swiss Nav + Flush-Right 0px Give Block
+  if (hv === 'swiss_flush') {
+    return `
+      <div class="s-ann-bar">${escapeHtml(annText)}</div>
+      <header class="s-header" style="border-bottom:1px solid var(--border)">
+        <div style="display:flex;align-items:stretch;justify-content:space-between">
+          <div class="s-wrap s-header-in" style="flex:1;height:66px">
+            <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${brandMark}</a>
+            <nav class="s-nav s-nav-upper" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+          </div>
+          ${giveLink ? `<a class="s-hdr-give-flush" ${giveBtnAttr}>${escapeHtml(giveLink.label)} &rarr;</a>` : ''}
+        </div>
+        ${drawerHtml}
+      </header>`;
+  }
+
+  // 6. All Remaining Variants (Bento floating pill, Northshore, Citylight, Beacon, Cornerstone, Revival, Table, Editorial, Meadow, Stillwater)
+  const isFloating = hv === 'floating_pill';
+  const isStacked = hv === 'stacked_parchment';
+  const isDarkNav = hv === 'dark_full';
+  const isSolidBrand = hv === 'solid_brand';
+  const isCitylight = hv === 'cream_editorial';
+  const logoInner =
+    isStacked && !snapshot.brand?.logoUrl
+      ? `<span class="s-mono">${escapeHtml(monogram)}</span><span class="s-logo-stack"><strong>${escapeHtml(churchName)}</strong>${cityState ? `<small>${escapeHtml(cityState)}</small>` : ''}</span>`
+      : brandMark;
+
+  return `
+    ${t.annPos === 'top' ? `<div class="s-ann-bar">${escapeHtml(annText)}</div>` : ''}
+    <header class="s-header${isFloating ? ' is-floating' : ''}"${!isFloating && !isDarkNav && !isSolidBrand ? ' style="border-bottom:1px solid var(--border)"' : ''}>
+      <div class="s-wrap s-header-in">
+        <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${logoInner}</a>
+        <nav class="s-nav${isDarkNav ? ' s-nav-upper' : ''}" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
+        <div class="s-hdr-actions">
+          ${
+            giveLink
+              ? `<a class="s-hdr-give" style="${isSolidBrand ? 'background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.32)' : ''}" ${giveBtnAttr}>${isCitylight ? '' : '&#9829; '}${escapeHtml(giveLink.label)}</a>`
+              : ''
+          }
+          <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+        </div>
+      </div>
+      ${drawerHtml}
+    </header>
+    ${t.annPos === 'below_nav' ? `<div class="s-ann-bar">${escapeHtml(annText)}</div>` : ''}`;
+}
+
 function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix = ''): string {
   const t = resolveSsrTheme(snapshot.themeId);
   const primary = snapshot.themeId === 'beacon' && snapshot.brand?.primaryColor ? snapshot.brand.primaryColor : t.defaultPrimary;
@@ -1778,6 +2331,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   const navItems: any[] = Array.isArray(snapshot.navigation) ? snapshot.navigation : [];
   const hasHomeNavItem = navItems.some(n => !n.isExternal && !n.isCta && n.href === '/');
   const blocks: any[] = Array.isArray(page.blocks) ? page.blocks.filter((b: any) => b.visible !== false) : [];
+  const hasHeroFirst = blocks[0]?.type === 'hero';
+  const isFullBleedHeroTheme = t.fullBleedHero === '1';
+  const isDarkSermonBandTheme = t.darkSermonBand === '1';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1803,12 +2359,45 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
       --ann-bg:${t.annBg || t.footerBg}; --ann-fg:${t.annFg || '#ffffff'};
       --header-bg:${headerBg}; --header-fg:${t.headerFg};
       --footer-bg:${t.footerBg}; --footer-fg:${t.footerFg};
-      --font-h:${t.headingFont}; --font-b:${t.bodyFont};
+      --font-h:${t.headingFont}; --font-b:${t.bodyFont}; --font-accent:${t.accentFont || t.headingFont};
       --h-transform:${t.headingTransform}; --r-card:${t.radiusCard}; --r-btn:${t.radiusBtn};
     }
+    .s-shell{position:relative}
     .s-ann-bar{background:var(--ann-bg);color:var(--ann-fg);padding:7px 20px;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;text-align:center}
     .s-header.is-floating{background:transparent;border-bottom:0;padding:12px 20px 4px}
-    .s-header.is-floating .s-header-in{background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:999px;padding:0 24px;height:60px;box-shadow:0 8px 28px rgba(15,23,42,.08)}
+    .s-header.is-floating .s-header-in{background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:999px;padding:0 24px;height:60px;box-shadow:0 8px 28px rgba(15,23,42,.08);color:var(--text)}
+    .s-header.is-frosted-overlay{position:absolute;top:0;left:0;right:0;z-index:30;background:transparent;border-bottom:0;padding:16px 20px 4px}
+    .s-header.is-frosted-overlay .s-header-in{background:rgba(15,23,30,.38);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:0 24px;height:60px;box-shadow:0 12px 32px rgba(0,0,0,.22);color:#fff}
+    .s-header.is-overlay-transparent{position:absolute;top:0;left:0;right:0;z-index:30;background:linear-gradient(to bottom,rgba(20,27,22,.72),rgba(20,27,22,0));border-bottom:0;color:#fff}
+    .s-header.is-solid-forest{background:var(--footer-bg);color:#fff;border-bottom:1px solid rgba(255,255,255,.12)}
+    .s-mono{width:34px;height:34px;border-radius:999px;background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.76rem;font-weight:800;flex-shrink:0}
+    .s-mono-ring{width:36px;height:36px;border-radius:999px;border:1.5px solid var(--primary);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:.76rem;font-weight:700;flex-shrink:0}
+    .s-logo-stack{display:flex;flex-direction:column;line-height:1.15}
+    .s-logo-stack small{font-size:.64rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;opacity:.62;font-family:var(--font-b)}
+    .s-hdr-actions{display:flex;align-items:center;gap:14px}
+    .s-hdr-give{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;border-radius:var(--r-btn);background:var(--primary);color:#fff;font-size:.78rem;font-weight:700;text-decoration:none;white-space:nowrap}
+    .s-hdr-give:hover{opacity:.9}
+    .s-hdr-give-outline{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;border-radius:var(--r-btn);border:1px solid rgba(255,255,255,.8);color:#fff;font-size:.72rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
+    .s-hdr-give-outline:hover{background:#fff;color:#243028}
+    .s-hdr-give-flush{display:inline-flex;align-items:center;gap:8px;padding:0 26px;background:var(--primary);color:#fff;font-size:.76rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
+    .s-nav-upper a,.s-nav-upper .s-nav-drop-btn{font-size:.78rem;letter-spacing:.1em;text-transform:uppercase}
+    .s-cathedral-in{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;height:72px}
+    .s-mobile-drawer.is-forest{background:#243028;color:#F6F3EC;border-top-color:rgba(255,255,255,.14)}
+    .s-mobile-drawer.is-light{background:#fff;color:var(--text);border-top-color:var(--border);border-radius:16px;margin-top:8px;box-shadow:0 16px 40px rgba(0,0,0,.18)}
+    .s-sec-fullbleed{padding:0}
+    .s-ns-stamp{width:92px;height:92px;border-radius:999px;background:var(--primary);color:#fff;text-decoration:none;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:.64rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;line-height:1.25;box-shadow:0 14px 32px rgba(0,0,0,.3);flex-shrink:0}
+    .s-ns-qcard{min-height:168px;padding:24px;border-radius:var(--r-card);background:#1B2A38;color:#fff;text-decoration:none;display:flex;flex-direction:column;justify-content:flex-end;box-shadow:0 6px 20px rgba(27,42,56,.08)}
+    .s-cl-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:44px;align-items:center;padding-top:44px;padding-bottom:56px}
+    .s-cl-stage{position:relative;max-width:420px;margin:0 auto;padding:0 0 32px 24px}
+    .s-cl-arch{width:100%;aspect-ratio:4/5;max-height:460px;border-radius:999px 999px 28px 28px;overflow:hidden;border:4px solid #fff;box-shadow:0 24px 52px rgba(23,43,58,.18);background:linear-gradient(160deg,#172B3A,#2d4d63)}
+    .s-cl-arch img{width:100%;height:100%;object-fit:cover;display:block}
+    .s-cl-sun{position:absolute;top:-6px;right:12px;width:54px;height:54px;border-radius:999px;background:#E2A03F;color:#172B3A;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:900;box-shadow:0 10px 24px rgba(0,0,0,.16)}
+    .s-cl-pol{position:absolute;left:0;bottom:0;width:168px;background:#fff;padding:8px 8px 14px;box-shadow:0 20px 44px rgba(23,43,58,.24);transform:rotate(-3deg);border:1px solid rgba(0,0,0,.06)}
+    .s-cl-pol img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+    .s-cl-pol div{text-align:center;font-family:var(--font-accent);font-style:italic;font-size:.92rem;color:#172B3A;margin-top:6px}
+    .s-cl-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding-top:28px;padding-bottom:28px}
+    .s-cl-bar-div{border-left:1px solid rgba(255,255,255,.15);padding-left:24px}
+    @media (max-width:860px){.s-cl-grid,.s-cl-bar{grid-template-columns:1fr}.s-cl-bar-div{border-left:0;padding-left:0;border-top:1px solid rgba(255,255,255,.15);padding-top:18px}.s-cathedral-in{grid-template-columns:1fr auto}.s-hdr-give-flush{display:none}}
     .s-hero-ed-grid{display:grid;grid-template-columns:1fr 2fr;gap:32px;padding:24px 0 32px;border-bottom:1px solid var(--border)}
     .s-hero-ed-side{border-right:1px solid var(--border);padding-right:24px}
     .s-hero-wide-img{width:100%;aspect-ratio:21/9;min-height:240px;object-fit:cover;display:block;margin-top:24px}
@@ -1882,13 +2471,18 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-float{position:fixed;bottom:22px;right:22px;z-index:40;background:var(--primary);color:#fff;padding:12px 22px;border-radius:999px;font-weight:700;text-decoration:none;box-shadow:0 10px 30px rgba(0,0,0,.25)}
     .s-nav a[aria-current="page"]{text-decoration:underline;text-underline-offset:5px;opacity:1}
     .s-nav-drop{position:relative}
-    .s-nav-drop-btn{color:inherit;font-size:.9rem;font-weight:600;opacity:.92;background:none;border:0;cursor:pointer;font-family:inherit;padding:4px 0}
+    .s-nav-drop-split{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+    .s-nav-drop-btn{color:inherit;font-size:.9rem;font-weight:600;opacity:.92;background:none;border:0;cursor:pointer;font-family:inherit;padding:4px 0;white-space:nowrap}
     .s-nav-drop-btn:hover{opacity:1}
-    .s-nav-drop-list{position:absolute;right:0;top:calc(100% + 10px);min-width:210px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.18);padding:6px 0;list-style:none;margin:0;z-index:60}
+    .s-nav-drop-list{position:absolute;right:0;top:calc(100% + 10px);min-width:220px;max-width:300px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.18);padding:6px 0;list-style:none;margin:0;z-index:60}
+    .s-nav-drop-list.is-left{right:auto;left:0}
     .s-nav-drop-list[hidden]{display:none}
-    .s-nav-drop-list a{display:block;padding:9px 16px;font-size:.88rem;font-weight:600;color:var(--text);text-decoration:none}
+    .s-nav-drop-list a{display:block;padding:9px 16px;font-size:.88rem;font-weight:600;color:var(--text);text-decoration:none;white-space:normal}
+    .s-nav-drop-lbl{display:block;line-height:1.3}
+    .s-nav-drop-desc{display:block;font-size:.74rem;font-weight:400;opacity:.68;margin-top:2px;line-height:1.35}
+    .s-mobile-desc{display:block;font-size:.76rem;font-weight:400;opacity:.7;margin-top:2px;line-height:1.35}
     .s-nav-drop-list a:hover,.s-nav-drop-list a[aria-current="page"]{background:var(--surface-alt);color:var(--primary)}
-    .s-menu-btn{display:none;background:rgba(255,255,255,.14);color:inherit;border:1px solid rgba(255,255,255,.22);border-radius:10px;padding:7px 12px;font-weight:700;font-size:.85rem;cursor:pointer}
+    .s-menu-btn{display:none;background:transparent;color:inherit;border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:10px;padding:7px 12px;font-weight:700;font-size:.85rem;cursor:pointer}
     .s-mobile-drawer{border-top:1px solid rgba(255,255,255,.14);padding:14px 20px 18px;background:var(--header-bg);color:var(--header-fg)}
     .s-mobile-drawer[hidden]{display:none}
     .s-mobile-drawer a{display:block;color:inherit;text-decoration:none;padding:9px 8px;font-weight:600;font-size:.95rem;border-radius:8px}
@@ -1977,7 +2571,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     @keyframes s-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.75)}}
     .s-input{width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:.9rem}
     @media (max-width:860px){.s-yt-split,.s-pl-theater{grid-template-columns:1fr}}
-    @media (max-width:720px){.s-nav{display:none}.s-menu-btn{display:inline-flex;align-items:center;gap:6px}.s-cal-cell{min-height:60px}}
+    @media (max-width:720px){.s-nav{display:none}.s-menu-btn{display:inline-flex;align-items:center;gap:6px}.s-cal-cell{min-height:60px}.s-hdr-give-outline{display:none}}
+    @media (max-width:640px){.s-ns-stamp,.s-cl-sun{display:none}}
   </style>
   ${snapshot.customCode?.headHtml ? String(snapshot.customCode.headHtml).slice(0, 50000) : ''}
 </head>
@@ -1991,83 +2586,40 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         </div>`
       : ''
   }
-  ${t.annPos === 'top' ? `<div class="s-ann-bar">${escapeHtml([(snapshot.churchInfo?.serviceTimes?.[0] ? `${snapshot.churchInfo.serviceTimes[0].day} · ${snapshot.churchInfo.serviceTimes[0].time}` : ''), [addr.city, addr.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || snapshot.brand?.churchName)}</div>` : ''}
-  <header class="s-header${t.headerVariant === 'floating_pill' ? ' is-floating' : ''}">
-    <div class="s-wrap s-header-in">
-      <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">
-        ${snapshot.brand?.logoUrl ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(snapshot.brand.churchName)}" />` : escapeHtml(snapshot.brand?.churchName)}
-      </a>
-      <nav class="s-nav" aria-label="Primary">
-        ${navItems
-          .map(n => {
-            const hasChildren = Array.isArray(n.children) && n.children.length > 0;
-            if (hasChildren) {
-              const dropId = `drop_${String(n.id || 'nav').replace(/[^a-zA-Z0-9_-]/g, '')}`;
-              return `
-                <div class="s-nav-drop" data-nav-drop>
-                  <button type="button" class="s-nav-drop-btn" aria-expanded="false" aria-controls="${escapeHtml(dropId)}" data-nav-drop-btn="${escapeHtml(dropId)}">
-                    ${escapeHtml(n.label)} &#9662;
-                  </button>
-                  <ul id="${escapeHtml(dropId)}" class="s-nav-drop-list" hidden>
-                    ${n.children
-                      .map(
-                        (c: any) =>
-                          `<li><a href="${escapeHtml(safeUrl(c.href, basePrefix))}"${!c.isExternal && page.slug === c.href ? ' aria-current="page"' : ''}${c.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(c.label)}</a></li>`
-                      )
-                      .join('')}
-                  </ul>
-                </div>`;
-            }
-            return `<a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${!n.isExternal && page.slug === n.href ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(n.label)}</a>`;
-          })
-          .join('')}
-      </nav>
-      <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
-    </div>
-    <div id="s-mobile-drawer" class="s-mobile-drawer" hidden>
-      ${!hasHomeNavItem ? `<a href="${escapeHtml(safeUrl('/', basePrefix))}"${page.slug === '/' ? ' aria-current="page"' : ''}>Home</a>` : ''}
-      ${navItems
-        .map(n => {
-          const hasChildren = Array.isArray(n.children) && n.children.length > 0;
-          if (hasChildren) {
-            return `
-              <div style="padding:8px 8px 2px;font-size:.75rem;text-transform:uppercase;letter-spacing:.12em;opacity:.7;font-weight:700">${escapeHtml(n.label)}</div>
-              <div class="s-mobile-sub">
-                ${n.children
-                  .map(
-                    (c: any) =>
-                      `<a href="${escapeHtml(safeUrl(c.href, basePrefix))}"${!c.isExternal && page.slug === c.href ? ' aria-current="page"' : ''}${c.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(c.label)}</a>`
-                  )
-                  .join('')}
-              </div>`;
+  <div class="s-shell">
+    ${renderSsrHeaderHtml(snapshot, page, t, navItems, hasHomeNavItem, hasHeroFirst, basePrefix)}
+
+    <main>
+      ${blocks
+        .map(b => {
+          const inner = renderBlockHtml(b, snapshot, basePrefix);
+          if (!inner.trim()) return '';
+          const isHero = b.type === 'hero';
+          if (isHero && isFullBleedHeroTheme) {
+            return `<section class="s-sec-fullbleed">${inner}</section>`;
           }
-          return `<a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${!n.isExternal && page.slug === n.href ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(n.label)}</a>`;
+          const wrapCls = b.type === 'tool_custom_html' && b.data?.containerWidth === 'full' ? 's-wrap-full' : 's-wrap';
+          const bg = getSsrBlockBg(b);
+          const hasSectionBg = Boolean(bg && bg.placement === 'section');
+          const isDarkSermonBand =
+            isDarkSermonBandTheme &&
+            !hasSectionBg &&
+            (b.type === 'tool_sermons' || b.type === 'tool_youtube_featured') &&
+            (!b.variant || b.variant === 'default');
+          const effectiveVariant = isDarkSermonBand ? 'dark' : b.variant;
+          const secCls = `s-sec ${isHero ? 's-sec-hero' : !hasSectionBg && effectiveVariant === 'alt' ? 's-sec-alt' : ''}${hasSectionBg ? ' s-bg-host' : ''}`;
+          const secStyle = hasSectionBg && bg
+            ? bg.isLight
+              ? 'color:#0f172a;--sec-fg:#0f172a;--sec-muted:#334155;--sec-eyebrow:var(--primary)'
+              : 'color:#ffffff;--sec-fg:#ffffff;--sec-muted:rgba(255,255,255,.88);--sec-eyebrow:rgba(255,255,255,.92)'
+            : effectiveVariant === 'dark'
+            ? 'background:var(--footer-bg);color:var(--footer-fg);--sec-fg:var(--footer-fg);--sec-muted:rgba(248,250,252,.78);--sec-eyebrow:var(--footer-fg)'
+            : '';
+          return `<section class="${secCls}"${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}<div class="${wrapCls} s-bg-inner">${inner}</div></section>`;
         })
         .join('')}
-    </div>
-  </header>
-  ${t.annPos === 'below_nav' ? `<div class="s-ann-bar">${escapeHtml([(snapshot.churchInfo?.serviceTimes?.[0] ? `${snapshot.churchInfo.serviceTimes[0].day} · ${snapshot.churchInfo.serviceTimes[0].time}` : ''), [addr.city, addr.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || snapshot.brand?.churchName)}</div>` : ''}
-
-  <main>
-    ${blocks
-      .map(b => {
-        const inner = renderBlockHtml(b, snapshot, basePrefix);
-        if (!inner.trim()) return '';
-        const wrapCls = b.type === 'tool_custom_html' && b.data?.containerWidth === 'full' ? 's-wrap-full' : 's-wrap';
-        const bg = getSsrBlockBg(b);
-        const hasSectionBg = Boolean(bg && bg.placement === 'section');
-        const secCls = `s-sec ${b.type === 'hero' ? 's-sec-hero' : !hasSectionBg && b.variant === 'alt' ? 's-sec-alt' : ''}${hasSectionBg ? ' s-bg-host' : ''}`;
-        const secStyle = hasSectionBg && bg
-          ? bg.isLight
-            ? 'color:#0f172a;--sec-fg:#0f172a;--sec-muted:#334155;--sec-eyebrow:var(--primary)'
-            : 'color:#ffffff;--sec-fg:#ffffff;--sec-muted:rgba(255,255,255,.88);--sec-eyebrow:rgba(255,255,255,.92)'
-          : b.variant === 'dark'
-          ? 'background:var(--footer-bg);color:var(--footer-fg);--sec-fg:var(--footer-fg);--sec-muted:rgba(248,250,252,.78);--sec-eyebrow:var(--footer-fg)'
-          : '';
-        return `<section class="${secCls}"${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}<div class="${wrapCls} s-bg-inner">${inner}</div></section>`;
-      })
-      .join('')}
-  </main>
+    </main>
+  </div>
 
   <footer class="s-footer">
     <div class="s-wrap s-grid-3">

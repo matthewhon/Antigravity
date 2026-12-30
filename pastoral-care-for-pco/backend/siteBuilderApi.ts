@@ -46,7 +46,11 @@ import {
   sanitizeSiteBlocks,
   validateExternalCrawlUrl,
 } from '../shared/siteValidation';
-import { sanitizeSiteNavigation, setPageInNavigation } from '../shared/siteNavigation';
+import {
+  sanitizeFooterColumns,
+  sanitizeSiteNavigation,
+  setPageInNavigation,
+} from '../shared/siteNavigation';
 import { parsePodcastRssXml } from '../shared/siteToolHelpers';
 import { fetchFromPco } from './publicApi';
 import type {
@@ -481,7 +485,11 @@ export function registerSiteBuilderRoutes(app: Express): void {
         safePatch.youtubeSettings = normalizeYoutubeSettings(patch.youtubeSettings);
       }
       if (Array.isArray(patch.navigation)) safePatch.navigation = sanitizeSiteNavigation(patch.navigation);
-      if (Array.isArray(patch.footerColumns)) safePatch.footerColumns = patch.footerColumns;
+      if (Array.isArray(patch.footerColumns)) safePatch.footerColumns = sanitizeFooterColumns(patch.footerColumns);
+      if (typeof patch.hideHeaderCta === 'boolean') safePatch.hideHeaderCta = patch.hideHeaderCta;
+      if (typeof patch.customNavigationManaged === 'boolean') {
+        safePatch.customNavigationManaged = patch.customNavigationManaged;
+      }
       if (patch.floatingWidget && typeof patch.floatingWidget === 'object') {
         safePatch.floatingWidget = patch.floatingWidget;
       }
@@ -1166,6 +1174,7 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
         churchInfo: config.churchInfo,
         youtubeSettings,
         navigation: config.navigation,
+        ...(config.hideHeaderCta ? { hideHeaderCta: true } : {}),
         footerColumns: config.footerColumns,
         floatingWidget: config.floatingWidget,
         ...(config.announcementBar ? { announcementBar: config.announcementBar } : {}),

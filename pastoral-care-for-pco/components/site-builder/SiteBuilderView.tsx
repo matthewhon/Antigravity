@@ -68,6 +68,8 @@ import {
   Heart,
   Image,
   Wand2,
+  MapPin,
+  Phone,
 } from 'lucide-react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
@@ -89,6 +91,7 @@ import {
 import {
   BARNABAS_TOOL_GROUPS,
   type BarnabasToolGroupId,
+  getSiteTheme,
   getSiteThemeCssVars,
   getThemeGoogleFontsUrl,
   resolveSiteThemeId,
@@ -98,6 +101,8 @@ import {
 import type {
   ChurchSiteConfig,
   SiteBlock,
+  SiteFooterColumn,
+  SiteNavItem,
   SitePage,
   SiteSermon,
   SiteThemeId,
@@ -106,6 +111,7 @@ import type {
 } from '../../types/siteBuilder';
 import { SiteBlockRenderer } from './SiteBlockRenderer';
 import { SiteHeader } from './SiteHeader';
+import { SiteMenuManager } from './SiteMenuManager';
 import { SiteScannerOnboarding } from './SiteScannerOnboarding';
 import { AiPageBuilderModal } from './AiPageBuilderModal';
 import { SiteDomainsPanel } from './SiteDomainsPanel';
@@ -116,7 +122,7 @@ interface SiteBuilderViewProps {
   churchName?: string;
 }
 
-type LeftRailTab = 'sections' | 'pages' | 'design' | 'info' | 'domains';
+type LeftRailTab = 'sections' | 'pages' | 'menu' | 'design' | 'info' | 'domains';
 
 const TOOL_GROUP_ICONS: Record<BarnabasToolGroupId, React.ComponentType<{ size?: number; className?: string }>> = {
   events_groups: CalendarDays,
@@ -132,6 +138,9 @@ interface SortableBlockWrapperProps {
   selected: boolean;
   index: number;
   total: number;
+  fullBleedHero?: boolean;
+  overlayHeaderOffset?: boolean;
+  darkSermonBand?: boolean;
   onSelect: () => void;
   onMove: (delta: -1 | 1) => void;
   onDuplicate: () => void;
@@ -144,6 +153,9 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
   selected,
   index,
   total,
+  fullBleedHero = false,
+  overlayHeaderOffset = false,
+  darkSermonBand = false,
   onSelect,
   onMove,
   onDuplicate,
@@ -161,13 +173,21 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
   };
 
   const isHero = block.type === 'hero';
+  const heroFullBleed = isHero && fullBleedHero;
   const blockBg = getBlockBackgroundConfig(block);
   const hasSectionBg = Boolean(blockBg && blockBg.placement === 'section');
-  const contrastVars = getBlockSectionContrastVars(blockBg, block.variant);
+  const isDarkSermonSection = Boolean(
+    darkSermonBand &&
+      !hasSectionBg &&
+      (block.type === 'tool_sermons' || block.type === 'tool_youtube_featured') &&
+      (!block.variant || block.variant === 'default')
+  );
+  const effectiveVariant = isDarkSermonSection ? 'dark' : block.variant;
+  const contrastVars = getBlockSectionContrastVars(blockBg, effectiveVariant);
   const sectionBg =
-    block.variant === 'alt'
+    effectiveVariant === 'alt'
       ? 'var(--site-surface-alt)'
-      : block.variant === 'dark'
+      : effectiveVariant === 'dark'
       ? 'var(--site-footer-bg)'
       : 'transparent';
 
@@ -182,13 +202,13 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
           ? blockBg!.isLightOverlay
             ? '#0f172a'
             : '#ffffff'
-          : block.variant === 'dark'
+          : effectiveVariant === 'dark'
           ? 'var(--site-footer-fg)'
           : undefined,
       }}
       onClick={onSelect}
       className={`relative group transition ${hasSectionBg ? 'overflow-hidden isolate' : ''} ${
-        isHero ? 'py-6 px-4 sm:px-6' : 'py-12 px-4 sm:px-6'
+        heroFullBleed ? 'p-0' : isHero ? 'py-6 px-4 sm:px-6' : 'py-12 px-4 sm:px-6'
       } ${
         selected
           ? 'ring-2 ring-indigo-500 ring-inset'
@@ -199,7 +219,9 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
       {/* Floating Section Controls */}
       <div
         onClick={e => e.stopPropagation()}
-        className={`absolute top-2.5 left-4 z-20 flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/90 text-white shadow-lg backdrop-blur-sm transition ${
+        className={`absolute ${
+          overlayHeaderOffset ? 'top-24' : 'top-2.5'
+        } left-4 z-40 flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/90 text-white shadow-lg backdrop-blur-sm transition ${
           selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
         }`}
       >
@@ -261,7 +283,7 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
 
       <div
         className={`relative z-10 ${
-          block.type === 'tool_custom_html' && block.data?.containerWidth === 'full'
+          heroFullBleed || (block.type === 'tool_custom_html' && block.data?.containerWidth === 'full')
             ? 'w-full'
             : 'max-w-6xl mx-auto'
         }`}
@@ -332,6 +354,9 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const menuSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingMenuPatchRef = useRef<Partial<ChurchSiteConfig> | null>(null);
+  const menuSaveSeqRef = useRef<number>(0);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -609,10 +634,113 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     }
   };
 
+  const flushPendingMenuPatch = useCallback(async () => {
+    if (menuSaveTimerRef.current) {
+      clearTimeout(menuSaveTimerRef.current);
+      menuSaveTimerRef.current = null;
+    }
+    const patch = pendingMenuPatchRef.current;
+    if (!patch) return;
+    pendingMenuPatchRef.current = null;
+    const seq = ++menuSaveSeqRef.current;
+    setSaving(true);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch('/api/site-builder/config', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ churchId, patch }),
+      });
+      const json = await resp.json().catch(() => null);
+      // Only sync back server timestamp if no newer local edits occurred while in flight
+      if (resp.ok && json?.config && seq === menuSaveSeqRef.current) {
+        setConfig(prev =>
+          prev
+            ? {
+                ...prev,
+                updatedAt: json.config.updatedAt || prev.updatedAt,
+              }
+            : json.config
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
+  }, [churchId]);
+
+  const scheduleMenuConfigPatch = useCallback(
+    (patch: Partial<ChurchSiteConfig>, skipDebounce = false) => {
+      menuSaveSeqRef.current += 1;
+      pendingMenuPatchRef.current = {
+        ...(pendingMenuPatchRef.current || {}),
+        ...patch,
+      };
+      if (menuSaveTimerRef.current) {
+        clearTimeout(menuSaveTimerRef.current);
+        menuSaveTimerRef.current = null;
+      }
+      // Avoid stripping an item mid-backspace if a user temporarily cleared a label input
+      const navToCheck = pendingMenuPatchRef.current.navigation;
+      const hasBlankNavLabel =
+        Array.isArray(navToCheck) &&
+        navToCheck.some(
+          item =>
+            !String(item.label || '').trim() ||
+            (Array.isArray(item.children) && item.children.some(c => !String(c.label || '').trim()))
+        );
+      const footerToCheck = pendingMenuPatchRef.current.footerColumns;
+      const hasBlankFooterLabel =
+        Array.isArray(footerToCheck) &&
+        footerToCheck.some(col => col.links.some(l => !String(l.label || '').trim()));
+      if (hasBlankNavLabel || hasBlankFooterLabel) {
+        return;
+      }
+      if (skipDebounce) {
+        void flushPendingMenuPatch();
+      } else {
+        menuSaveTimerRef.current = setTimeout(() => {
+          void flushPendingMenuPatch();
+        }, 450);
+      }
+    },
+    [flushPendingMenuPatch]
+  );
+
+  const handleUpdateMenuNavigation = useCallback(
+    (
+      nextNavigation: SiteNavItem[],
+      options?: { hideHeaderCta?: boolean; markCustomManaged?: boolean; toastMessage?: string }
+    ) => {
+      const patch: Partial<ChurchSiteConfig> = {
+        navigation: nextNavigation,
+        ...(typeof options?.hideHeaderCta === 'boolean'
+          ? { hideHeaderCta: options.hideHeaderCta }
+          : {}),
+        ...(typeof options?.markCustomManaged === 'boolean'
+          ? { customNavigationManaged: options.markCustomManaged }
+          : {}),
+      };
+      setConfig(prev => (prev ? { ...prev, ...patch } : prev));
+      scheduleMenuConfigPatch(patch, Boolean(options?.toastMessage));
+      if (options?.toastMessage) showToast(options.toastMessage);
+    },
+    [scheduleMenuConfigPatch]
+  );
+
+  const handleUpdateFooterColumns = useCallback(
+    (nextColumns: SiteFooterColumn[], toastMessage?: string) => {
+      setConfig(prev => (prev ? { ...prev, footerColumns: nextColumns } : prev));
+      scheduleMenuConfigPatch({ footerColumns: nextColumns }, Boolean(toastMessage));
+      if (toastMessage) showToast(toastMessage);
+    },
+    [scheduleMenuConfigPatch]
+  );
+
   const handlePublish = async () => {
     if (!activePage) return;
     setPublishing(true);
     try {
+      await flushPendingMenuPatch();
       if (dirty) await persistPageDraft(activePage);
       const headers = await getAuthJsonHeaders();
       const resp = await fetch('/api/site-builder/publish', {
@@ -897,6 +1025,9 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     );
   }
 
+  const activeThemeDef = getSiteTheme(config.themeId);
+  const firstVisibleDraftBlock = activePage?.draftBlocks.find(b => b.visible !== false);
+  const hasHeroFirstInDraft = firstVisibleDraftBlock?.type === 'hero';
   const cssVars = getSiteThemeCssVars(config.themeId, config.brand);
   const canvasWidth =
     viewport === 'mobile' ? 'max-w-[390px]' : viewport === 'tablet' ? 'max-w-[780px]' : 'max-w-full';
@@ -1055,10 +1186,11 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Navigation & Toolbox */}
         <aside className="w-72 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
-          <div className="grid grid-cols-5 border-b border-slate-200 dark:border-slate-800 p-1.5 gap-1">
+          <div className="grid grid-cols-6 border-b border-slate-200 dark:border-slate-800 p-1 gap-0.5">
             {([
               { id: 'sections', icon: Layers, label: 'Add' },
               { id: 'pages', icon: FileText, label: 'Pages' },
+              { id: 'menu', icon: Menu, label: 'Menu' },
               { id: 'design', icon: Palette, label: 'Design' },
               { id: 'info', icon: Building2, label: 'Info' },
               { id: 'domains', icon: Globe, label: 'Domain' },
@@ -1076,7 +1208,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                       : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <Icon size={15} />
+                  <Icon size={14} />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -1301,6 +1433,13 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
                     Displays Home next to your other pages in the header bar. Toggle any page&apos;s menu button below to show or hide it in the top menu.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => setLeftTab('menu')}
+                    className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    Organize dropdowns, order &amp; footer menu &rarr;
+                  </button>
                 </div>
 
                 {/* ── YouTube Homepage Mode & Toggleable Playlist Pages ── */}
@@ -1624,6 +1763,19 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               </div>
             )}
 
+            {leftTab === 'menu' && (
+              <SiteMenuManager
+                navigation={config.navigation || []}
+                footerColumns={config.footerColumns || []}
+                hideHeaderCta={Boolean(config.hideHeaderCta)}
+                givingUrl={config.churchInfo?.givingUrl}
+                pages={pages}
+                onUpdateNavigation={handleUpdateMenuNavigation}
+                onToggleHomeInNav={handleToggleHomeInNav}
+                onUpdateFooterColumns={handleUpdateFooterColumns}
+              />
+            )}
+
             {leftTab === 'design' && (
               <div className="space-y-5">
                 <div>
@@ -1732,10 +1884,10 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                   </p>
                   <button
                     type="button"
-                    onClick={() => setLeftTab('pages')}
+                    onClick={() => setLeftTab('menu')}
                     className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
                   >
-                    Manage all top menu pages &rarr;
+                    Organize full menu, dropdowns &amp; CTA button &rarr;
                   </button>
                 </div>
 
@@ -2259,68 +2411,79 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               </div>
             )}
 
-            {/* Live Layout-Adaptive Header (matches all 10 template architectures) */}
-            <SiteHeader
-              themeId={config.themeId}
-              brand={config.brand}
-              churchInfo={config.churchInfo}
-              navigation={config.navigation}
-              activeSlug={activePage?.slug || '/'}
-              previewInEditor
-            />
+            {/* Live Layout-Adaptive Header + Blocks Shell (supports full-bleed & overlaid headers across all 15 templates) */}
+            <div className="relative">
+              <SiteHeader
+                themeId={config.themeId}
+                brand={config.brand}
+                churchInfo={config.churchInfo}
+                navigation={config.navigation}
+                hideHeaderCta={config.hideHeaderCta}
+                activeSlug={activePage?.slug || '/'}
+                hasHeroBelow={hasHeroFirstInDraft}
+                previewInEditor
+              />
 
-            {/* Sortable WYSIWYG Blocks */}
-            {activePage && (
-              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                <SortableContext
-                  items={activePage.draftBlocks.map(b => b.id)}
-                  strategy={verticalListSortingStrategy}
-                >
-                  {activePage.draftBlocks.map((block, idx) => (
-                    <SortableBlockWrapper
-                      key={block.id}
-                      block={block}
-                      selected={selectedBlockId === block.id}
-                      index={idx}
-                      total={activePage.draftBlocks.length}
-                      onSelect={() => setSelectedBlockId(block.id)}
-                      onMove={delta => {
-                        const target = idx + delta;
-                        if (target < 0 || target >= activePage.draftBlocks.length) return;
-                        commitPageBlocks(arrayMove(activePage.draftBlocks, idx, target));
-                      }}
-                      onDuplicate={() => {
-                        const clone: SiteBlock = {
-                          ...JSON.parse(JSON.stringify(block)),
-                          id: `${block.type}_${Date.now()}`,
-                        };
-                        const next = [...activePage.draftBlocks];
-                        next.splice(idx + 1, 0, clone);
-                        commitPageBlocks(next);
-                        setSelectedBlockId(clone.id);
-                      }}
-                      onDelete={() => {
-                        commitPageBlocks(activePage.draftBlocks.filter(b => b.id !== block.id));
-                        if (selectedBlockId === block.id) setSelectedBlockId(null);
-                      }}
-                    >
-                      <SiteBlockRenderer
-                        churchId={churchId}
+              {/* Sortable WYSIWYG Blocks */}
+              {activePage && (
+                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                  <SortableContext
+                    items={activePage.draftBlocks.map(b => b.id)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    {activePage.draftBlocks.map((block, idx) => (
+                      <SortableBlockWrapper
+                        key={block.id}
                         block={block}
-                        themeId={config.themeId}
-                        churchInfo={config.churchInfo}
-                        sermons={sermons}
-                        youtubePlaylists={youtubePlaylists}
-                        youtubeSettings={config.youtubeSettings}
-                        editable
-                        onInlineTextChange={handleInlineTextChange}
-                        onRequestImagePicker={handleOpenMediaPicker}
-                      />
-                    </SortableBlockWrapper>
-                  ))}
-                </SortableContext>
-              </DndContext>
-            )}
+                        selected={selectedBlockId === block.id}
+                        index={idx}
+                        total={activePage.draftBlocks.length}
+                        fullBleedHero={Boolean(activeThemeDef.layout.fullBleedHero)}
+                        overlayHeaderOffset={Boolean(
+                          activeThemeDef.layout.overlayHeader &&
+                            hasHeroFirstInDraft &&
+                            block.id === firstVisibleDraftBlock?.id
+                        )}
+                        darkSermonBand={Boolean(activeThemeDef.layout.darkSermonBand)}
+                        onSelect={() => setSelectedBlockId(block.id)}
+                        onMove={delta => {
+                          const target = idx + delta;
+                          if (target < 0 || target >= activePage.draftBlocks.length) return;
+                          commitPageBlocks(arrayMove(activePage.draftBlocks, idx, target));
+                        }}
+                        onDuplicate={() => {
+                          const clone: SiteBlock = {
+                            ...JSON.parse(JSON.stringify(block)),
+                            id: `${block.type}_${Date.now()}`,
+                          };
+                          const next = [...activePage.draftBlocks];
+                          next.splice(idx + 1, 0, clone);
+                          commitPageBlocks(next);
+                          setSelectedBlockId(clone.id);
+                        }}
+                        onDelete={() => {
+                          commitPageBlocks(activePage.draftBlocks.filter(b => b.id !== block.id));
+                          if (selectedBlockId === block.id) setSelectedBlockId(null);
+                        }}
+                      >
+                        <SiteBlockRenderer
+                          churchId={churchId}
+                          block={block}
+                          themeId={config.themeId}
+                          churchInfo={config.churchInfo}
+                          sermons={sermons}
+                          youtubePlaylists={youtubePlaylists}
+                          youtubeSettings={config.youtubeSettings}
+                          editable
+                          onInlineTextChange={handleInlineTextChange}
+                          onRequestImagePicker={handleOpenMediaPicker}
+                        />
+                      </SortableBlockWrapper>
+                    ))}
+                  </SortableContext>
+                </DndContext>
+              )}
+            </div>
 
             {activePage && activePage.draftBlocks.length === 0 && (
               <div className="py-20 text-center opacity-70">
@@ -2328,6 +2491,87 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                 <p className="text-xs mt-1">Click any section or Barnabas tool on the left to add it here.</p>
               </div>
             )}
+
+            {/* Live Site Footer Preview (reflects Footer Menu edits in real time) */}
+            <footer
+              className="py-12 px-4 sm:px-6"
+              style={{ background: 'var(--site-footer-bg)', color: 'var(--site-footer-fg)' }}
+            >
+              <div className="max-w-6xl mx-auto grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
+                <div className="space-y-2.5">
+                  {config.brand.logoUrl ? (
+                    <img
+                      src={config.brand.logoUrl}
+                      alt={config.brand.churchName}
+                      className="h-9 max-w-[150px] object-contain"
+                    />
+                  ) : (
+                    <h3
+                      className="text-lg font-bold"
+                      style={{ fontFamily: 'var(--site-font-heading)' }}
+                    >
+                      {config.brand.churchName}
+                    </h3>
+                  )}
+                  {(config.churchInfo?.address?.street || config.churchInfo?.address?.city) && (
+                    <p className="text-xs opacity-80 flex items-start gap-2">
+                      <MapPin size={13} className="mt-0.5 shrink-0" />
+                      <span>
+                        {[
+                          config.churchInfo.address.street,
+                          [config.churchInfo.address.city, config.churchInfo.address.state]
+                            .filter(Boolean)
+                            .join(', '),
+                          config.churchInfo.address.zip,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </p>
+                  )}
+                  {config.churchInfo?.phone && (
+                    <p className="text-xs opacity-80 flex items-center gap-2">
+                      <Phone size={13} className="shrink-0" />
+                      <span>{config.churchInfo.phone}</span>
+                    </p>
+                  )}
+                </div>
+
+                {(config.footerColumns || []).map((col, idx) => (
+                  <div key={idx}>
+                    <h4 className="text-[11px] font-bold uppercase tracking-widest opacity-60 mb-3">
+                      {col.title}
+                    </h4>
+                    <ul className="space-y-1.5 text-sm">
+                      {col.links.map((lk, lIdx) => (
+                        <li key={lIdx}>
+                          <span className="opacity-85">{lk.label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+
+                <div>
+                  <h4 className="text-[11px] font-bold uppercase tracking-widest opacity-60 mb-3">
+                    Join Us
+                  </h4>
+                  <ul className="space-y-1.5 text-xs opacity-85">
+                    {(config.churchInfo?.serviceTimes || []).map(svc => (
+                      <li key={svc.id}>
+                        <span className="font-semibold">{svc.day}:</span> {svc.time} — {svc.label}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+              <div className="max-w-6xl mx-auto mt-8 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] opacity-60">
+                <span>
+                  © {new Date().getFullYear()} {config.brand.churchName}. All rights reserved.
+                </span>
+                <span>Powered by Barnabas Church Studio</span>
+              </div>
+            </footer>
           </div>
         </main>
 

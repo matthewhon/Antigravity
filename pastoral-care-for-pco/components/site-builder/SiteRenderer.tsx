@@ -7,7 +7,12 @@
  */
 import React, { useEffect, useState } from 'react';
 import { X, Phone, MapPin, ArrowRight } from 'lucide-react';
-import { getSiteThemeCssVars, getThemeGoogleFontsUrl, resolveSiteThemeId } from '../../constants/siteThemes';
+import {
+  getSiteTheme,
+  getSiteThemeCssVars,
+  getThemeGoogleFontsUrl,
+  resolveSiteThemeId,
+} from '../../constants/siteThemes';
 import {
   getBlockBackgroundConfig,
   getBlockSectionContrastVars,
@@ -54,6 +59,7 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
   }, [alertKey]);
 
   const effectiveTheme = resolveSiteThemeId(themeOverride || snapshot.themeId || 'beacon');
+  const themeDef = getSiteTheme(effectiveTheme);
   const cssVars = getSiteThemeCssVars(effectiveTheme, snapshot.brand);
 
   // Dynamically load the active theme's Google Fonts stylesheet
@@ -74,6 +80,9 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
     snapshot.pages.find(p => p.slug === normalizedSlug) ||
     snapshot.pages.find(p => p.slug === '/') ||
     snapshot.pages[0];
+  const visibleBlocks = (currentPage?.blocks || []).filter(b => b.visible !== false);
+  const hasHeroFirst = visibleBlocks[0]?.type === 'hero';
+  const isFullBleedHero = Boolean(themeDef.layout.fullBleedHero);
 
   const handleNav = (href: string, isExternal?: boolean) => {
     if (isExternal || href.startsWith('http')) {
@@ -164,36 +173,50 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
         </div>
       )}
 
-      {/* ── Layout-Adaptive Header (10 Distinct Architectures) ──────── */}
-      <SiteHeader
-        themeId={effectiveTheme}
-        brand={snapshot.brand}
-        churchInfo={snapshot.churchInfo}
-        navigation={snapshot.navigation}
-        activeSlug={currentPage?.slug || '/'}
-        onNavigate={(href, isExt) => handleNav(href, isExt)}
-      />
+      {/* ── Header + Page Blocks Shell (supports overlaid transparent/frosted headers over full-bleed heroes) ── */}
+      <div className="relative flex-1 flex flex-col">
+        {/* ── Layout-Adaptive Header (15 Distinct Architectures) ────── */}
+        <SiteHeader
+          themeId={effectiveTheme}
+          brand={snapshot.brand}
+          churchInfo={snapshot.churchInfo}
+          navigation={snapshot.navigation}
+          hideHeaderCta={snapshot.hideHeaderCta}
+          activeSlug={currentPage?.slug || '/'}
+          hasHeroBelow={hasHeroFirst}
+          onNavigate={(href, isExt) => handleNav(href, isExt)}
+        />
 
-      {/* ── Page Blocks ─────────────────────────────────────────────── */}
-      <main className="flex-1">
-        {(currentPage?.blocks || [])
-          .filter(b => b.visible !== false)
-          .map((block, idx) => {
+        {/* ── Page Blocks ───────────────────────────────────────────── */}
+        <main className="flex-1">
+          {visibleBlocks.map((block, idx) => {
             const isHero = block.type === 'hero';
+            const heroFullBleed = isHero && isFullBleedHero;
             const blockBg = getBlockBackgroundConfig(block);
             const hasSectionBg = Boolean(blockBg && blockBg.placement === 'section');
-            const contrastVars = getBlockSectionContrastVars(blockBg, block.variant);
+            const isDarkSermonBand = Boolean(
+              themeDef.layout.darkSermonBand &&
+                !hasSectionBg &&
+                (block.type === 'tool_sermons' || block.type === 'tool_youtube_featured') &&
+                (!block.variant || block.variant === 'default')
+            );
+            const effectiveVariant = isDarkSermonBand ? 'dark' : block.variant;
+            const contrastVars = getBlockSectionContrastVars(blockBg, effectiveVariant);
             const sectionBg =
-              block.variant === 'alt'
+              effectiveVariant === 'alt'
                 ? 'var(--site-surface-alt)'
-                : block.variant === 'dark'
+                : effectiveVariant === 'dark'
                 ? 'var(--site-footer-bg)'
                 : 'transparent';
             return (
               <section
                 key={block.id || idx}
                 className={`${hasSectionBg ? 'relative overflow-hidden isolate ' : ''}${
-                  isHero ? 'py-6 sm:py-8 px-4 sm:px-6' : 'py-14 sm:py-20 px-4 sm:px-6'
+                  heroFullBleed
+                    ? 'p-0'
+                    : isHero
+                    ? 'py-6 sm:py-8 px-4 sm:px-6'
+                    : 'py-14 sm:py-20 px-4 sm:px-6'
                 }`}
                 style={{
                   ...(contrastVars as React.CSSProperties),
@@ -202,7 +225,7 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                     ? blockBg!.isLightOverlay
                       ? '#0f172a'
                       : '#ffffff'
-                    : block.variant === 'dark'
+                    : effectiveVariant === 'dark'
                     ? 'var(--site-footer-fg)'
                     : undefined,
                 }}
@@ -210,7 +233,7 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                 {hasSectionBg && blockBg && <BlockBackgroundLayers bg={blockBg} />}
                 <div
                   className={`relative z-10 ${
-                    block.type === 'tool_custom_html' && block.data?.containerWidth === 'full'
+                    heroFullBleed || (block.type === 'tool_custom_html' && block.data?.containerWidth === 'full')
                       ? 'w-full'
                       : 'max-w-6xl mx-auto'
                   }`}
@@ -230,7 +253,8 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
               </section>
             );
           })}
-      </main>
+        </main>
+      </div>
 
       {/* ── Footer ──────────────────────────────────────────────────── */}
       <footer

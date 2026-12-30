@@ -279,6 +279,45 @@ assert.deepEqual(
 assert.equal(homeYtBackOn.config.navigation[0].id, 'nav_home');
 assert.equal(homeYtBackOn.config.navigation[2].id, 'nav_watch');
 
+// 4c. Preserves user-created custom dropdowns containing YouTube links (no duplicate Watch menu, prunes disabled links)
+const customMenuConfig = makeBaseConfig();
+customMenuConfig.navigation = [
+  { id: 'nav_home', label: 'Home', href: '/' },
+  {
+    id: 'nav_media_custom',
+    label: 'Media',
+    href: '',
+    isFolder: true,
+    children: [
+      { id: 'c_sermons', label: 'Sunday Messages', href: '/sermons', description: 'Weekly Bible teaching' },
+      { id: 'c_playlists', label: 'Series Library', href: '/playlists' },
+      { id: 'c_podcast', label: 'Podcast', href: '/podcast' },
+    ],
+  },
+  { id: 'nav_visit', label: 'Visit', href: '/visit' },
+];
+const customReconciled = reconcileYoutubePagesAndNav({
+  config: customMenuConfig,
+  pages: makeBasePages(),
+  playlists: samplePlaylists,
+  settings: {
+    enableSermonsPage: true,
+    enablePlaylistsHubPage: false, // Turn playlists OFF -> should prune from Media without duplicating Sermons
+    enableShortsPage: false,
+  },
+  now,
+});
+assert.equal(customReconciled.config.navigation.some(n => n.id === 'nav_watch'), false);
+assert.equal(customReconciled.config.navigation.filter(n => n.href === '/sermons').length, 0);
+const mediaDrop = customReconciled.config.navigation.find(n => n.id === 'nav_media_custom');
+assert.ok(mediaDrop);
+assert.deepEqual(
+  mediaDrop!.children?.map(c => c.href),
+  ['/sermons', '/podcast']
+);
+assert.equal(mediaDrop!.children?.[0].label, 'Sunday Messages');
+assert.equal(mediaDrop!.children?.[0].description, 'Weekly Bible teaching');
+
 // 5. Snapshot compaction retains pinned videos, hides hidden playlists, respects 150-video cap
 const bigSermons: SiteSermon[] = Array.from({ length: 180 }, (_, idx) => ({
   id: `vid${String(idx).padStart(8, '0')}`,

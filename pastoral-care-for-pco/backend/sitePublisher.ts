@@ -104,6 +104,7 @@ export async function publishChurchSite(
     churchInfo: config.churchInfo,
     youtubeSettings,
     navigation: config.navigation,
+    ...(config.hideHeaderCta ? { hideHeaderCta: true } : {}),
     footerColumns: config.footerColumns,
     floatingWidget: config.floatingWidget,
     ...(config.announcementBar ? { announcementBar: config.announcementBar } : {}),

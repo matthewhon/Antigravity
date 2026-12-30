@@ -14,6 +14,11 @@ export type SiteThemeId =
   | 'meadow'
   | 'stillwater'
   | 'monolith'
+  | 'northshore'
+  | 'citylight'
+  | 'foothills'
+  | 'parish'
+  | 'commons'
   // Legacy aliases preserved for backward compatibility
   | 'sanctuary'
   | 'harbor'
@@ -205,6 +210,7 @@ export interface SiteNavChildItem {
   id: string;
   label: string;
   href: string;
+  description?: string;
   isExternal?: boolean;
 }
 
@@ -214,7 +220,19 @@ export interface SiteNavItem {
   href: string;
   isExternal?: boolean;
   isCta?: boolean;
+  isFolder?: boolean;
   children?: SiteNavChildItem[];
+}
+
+export interface SiteFooterLink {
+  label: string;
+  href: string;
+  isExternal?: boolean;
+}
+
+export interface SiteFooterColumn {
+  title: string;
+  links: SiteFooterLink[];
 }
 
 export interface SiteFloatingWidget {
@@ -322,10 +340,9 @@ export interface ChurchSiteConfig {
   churchInfo: SiteChurchInfo;
   youtubeSettings?: SiteYoutubeSettings;
   navigation: SiteNavItem[];
-  footerColumns?: Array<{
-    title: string;
-    links: Array<{ label: string; href: string; isExternal?: boolean }>;
-  }>;
+  hideHeaderCta?: boolean;
+  customNavigationManaged?: boolean;
+  footerColumns?: SiteFooterColumn[];
   floatingWidget: SiteFloatingWidget;
   announcementBar?: SiteAnnouncementBar;
   customCode?: SiteCustomCode;
@@ -371,7 +388,8 @@ export interface SitePublishedSnapshot {
   churchInfo: SiteChurchInfo;
   youtubeSettings?: SiteYoutubeSettings;
   navigation: SiteNavItem[];
-  footerColumns?: ChurchSiteConfig['footerColumns'];
+  hideHeaderCta?: boolean;
+  footerColumns?: SiteFooterColumn[];
   floatingWidget: SiteFloatingWidget;
   announcementBar?: SiteAnnouncementBar;
   customCode?: SiteCustomCode;
