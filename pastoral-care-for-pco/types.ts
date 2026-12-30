@@ -1,5 +1,5 @@
 
-export type UserRole = 'Church Admin' | 'Pastor' | 'Pastor AI' | 'People' | 'Services' | 'Groups' | 'Giving' | 'Finance' | 'Pastoral Care' | 'Metrics' | 'System Administration' | 'Messaging' | 'Email' | 'Polls' | 'Workflows' | 'Notes' | 'Files';
+export type UserRole = 'Church Admin' | 'Pastor' | 'Pastor AI' | 'People' | 'Services' | 'Groups' | 'Giving' | 'Finance' | 'Pastoral Care' | 'Metrics' | 'System Administration' | 'Messaging' | 'Email' | 'Polls' | 'Workflows' | 'Notes' | 'Files' | 'Website';
 
 export interface User {
     id: string;

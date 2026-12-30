@@ -27,7 +27,8 @@ const AVAILABLE_ROLES: UserRole[] = [
   'Polls',
   'Workflows',
   'Notes',
-  'Files'
+  'Files',
+  'Website'
 ];
 
 export const CreateUserModal: React.FC<CreateUserModalProps> = ({ churchId, onClose, onSuccess }) => {

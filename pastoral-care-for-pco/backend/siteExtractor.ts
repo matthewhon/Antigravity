@@ -27,7 +27,7 @@ CRITICAL ACCURACY RULES:
 1. NEVER put the church's name inside the "city" field of "address". For example, if the address is "6821 Lakeview Parkway, Rowlett, TX 75089", then street="6821 Lakeview Parkway", city="Rowlett", state="TX", zip="75089".
 2. Preserve authentic church voice, mission copy, doctrinal beliefs, staff names/roles, ministries, service times, next steps, podcast/livestream links, and real image URLs from the provided crawl data. Do NOT invent fake staff names, fake addresses, or fake URLs.
 3. For "legacyRedirects", map every discovered non-home path from the old site to the best modern canonical route among: "/", "/visit", "/sermons", "/playlists", "/shorts", "/podcast", "/events", "/ministries", "/groups", "/about", "/staff", "/contact", "/prayer", "/sunday", "/next-steps", "/forms", "/photos", "/give", OR a custom page slug you created in "customPages".
-4. For "customPages", extract up to 5 distinctive pages from the crawled site that are NOT already covered by the core routes above (for example: "/kids", "/youth", "/missions", "/baptism", "/preschool", "/school", "/resources", "/our-story"). Each customPage can also suggest native widgets from: "tool_events", "tool_featured_event", "tool_registrations", "tool_groups", "tool_form", "tool_forms_directory", "tool_sermons", "tool_youtube_featured", "tool_youtube_shorts", "tool_youtube_playlists", "tool_livestream_banner", "tool_podcast", "tool_bulletin", "tool_poll", "tool_assessment", "tool_sermon_notes", "tool_prayer_request", "tool_pledge_campaign", "tool_newsletter", "tool_photo_gallery", "tool_photo_upload", "tool_giving", "tool_custom_html".
+4. For "customPages", extract up to 5 distinctive pages from the crawled site that are NOT already covered by the core routes above (for example: "/kids", "/youth", "/missions", "/baptism", "/preschool", "/school", "/resources", "/our-story"). Each customPage can also suggest native widgets from: "tool_events", "tool_featured_event", "tool_registrations", "tool_groups", "tool_form", "tool_forms_directory", "tool_sermons", "tool_youtube_live", "tool_youtube_featured", "tool_youtube_shorts", "tool_youtube_playlists", "tool_livestream_banner", "tool_podcast", "tool_bulletin", "tool_poll", "tool_assessment", "tool_sermon_notes", "tool_prayer_request", "tool_pledge_campaign", "tool_newsletter", "tool_photo_gallery", "tool_photo_upload", "tool_giving", "tool_custom_html".
 5. Output ONLY valid JSON — no markdown code fences or prose.`;
 
 export async function extractStructuredChurchSite(
@@ -281,11 +281,11 @@ function parseIso8601DurationSeconds(iso?: string): number | undefined {
   return h * 3600 + min * 60 + s;
 }
 
-const YOUTUBE_API_HEADERS: Record<string, string> = {
+export const YOUTUBE_API_HEADERS: Record<string, string> = {
   Referer: (process.env.PUBLIC_APP_URL || 'https://pastoralcare.barnabassoftware.com').replace(/\/?$/, '/'),
 };
 
-async function getYoutubeApiKey(): Promise<string> {
+export async function getYoutubeApiKey(): Promise<string> {
   let apiKey = process.env.YOUTUBE_API_KEY?.trim() || '';
   if (!apiKey) {
     try {

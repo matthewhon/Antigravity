@@ -1212,9 +1212,10 @@ export const WebsiteWidgetsManager: React.FC<WebsiteWidgetsManagerProps> = ({ ch
                              setIsSavingDynamic(true);
                              try {
                                 const apiBaseUrl = process.env.NODE_ENV === 'production' ? 'https://pastoralcare.barnabassoftware.com' : 'http://localhost:8080';
+                                const { getAuthJsonHeaders } = await import('../services/authHeaders');
                                 const res = await fetch(`${apiBaseUrl}/api/public/featured-event/${churchId}`, {
                                    method: 'POST',
-                                   headers: { 'Content-Type': 'application/json' },
+                                   headers: await getAuthJsonHeaders(),
                                    body: JSON.stringify({ eventId: singleEventId, eventSource: singleEventSource })
                                 });
                                 if (!res.ok) throw new Error('Failed to save');

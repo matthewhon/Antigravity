@@ -1,5 +1,5 @@
 /**
- * Unit tests verifying AI Scan URL draft assembly supports ALL 23 Native Barnabas Widgets,
+ * Unit tests verifying AI Scan URL draft assembly supports ALL 24 Native Barnabas Widgets,
  * smart conditional pages, custom crawled pages, and non-destructive re-scan preservation.
  */
 import assert from 'node:assert/strict';
@@ -17,11 +17,11 @@ import type {
   SiteYoutubePlaylist,
 } from '../types/siteBuilder';
 
-const ALL_23_WIDGET_TYPES: NativeToolBlockType[] = SITE_BLOCK_CATALOG.filter(
+const ALL_WIDGET_TYPES: NativeToolBlockType[] = SITE_BLOCK_CATALOG.filter(
   b => b.category === 'barnabas_tool'
 ).map(b => b.type as NativeToolBlockType);
 
-assert.equal(ALL_23_WIDGET_TYPES.length, 23, 'Expected exactly 23 Native Barnabas Tool Block types');
+assert.equal(ALL_WIDGET_TYPES.length, 24, 'Expected exactly 24 Native Barnabas Tool Block types');
 
 const fullTools: BoundBarnabasToolsInventory = {
   planVisitFormId: 'form_visit',
@@ -171,8 +171,8 @@ const extracted: ExtractedSitePayload = {
 };
 
 async function run() {
-  // 1. Verify buildBoundNativeToolBlock supports ALL 23 widget types
-  for (const wt of ALL_23_WIDGET_TYPES) {
+  // 1. Verify buildBoundNativeToolBlock supports ALL 24 widget types
+  for (const wt of ALL_WIDGET_TYPES) {
     const blk = buildBoundNativeToolBlock({
       type: wt,
       tools: fullTools,
@@ -193,7 +193,7 @@ async function run() {
   assert.equal(buildBoundNativeToolBlock({ type: 'tool_poll', tools: fullTools }).data.pollId, 'poll_1');
   assert.equal(buildBoundNativeToolBlock({ type: 'tool_newsletter', tools: fullTools }).data.widgetId, 'news_1');
 
-  // 2. Full AI Scan assembly wires ALL 23 Native Barnabas Widgets across core + smart + custom pages!
+  // 2. Full AI Scan assembly wires ALL 24 Native Barnabas Widgets across core + smart + custom pages!
   const hostedMedia = new Map([
     ['https://oldsite.org/hero.jpg', 'https://firebasestorage.googleapis.com/v0/b/test/o/hero.webp'],
   ]);
@@ -213,7 +213,7 @@ async function run() {
     assembled.pages.flatMap(p => p.draftBlocks.map(b => b.type))
   );
 
-  for (const wt of ALL_23_WIDGET_TYPES) {
+  for (const wt of ALL_WIDGET_TYPES) {
     assert.ok(
       allPlacedTypes.has(wt),
       `Expected full AI Scan assembly to place widget "${wt}" across built pages`
@@ -299,7 +299,7 @@ async function run() {
   assert.equal(minimal.pages.some(p => p.slug === '/missions'), false);
   assert.equal(minimal.pages.length, 9);
 
-  console.log('✓ All siteAssembler (all 23 widgets & smart pages) tests passed!');
+  console.log('✓ All siteAssembler (all 24 widgets & smart pages) tests passed!');
 }
 
 run().catch(err => {

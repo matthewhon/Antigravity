@@ -10,6 +10,7 @@
  *   5. Typography & Palette Personality (including mixed display/script/serif accents)
  */
 import type {
+  MinistriesListLayout,
   ServiceTimesMapLayout,
   SiteBlock,
   SiteBlockType,
@@ -54,6 +55,50 @@ export const SERVICE_TIMES_MAP_LAYOUTS: ServiceTimesMapLayoutOption[] = [
     id: 'bento_campus',
     label: 'Bento Campus',
     description: 'Modular times, location, kids & map tiles',
+  },
+];
+
+export interface MinistriesListLayoutOption {
+  id: MinistriesListLayout;
+  label: string;
+  description: string;
+}
+
+export const MINISTRIES_LIST_LAYOUTS: MinistriesListLayoutOption[] = [
+  {
+    id: 'theme_auto',
+    label: 'Theme Default',
+    description: 'Follows your active template style',
+  },
+  {
+    id: 'alternating_rows',
+    label: 'Alternating Rows',
+    description: 'Editorial photo & full copy rows',
+  },
+  {
+    id: 'cards_grid',
+    label: 'Photo Cards',
+    description: 'Balanced 2, 3, or 4-column card grid',
+  },
+  {
+    id: 'spotlight_grid',
+    label: 'Spotlight + Grid',
+    description: 'Lead featured item above card grid',
+  },
+  {
+    id: 'horizontal_cards',
+    label: 'Side-by-Side',
+    description: 'Compact 2-column horizontal cards',
+  },
+  {
+    id: 'editorial_list',
+    label: 'Minimal Rows',
+    description: 'Clean numbered hairline directory',
+  },
+  {
+    id: 'tabbed_showcase',
+    label: 'Interactive Tabs',
+    description: 'Clickable list with focused detail view',
   },
 ];
 
@@ -1265,8 +1310,8 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
   {
     type: 'ministries_grid',
     category: 'content',
-    label: 'Ministries Grid',
-    description: 'Showcase kids, youth, singles, outreach, and care ministries.',
+    label: 'Ministries & Item Showcase',
+    description: 'Display ministries, outreach programs, or any list of items as Alternating Rows, Photo Cards, Spotlight + Grid, Side-by-Side Cards, Minimal Rows, or Interactive Tabs.',
     createDefault: () => ({
       id: makeId('min'),
       type: 'ministries_grid',
@@ -1276,6 +1321,11 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'Explore ministries designed for every age and stage of life.',
       variant: 'default',
       data: {
+        layout: 'theme_auto',
+        columns: 'auto',
+        showImages: true,
+        imageRatio: '4:3',
+        alternateSides: true,
         items: [
           { id: makeId('m'), name: "Children's Ministry", ageGroup: 'Birth – 6th Grade', description: 'Safe, fun, Bible-centered classes every service.' },
           { id: makeId('m'), name: 'Youth Ministry', ageGroup: '7th – 12th Grade', description: 'Weekly gatherings, friendships, and discipleship for students.' },
@@ -1492,6 +1542,39 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
         showTags: true,
         showSearch: true,
         showSchedule: true,
+      },
+    }),
+  },
+  {
+    type: 'tool_youtube_live',
+    category: 'barnabas_tool',
+    toolGroup: 'media_sermons',
+    label: 'YouTube Live Player',
+    description: 'Automatically embeds whatever video is currently live on your YouTube channel—and hides itself when offline.',
+    createDefault: () => ({
+      id: makeId('tytlive'),
+      type: 'tool_youtube_live',
+      visible: true,
+      eyebrow: 'Watch Live',
+      heading: 'Live Worship Service',
+      subheading: 'Join us live directly from our YouTube channel.',
+      variant: 'default',
+      data: {
+        channelUrl: '',
+        layout: 'cinema_player', // 'cinema_player' | 'player_with_chat' | 'split_live'
+        offlineBehavior: 'hide', // 'hide' | 'latest_sermon' | 'countdown' | 'offline_message'
+        showUpcoming: false,
+        autoplayMuted: true,
+        showLiveChatButton: true,
+        showViewerCount: true,
+        liveBadgeLabel: 'LIVE NOW',
+        offlineHeading: 'We’re Not Live Right Now',
+        offlineMessage: 'Our live worship broadcast appears here automatically whenever we go live on YouTube.',
+        offlineCtaLabel: 'Watch Recent Sermons',
+        offlineCtaHref: '/sermons',
+        actionCtaLabel: '',
+        actionCtaHref: '',
+        pollIntervalSec: 60,
       },
     }),
   },

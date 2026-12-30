@@ -4,6 +4,7 @@ import { createServerLogger } from '../services/logService';
 import { getSignalWireClient, getSmsWebhookBaseUrl } from './signalwireClient';
 import { fireAndForgetSmsNote } from './pcoNotes';
 import { resolveMergeTags } from './mergeTags';
+import { isNumberBlocked } from './smsModeration';
 
 
 // ─── Default SignalWire Cost & Customer Markup Constants ──────────────────────
@@ -419,6 +420,10 @@ export async function sendIndividualInternal(params: {
         throw { status: 403, message: `${to} has opted out of messages from this church.` };
     }
 
+    if (await isNumberBlocked(db, churchId, to)) {
+        throw { status: 403, message: `${to} is blocked by this church. Unblock the number before sending.` };
+    }
+
     // ── Plan SMS quota hard block ─────────────────────────────────────────────
     // MMS counts as 2 segments for quota purposes
     const isMmsPreCheck = (mediaUrls?.length ?? 0) > 0;
@@ -735,6 +740,7 @@ export async function sendBulkInternal(params: {
 
             const to = normaliseE164(rawPhone);
             if (await isOptedOut(db, churchId, to)) { optedOut++; return; }
+            if (await isNumberBlocked(db, churchId, to)) { skipped++; return; }
 
             // ── Workflow step dedup check ─────────────────────────────────────
             // Defense-in-depth: if another Cloud Run instance already claimed or sent

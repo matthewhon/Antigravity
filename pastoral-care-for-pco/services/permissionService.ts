@@ -29,12 +29,8 @@ import { User, UserRole, PhotoAlbum } from '../types';
 
 /**
  * View id → the single role that grants it. Mirrors the routing table.
- *
- * Typed as plain strings, not UserRole, because `tools-files` maps to a
- * "Files" role that isn't in the UserRole union — no user can hold it, so that
- * view is effectively admin-only. Preserved as-is rather than quietly changed.
  */
-const MODULE_ROLE_MAP: Record<string, string> = {
+const MODULE_ROLE_MAP: Record<string, UserRole> = {
     'people': 'People',
     'people-households': 'People',
     'people-risk': 'People',
@@ -74,6 +70,7 @@ const MODULE_ROLE_MAP: Record<string, string> = {
     'tools-workflows': 'Workflows',
     'tools-notes': 'Notes',
     'tools-files': 'Files',
+    'tools-website': 'Website',
     'tools-forms': 'People',
 };
 

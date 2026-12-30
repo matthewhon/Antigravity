@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { Church, User } from '../types';
 import {
     ChevronLeft, Sun, Moon, Smartphone,
-    RefreshCw, LogOut, Loader2, Cake, Bell, Clock, BarChart3, ChevronRight, Phone,
+    RefreshCw, LogOut, Loader2, Cake, Bell, Clock, BarChart3, ChevronRight, Phone, Ban,
 } from 'lucide-react';
 import { hasMessagingAccess } from '../services/chatPermissions';
+import { useBlockedNumbers } from '../hooks/useBlockedNumbers';
+import { BlockedNumbersSheet } from './ThreadModerationSheets';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import {
@@ -53,6 +55,9 @@ const SettingsPage: React.FC<SettingsPageProps> = ({
     const [syncDone, setSyncDone] = useState(false);
     const [appVersion, setAppVersion] = useState<string>('1.2.0');
     const [celebrationSettings, setCelebrationSettings] = useState(() => getCelebrationSettings());
+    const [showBlockedNumbers, setShowBlockedNumbers] = useState(false);
+    const canManageMessaging = hasMessagingAccess(currentUser);
+    const { blockedNumbers, loading: blockedNumbersLoading } = useBlockedNumbers(canManageMessaging ? church.id : null);
 
     useEffect(() => {
         if (!Capacitor.isNativePlatform()) return;
@@ -315,6 +320,24 @@ const SettingsPage: React.FC<SettingsPageProps> = ({
                             )}
                             <button
                                 type="button"
+                                onClick={() => setShowBlockedNumbers(true)}
+                                className="w-full flex items-center gap-4 px-4 py-3.5 active:bg-slate-50 dark:active:bg-slate-800 transition text-left"
+                            >
+                                <span className="w-8 h-8 rounded-lg bg-rose-100 dark:bg-rose-900/30 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
+                                    <Ban size={18} />
+                                </span>
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-[16px] font-medium text-slate-900 dark:text-white">Blocked Numbers</p>
+                                    <p className="text-[13px] text-slate-400">
+                                        {blockedNumbers.length > 0
+                                            ? `${blockedNumbers.length} blocked ${blockedNumbers.length === 1 ? 'number' : 'numbers'}`
+                                            : 'Block spam texts and calls'}
+                                    </p>
+                                </div>
+                                <ChevronRight size={18} className="text-slate-300 dark:text-slate-600 shrink-0" />
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => navigate('/?tab=analytics')}
                                 className="w-full flex items-center gap-4 px-4 py-3.5 active:bg-slate-50 dark:active:bg-slate-800 transition text-left"
                             >
@@ -354,6 +377,16 @@ const SettingsPage: React.FC<SettingsPageProps> = ({
                     Pastoral Care Messaging · v{appVersion}
                 </p>
             </div>
+
+            {canManageMessaging && (
+                <BlockedNumbersSheet
+                    open={showBlockedNumbers}
+                    churchId={church.id}
+                    blockedNumbers={blockedNumbers}
+                    loading={blockedNumbersLoading}
+                    onClose={() => setShowBlockedNumbers(false)}
+                />
+            )}
         </div>
     );
 };

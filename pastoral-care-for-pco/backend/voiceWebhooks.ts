@@ -12,6 +12,7 @@ import {
     mintVoiceSubscriberToken
 } from './signalwireClient';
 import { getSmsPricingConfig, sendIndividualInternal } from './smsSend';
+import { isNumberBlocked, recordBlockedAttempt } from './smsModeration';
 import { sendPushToChurch } from './webPushService';
 import { evaluateUserAvailability } from './voiceAvailability';
 import { executeFlowNode, renderUserVoicemailLaml } from './voiceFlowEngine';
@@ -387,6 +388,13 @@ export const handleVoiceInbound = async (req: any, res: any) => {
 
         if ((!VOICE_SUBSCRIPTION_BYPASS && !church.voiceAddOn?.enabled) || !numData.voiceEnabled) {
             return sendLaml(res, '<Say>Voice calling is not enabled on this number. Please send a text message instead.</Say><Hangup/>');
+        }
+
+        // Reject calls from church-blocked numbers without ringing staff or recording voicemail
+        if (fromPhone && await isNumberBlocked(db, churchId, fromPhone)) {
+            log.info(`[voiceInbound] Rejected call from blocked number ${fromPhone} for church ${churchId}`, 'system', { churchId, fromPhone, smsNumberId, callSid }, churchId);
+            recordBlockedAttempt(db, churchId, fromPhone).catch(() => {});
+            return sendLaml(res, '<Reject reason="rejected"/>');
         }
 
         const baseUrl = (await getVoiceWebhookBaseUrl()) || '';

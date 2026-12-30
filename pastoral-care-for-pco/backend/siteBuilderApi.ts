@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import express, { Express, Request, Response } from 'express';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getDb } from './firebase';
-import { requireChurchMember, requireSystemAdmin } from './authMiddleware';
+import { requireChurchRole, requireSystemAdmin } from './authMiddleware';
 import { createServerLogger } from '../services/logService';
 import { enrollContactInFormWorkflows } from './workflowFormEnrollment';
 import { assertPublicDns, crawlChurchWebsite } from './siteCrawler';
@@ -27,6 +27,8 @@ import {
   reconcileYoutubePagesAndNav,
   syncChurchYoutubeMedia,
 } from './siteYoutubeManager';
+import { detectYoutubeChannelLiveStatus } from './siteYoutubeLive';
+import { sanitizeYoutubeChannelInput } from '../shared/siteToolHelpers';
 import { publishChurchSite, listPublishedSnapshots, rollbackChurchSite } from './sitePublisher';
 import {
   addTenantCustomDomain,
@@ -279,9 +281,10 @@ async function executeScanPipeline(
 
 export function registerSiteBuilderRoutes(app: Express): void {
   const json = express.json({ limit: '5mb' });
+  const requireWebsiteAccess = requireChurchRole('Website');
 
   // ── 1. Trigger AI Church Website Scan ─────────────────────────────
-  app.post('/api/site-builder/scan', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/scan', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, sourceUrl, themeId, options } = req.body || {};
       const validated = validateExternalCrawlUrl(sourceUrl);
@@ -336,7 +339,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 2. Poll Scan Job Progress ─────────────────────────────────────
-  app.get('/api/site-builder/scan/:jobId', requireChurchMember, async (req: Request, res: Response) => {
+  app.get('/api/site-builder/scan/:jobId', requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const churchId = String(req.query.churchId || '');
       const snap = await getDb().collection('site_scan_jobs').doc(String(req.params.jobId)).get();
@@ -350,7 +353,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 3. Initialize Blank Starter Site (Without External URL Scan) ──
-  app.post('/api/site-builder/init-starter', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/init-starter', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, themeId } = req.body || {};
       const db = getDb();
@@ -400,7 +403,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 4. Load Complete Studio Workspace State ───────────────────────
-  app.get('/api/site-builder/site', requireChurchMember, async (req: Request, res: Response) => {
+  app.get('/api/site-builder/site', requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const churchId = String(req.query.churchId || '');
       const db = getDb();
@@ -468,7 +471,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 5. Update Site Configuration (Theme, Brand, Nav, Info, SEO, Subdomain) ──
-  app.put('/api/site-builder/config', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.put('/api/site-builder/config', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, patch } = req.body || {};
       if (!patch || typeof patch !== 'object') {
@@ -527,7 +530,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 6. Save Draft Page Blocks & Metadata ──────────────────────────
-  app.put('/api/site-builder/pages/:pageId', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.put('/api/site-builder/pages/:pageId', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, page } = req.body || {};
       const pageId = String(req.params.pageId || '').trim();
@@ -561,7 +564,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/site-builder/pages', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/pages', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, title, slug } = req.body || {};
       const cleanTitle = String(title || 'New Page').trim().slice(0, 100);
@@ -615,7 +618,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  app.delete('/api/site-builder/pages/:pageId', requireChurchMember, async (req: Request, res: Response) => {
+  app.delete('/api/site-builder/pages/:pageId', requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const churchId = String(req.query.churchId || '');
       const pageId = String(req.params.pageId || '');
@@ -646,7 +649,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 7. Publish Immutable Snapshot & 1-Click Rollback ──────────────
-  app.post('/api/site-builder/publish', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/publish', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId } = req.body || {};
       const uid = (req as any).authUser?.uid;
@@ -657,7 +660,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/site-builder/rollback/:version', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/rollback/:version', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, restoreDrafts } = req.body || {};
       const version = Number(req.params.version);
@@ -672,7 +675,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 8. YouTube Sermons, Shorts & Playlists Sync + Page Toggles ────
-  app.post('/api/site-builder/sermons/sync', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/sermons/sync', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, youtubeChannelUrl, refreshPublishedSnapshot = true } = req.body || {};
       const db = getDb();
@@ -715,7 +718,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // Update Homepage Mode + Toggle Sermons / Playlists Hub / Shorts / Per-Playlist Pages & Auto-Reconcile Nav
-  app.put('/api/site-builder/youtube-settings', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.put('/api/site-builder/youtube-settings', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, settings = {}, playlistPatchMap = {} } = req.body || {};
       const db = getDb();
@@ -796,7 +799,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // Resolve any pasted YouTube video URL/ID (for Highlighted / Pinned Sermon blocks)
-  app.post('/api/site-builder/youtube/resolve-video', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/youtube/resolve-video', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, urlOrId } = req.body || {};
       const video = await fetchSingleYoutubeVideo(String(urlOrId || ''));
@@ -818,7 +821,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // Import a specific YouTube playlist by URL/ID (works with API key OR public Atom RSS)
-  app.post('/api/site-builder/youtube/import-playlist', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/youtube/import-playlist', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, urlOrId } = req.body || {};
       const imported = await fetchYoutubePlaylistByUrl(String(urlOrId || ''));
@@ -848,7 +851,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 9. Custom Domain Management (Cloudflare for SaaS) ─────────────
-  app.post('/api/site-builder/domains', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/domains', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, hostname } = req.body || {};
       const entry = await addTenantCustomDomain(churchId, hostname);
@@ -858,7 +861,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/site-builder/domains/verify', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/domains/verify', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, hostname } = req.body || {};
       const entry = await verifyTenantCustomDomain(churchId, hostname);
@@ -868,7 +871,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  app.delete('/api/site-builder/domains/:hostname', requireChurchMember, async (req: Request, res: Response) => {
+  app.delete('/api/site-builder/domains/:hostname', requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const churchId = String(req.query.churchId || '');
       await removeTenantCustomDomain(churchId, String(req.params.hostname || ''));
@@ -879,7 +882,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
   });
 
   // ── 10. In-Editor AI Section Copy Polish & AI Tenant Page Builder ─
-  app.get('/api/site-builder/ai-page-suggestions', requireChurchMember, async (req: Request, res: Response) => {
+  app.get('/api/site-builder/ai-page-suggestions', requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const churchId = String(req.query.churchId || '');
       const db = getDb();
@@ -912,7 +915,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/site-builder/ai-build-page', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/ai-build-page', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const {
         churchId,
@@ -976,7 +979,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/site-builder/ai-build-page/commit', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/ai-build-page/commit', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const {
         churchId,
@@ -1085,7 +1088,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/site-builder/ai-rewrite', json, requireChurchMember, async (req: Request, res: Response) => {
+  app.post('/api/site-builder/ai-rewrite', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchName, fieldLabel, currentText, instruction } = req.body || {};
       if (!instruction && !currentText) {
@@ -1625,69 +1628,91 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
     }
   });
 
-  // ── Cached Livestream Status Check (YouTube Live API + Synced Sermons Fallback) ──
-  const liveStatusCache = new Map<string, { data: any; expiresAt: number }>();
+  // ── Cached Quota-Safe YouTube Livestream Status Check ────────────────────────
+  const liveStatusCache = new Map<string, { data: any; expiresAt: number; fetchedAt: number }>();
+  const liveStatusInFlight = new Map<string, Promise<any>>();
   app.get('/api/public/site/:churchId/live-status', async (req: Request, res: Response) => {
     try {
       const churchId = String(req.params.churchId || '').trim();
       if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
 
-      const cached = liveStatusCache.get(churchId);
-      if (cached && cached.expiresAt > Date.now()) {
-        res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
+      const rawChannelOverride = typeof req.query.channel === 'string' ? req.query.channel.trim() : '';
+      const safeChannelOverride = rawChannelOverride ? sanitizeYoutubeChannelInput(rawChannelOverride) : '';
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+
+      const cacheKey = `${churchId}:${safeChannelOverride.toLowerCase() || 'default'}`;
+      const now = Date.now();
+      const cached = liveStatusCache.get(cacheKey);
+      const minRefreshIntervalMs = 15_000;
+      if (cached && cached.expiresAt > now && (!forceRefresh || now - cached.fetchedAt < minRefreshIntervalMs)) {
+        res.set(
+          'Cache-Control',
+          forceRefresh ? 'no-cache' : 'public, s-maxage=45, stale-while-revalidate=60'
+        );
         return res.json(cached.data);
       }
 
-      const db = getDb();
-      const [siteSnap, churchSnap, platformCfg] = await Promise.all([
-        db.collection('church_sites').doc(churchId).get().catch(() => null),
-        db.collection('churches').doc(churchId).get().catch(() => null),
-        getSitePlatformConfig().catch(() => null),
-      ]);
-      const siteData: any = siteSnap?.exists ? siteSnap.data() : {};
-      const churchData: any = churchSnap?.exists ? churchSnap.data() : {};
-      const channelId = String(
-        siteData?.churchInfo?.youtubeChannelId ||
-          churchData?.metricsSettings?.youtubeChannelId ||
-          ''
-      ).trim();
+      // Deduplicate concurrent Sunday-morning bursts for the same channel
+      let pending = liveStatusInFlight.get(cacheKey);
+      if (!pending) {
+        pending = (async () => {
+          const db = getDb();
+          const [siteSnap, churchSnap] = await Promise.all([
+            db.collection('church_sites').doc(churchId).get().catch(() => null),
+            db.collection('churches').doc(churchId).get().catch(() => null),
+          ]);
+          const siteData: any = siteSnap?.exists ? siteSnap.data() : {};
+          const churchData: any = churchSnap?.exists ? churchSnap.data() : {};
 
-      let isLive = false;
-      let liveVideoId: string | null = null;
-      let liveTitle: string | null = null;
-      let watchUrl: string | null = channelId
-        ? `https://www.youtube.com/channel/${channelId}/live`
-        : siteData?.churchInfo?.youtubeChannelUrl || null;
+          const savedSiteChannelId = String(siteData?.churchInfo?.youtubeChannelId || '').trim();
+          const savedSiteChannelUrl = String(siteData?.churchInfo?.youtubeChannelUrl || '').trim();
+          const metricsChannel = String(churchData?.metricsSettings?.youtubeChannelId || '').trim();
 
-      const ytKey = platformCfg?.youtubeApiKey;
-      if (ytKey && /^UC[A-Za-z0-9_-]{22}$/.test(channelId)) {
-        try {
-          const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(channelId)}&eventType=live&type=video&maxResults=1&key=${encodeURIComponent(ytKey)}`;
-          const r = await fetch(url);
-          if (r.ok) {
-            const j: any = await r.json();
-            const item = Array.isArray(j?.items) ? j.items[0] : null;
-            if (item?.id?.videoId) {
-              isLive = true;
-              liveVideoId = String(item.id.videoId);
-              liveTitle = String(item.snippet?.title || 'Live Worship Service');
-              watchUrl = `https://www.youtube.com/watch?v=${liveVideoId}`;
+          const result = await detectYoutubeChannelLiveStatus({
+            channelId: safeChannelOverride ? undefined : savedSiteChannelId || undefined,
+            channelUrl: safeChannelOverride || savedSiteChannelUrl || undefined,
+            fallbackChannelInput: safeChannelOverride ? undefined : metricsChannel || undefined,
+          });
+
+          // Cache resolved UC... channelId back onto church_sites if it was missing
+          if (
+            !safeChannelOverride &&
+            result.channelId &&
+            siteSnap?.exists &&
+            !savedSiteChannelId &&
+            /^UC[A-Za-z0-9_-]{22}$/.test(result.channelId)
+          ) {
+            db.collection('church_sites')
+              .doc(churchId)
+              .set({ churchInfo: { youtubeChannelId: result.channelId } }, { merge: true })
+              .catch(() => {});
+          }
+
+          const ttlMs = result.isLive ? 45_000 : 60_000;
+          liveStatusCache.set(cacheKey, {
+            data: result,
+            fetchedAt: Date.now(),
+            expiresAt: Date.now() + ttlMs,
+          });
+          // Prune stale cache entries if map grows large
+          if (liveStatusCache.size > 500) {
+            const cutoff = Date.now();
+            for (const [k, v] of liveStatusCache.entries()) {
+              if (v.expiresAt <= cutoff) liveStatusCache.delete(k);
             }
           }
-        } catch {
-          // Non-fatal fallback
-        }
+          return result;
+        })().finally(() => {
+          liveStatusInFlight.delete(cacheKey);
+        });
+        liveStatusInFlight.set(cacheKey, pending);
       }
 
-      const result = {
-        isLive,
-        liveVideoId,
-        liveTitle,
-        watchUrl,
-        checkedAt: new Date().toISOString(),
-      };
-      liveStatusCache.set(churchId, { data: result, expiresAt: Date.now() + 2 * 60 * 1000 });
-      res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
+      const result = await pending;
+      res.set(
+        'Cache-Control',
+        forceRefresh ? 'no-cache' : 'public, s-maxage=45, stale-while-revalidate=60'
+      );
       return res.json(result);
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Failed to check live status' });

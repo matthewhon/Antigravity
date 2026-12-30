@@ -1,21 +1,18 @@
 import crypto from 'crypto';
 import JSZip from 'jszip';
 import { getDb, getStorage } from './firebase';
+import {
+  ALLOWED_GUEST_IMAGE_MIMES,
+  generatePhotoThumbnail,
+  optimizeUploadedPhoto,
+  resolveGuestImageMime,
+} from './photoOptimizer';
 
 // Simple in-memory rate limiter for guest uploads (per IP + token)
 const guestUploadRateMap = new Map<string, { count: number; resetAt: number }>();
 const GUEST_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const GUEST_RATE_MAX_FILES = 40;
-const MAX_GUEST_FILE_BYTES = 18 * 1024 * 1024; // 18 MB
-const ALLOWED_IMAGE_MIMES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-  'image/gif',
-]);
+const MAX_GUEST_FILE_BYTES = 22 * 1024 * 1024; // 22 MB pre-compression limit
 
 function checkGuestRateLimit(key: string): boolean {
   const now = Date.now();
@@ -171,23 +168,45 @@ export const uploadGuestPhoto = async (req: any, res: any) => {
       return res.status(404).json({ error: 'This upload link is disabled or has expired.' });
     }
 
-    const { fileName, mimeType, base64Data, thumbnailBase64, guestName, guestEmail, caption } = req.body || {};
-    const normalizedMime = String(mimeType || '').toLowerCase().trim();
-    if (!ALLOWED_IMAGE_MIMES.has(normalizedMime)) {
-      return res.status(400).json({ error: 'Only image files (JPG, PNG, WebP, HEIC, GIF) are accepted.' });
-    }
+    const {
+      fileName,
+      mimeType,
+      base64Data,
+      dataUrl,
+      thumbnailBase64,
+      guestName,
+      guestEmail,
+      caption,
+    } = req.body || {};
 
-    if (!base64Data || typeof base64Data !== 'string') {
+    const imagePayload =
+      typeof base64Data === 'string' && base64Data.trim()
+        ? base64Data
+        : typeof dataUrl === 'string' && dataUrl.trim()
+          ? dataUrl
+          : '';
+
+    if (!imagePayload) {
       return res.status(400).json({ error: 'Missing image data.' });
     }
 
-    const rawBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
-    const buffer = Buffer.from(rawBase64, 'base64');
-    if (!buffer.length || buffer.length > MAX_GUEST_FILE_BYTES) {
-      return res.status(400).json({ error: 'Image is empty or exceeds the 18 MB limit.' });
+    const normalizedMime = resolveGuestImageMime(mimeType, fileName, imagePayload);
+    if (!ALLOWED_GUEST_IMAGE_MIMES.has(normalizedMime)) {
+      return res.status(400).json({ error: 'Only image files (JPG, PNG, WebP, HEIC, AVIF, GIF) are accepted.' });
     }
 
-    const safeName = sanitizeFileName(fileName);
+    const rawBase64 = imagePayload.includes(',') ? imagePayload.split(',')[1] : imagePayload;
+    const rawBuffer = Buffer.from(rawBase64, 'base64');
+    if (!rawBuffer.length || rawBuffer.length > MAX_GUEST_FILE_BYTES) {
+      return res.status(400).json({ error: 'Image is empty or exceeds the 22 MB limit.' });
+    }
+
+    // Post-upload server-side compression & resizing (keeps storage & galleries lean even if client skipped compression)
+    const optimized = await optimizeUploadedPhoto(rawBuffer, normalizedMime, sanitizeFileName(fileName));
+    const buffer = optimized.buffer;
+    const finalMime = optimized.mimeType;
+    const safeName = sanitizeFileName(optimized.fileName);
+
     const fileId = `file_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const gcsPath = `tenants/${album.churchId}/uploads/${fileId}_${safeName}`;
     const bucket = getStorage().bucket();
@@ -196,7 +215,7 @@ export const uploadGuestPhoto = async (req: any, res: any) => {
     await bucket.file(gcsPath).save(buffer, {
       resumable: false,
       metadata: {
-        contentType: normalizedMime,
+        contentType: finalMime,
         metadata: {
           firebaseStorageDownloadTokens: downloadToken,
           churchId: album.churchId,
@@ -210,22 +229,33 @@ export const uploadGuestPhoto = async (req: any, res: any) => {
 
     let thumbnailUrl: string | undefined;
     let thumbnailGcsPath: string | undefined;
+    let thumbBuf: Buffer | null = null;
     if (thumbnailBase64 && typeof thumbnailBase64 === 'string') {
       try {
         const thumbRaw = thumbnailBase64.includes(',') ? thumbnailBase64.split(',')[1] : thumbnailBase64;
-        const thumbBuf = Buffer.from(thumbRaw, 'base64');
-        if (thumbBuf.length > 0 && thumbBuf.length < 2 * 1024 * 1024) {
-          thumbnailGcsPath = `tenants/${album.churchId}/uploads/thumb_${fileId}.jpg`;
-          const thumbToken = crypto.randomUUID();
-          await bucket.file(thumbnailGcsPath).save(thumbBuf, {
-            resumable: false,
-            metadata: {
-              contentType: 'image/jpeg',
-              metadata: { firebaseStorageDownloadTokens: thumbToken },
-            },
-          });
-          thumbnailUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(thumbnailGcsPath)}?alt=media&token=${thumbToken}`;
+        const parsedThumb = Buffer.from(thumbRaw, 'base64');
+        if (parsedThumb.length > 0 && parsedThumb.length < 2 * 1024 * 1024) {
+          thumbBuf = parsedThumb;
         }
+      } catch (thumbErr) {
+        console.warn('[PhotoAlbums] Guest thumbnail decode failed (non-fatal):', thumbErr);
+      }
+    }
+    if (!thumbBuf && finalMime !== 'image/gif') {
+      thumbBuf = await generatePhotoThumbnail(buffer, finalMime, 640);
+    }
+    if (thumbBuf && thumbBuf.length > 0) {
+      try {
+        thumbnailGcsPath = `tenants/${album.churchId}/uploads/thumb_${fileId}.jpg`;
+        const thumbToken = crypto.randomUUID();
+        await bucket.file(thumbnailGcsPath).save(thumbBuf, {
+          resumable: false,
+          metadata: {
+            contentType: 'image/jpeg',
+            metadata: { firebaseStorageDownloadTokens: thumbToken },
+          },
+        });
+        thumbnailUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(thumbnailGcsPath)}?alt=media&token=${thumbToken}`;
       } catch (thumbErr) {
         console.warn('[PhotoAlbums] Guest thumbnail save failed (non-fatal):', thumbErr);
       }
@@ -241,7 +271,7 @@ export const uploadGuestPhoto = async (req: any, res: any) => {
       churchId: album.churchId,
       uploaderUid: 'guest',
       originalName: safeName,
-      mimeType: normalizedMime,
+      mimeType: finalMime,
       sizeBytes: buffer.length,
       publicUrl,
       gcsPath,
@@ -282,6 +312,9 @@ export const uploadGuestPhoto = async (req: any, res: any) => {
       success: true,
       fileId,
       approvalStatus,
+      sizeBytes: buffer.length,
+      originalSizeBytes: optimized.originalSizeBytes,
+      compressed: optimized.compressed,
     });
   } catch (err: any) {
     console.error('[PhotoAlbums] uploadGuestPhoto error:', err);

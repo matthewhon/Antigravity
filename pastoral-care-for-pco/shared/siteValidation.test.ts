@@ -16,6 +16,7 @@ import {
   normalizeAndValidateAddress,
   normalizeAnnouncementBar,
   normalizeCustomHtmlBlockData,
+  normalizeMinistriesGridData,
   normalizeServiceTimesMapData,
   normalizeSiteCustomCode,
   normalizeYoutubeSettings,
@@ -34,13 +35,18 @@ import {
   resolveSiteThemeId,
   SITE_COLOR_PRESETS,
   SITE_THEME_LIST,
+  MINISTRIES_LIST_LAYOUTS,
   SERVICE_TIMES_MAP_LAYOUTS,
 } from '../constants/siteThemes';
 import {
+  buildYoutubeLiveChatUrl,
+  buildYoutubeLiveEmbedUrl,
   computeNextServiceOccurrence,
   extractVimeoVideoInfo,
   getBlockBackgroundConfig,
   getBlockImageFocus,
+  normalizeYoutubeLiveBlockData,
+  sanitizeYoutubeChannelInput,
   getBlockVideoConfig,
   getImageFocusCssStyle,
   isAnnouncementBarActive,
@@ -669,5 +675,127 @@ const framedBlocks = sanitizeSiteBlocks([
 assert.deepEqual(framedBlocks[0].data.imageFocuses[urlA], { x: 100, y: 0, zoom: 2.2 });
 assert.deepEqual(framedBlocks[1].data.backgroundFocus, { x: 0, y: 100, zoom: 1 });
 assert.deepEqual(framedBlocks[1].data.items[0].imageFocus, { x: 48, y: 12, zoom: 1.5 });
+
+// 14. Ministries / Item Showcase Multi-Layout Normalization & Sanitization
+assert.equal(MINISTRIES_LIST_LAYOUTS.length, 7);
+for (const layoutId of [
+  'theme_auto',
+  'alternating_rows',
+  'cards_grid',
+  'spotlight_grid',
+  'horizontal_cards',
+  'editorial_list',
+  'tabbed_showcase',
+]) {
+  const norm = normalizeMinistriesGridData({
+    layout: layoutId,
+    columns: '3',
+    imageRatio: '16:9',
+    showImages: true,
+    alternateSides: false,
+    items: [
+      {
+        id: 'm1',
+        name: 'Transportation / Van Ministry',
+        schedule: 'Sundays at 10 AM',
+        description: 'Rides to church in Rowlett & Garland.',
+        imageUrl: 'https://cdn.example.com/van.jpg',
+        ctaLabel: 'Request a Ride',
+        ctaHref: '/contact',
+      },
+    ],
+  });
+  assert.equal(norm.layout, layoutId);
+  assert.equal(norm.columns, '3');
+  assert.equal(norm.imageRatio, '16:9');
+  assert.equal(norm.alternateSides, false);
+  assert.equal(norm.items[0].ctaHref, '/contact');
+  assert.equal(norm.items[0].schedule, 'Sundays at 10 AM');
+}
+
+const sanitizedMinBlock = sanitizeSiteBlocks([
+  {
+    id: 'min_1',
+    type: 'ministries_grid',
+    visible: true,
+    heading: 'Community Outreach',
+    data: {
+      layout: 'not_real_layout',
+      columns: '9',
+      imageRatio: '21:9',
+      showImages: false,
+      viewAllHref: 'javascript:alert(1)',
+      items: [
+        {
+          name: 'Bible Distribution',
+          description: 'Free King James Bibles.',
+          imageUrl: 'javascript:evil()',
+          ctaLabel: 'Request a Bible',
+          ctaHref: 'javascript:alert(2)',
+        },
+        {
+          name: 'First Responders Ministry',
+          description: 'Honoring local police, fire, and paramedics.',
+          imageUrl: 'https://cdn.example.com/responders.jpg',
+          ctaLabel: 'Volunteer',
+          ctaHref: 'https://church.example.org/serve',
+        },
+      ],
+    },
+  },
+]);
+assert.equal(sanitizedMinBlock[0].data.layout, 'theme_auto');
+assert.equal(sanitizedMinBlock[0].data.columns, 'auto');
+assert.equal(sanitizedMinBlock[0].data.imageRatio, '4:3');
+assert.equal(sanitizedMinBlock[0].data.showImages, false);
+assert.equal(sanitizedMinBlock[0].data.viewAllHref, undefined);
+assert.equal(sanitizedMinBlock[0].data.items[0].imageUrl, undefined);
+assert.equal(sanitizedMinBlock[0].data.items[0].ctaHref, undefined);
+assert.equal(sanitizedMinBlock[0].data.items[1].imageUrl, 'https://cdn.example.com/responders.jpg');
+assert.equal(sanitizedMinBlock[0].data.items[1].ctaHref, 'https://church.example.org/serve');
+
+// 14. YouTube Live Player block validation, channel SSRF guard, embed & chat helpers
+assert.equal(isValidBlockType('tool_youtube_live'), true);
+assert.equal(sanitizeYoutubeChannelInput('UC1234567890123456789012'), 'UC1234567890123456789012');
+assert.equal(sanitizeYoutubeChannelInput('@gracechurch'), '@gracechurch');
+assert.equal(sanitizeYoutubeChannelInput('https://www.youtube.com/@gracechurch/live'), '@gracechurch');
+assert.equal(
+  sanitizeYoutubeChannelInput('https://youtube.com/channel/UC1234567890123456789012/streams'),
+  'UC1234567890123456789012'
+);
+assert.equal(sanitizeYoutubeChannelInput('http://127.0.0.1:8080/internal'), '');
+assert.equal(sanitizeYoutubeChannelInput('https://evil.example.com/@grace'), '');
+
+const liveCfgDefaults = normalizeYoutubeLiveBlockData({});
+assert.equal(liveCfgDefaults.layout, 'cinema_player');
+assert.equal(liveCfgDefaults.offlineBehavior, 'hide');
+assert.equal(liveCfgDefaults.showUpcoming, false);
+assert.equal(liveCfgDefaults.autoplayMuted, true);
+assert.equal(liveCfgDefaults.pollIntervalSec, 60);
+
+const liveCfgCustom = normalizeYoutubeLiveBlockData({
+  layout: 'player_with_chat',
+  offlineBehavior: 'latest_sermon',
+  pollIntervalSec: 10, // clamped to 30
+  autoplayMuted: false,
+  showUpcoming: true,
+});
+assert.equal(liveCfgCustom.layout, 'player_with_chat');
+assert.equal(liveCfgCustom.offlineBehavior, 'latest_sermon');
+assert.equal(liveCfgCustom.pollIntervalSec, 30);
+assert.equal(liveCfgCustom.autoplayMuted, false);
+assert.equal(liveCfgCustom.showUpcoming, true);
+
+assert.ok(
+  buildYoutubeLiveEmbedUrl('dQw4w9WgXcQ', { autoplay: true, muted: true }).startsWith(
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?'
+  )
+);
+assert.equal(buildYoutubeLiveEmbedUrl('not-valid-id'), '');
+assert.equal(
+  buildYoutubeLiveChatUrl('dQw4w9WgXcQ', 'www.gracechurch.org'),
+  'https://www.youtube.com/live_chat?v=dQw4w9WgXcQ&embed_domain=www.gracechurch.org'
+);
+assert.equal(buildYoutubeLiveChatUrl('dQw4w9WgXcQ', 'bad host!'), '');
 
 console.log('✓ All siteValidation tests passed!');

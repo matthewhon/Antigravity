@@ -327,7 +327,7 @@ function makeBlockId(prefix: string): string {
 
 /**
  * Shared factory that builds a modern, schema-complete SiteBlock for ANY of the
- * 23 Native Barnabas Tool Blocks, auto-binding live tenant IDs, tokens, URLs, and media.
+ * 24 Native Barnabas Tool Blocks, auto-binding live tenant IDs, tokens, URLs, and media.
  */
 export function buildBoundNativeToolBlock(params: {
   type: NativeToolBlockType;
@@ -501,6 +501,31 @@ export function buildBoundNativeToolBlock(params: {
           playlistId: '',
           showSeriesFilter: true,
           viewAllHref: '/sermons',
+        },
+      });
+
+    case 'tool_youtube_live':
+      return merge({
+        eyebrow: 'Watch Live',
+        heading: 'Live Worship Service',
+        subheading: 'Join us live directly from our YouTube channel.',
+        variant: 'default',
+        data: {
+          channelUrl: '',
+          layout: 'cinema_player',
+          offlineBehavior: 'hide',
+          showUpcoming: false,
+          autoplayMuted: true,
+          showLiveChatButton: true,
+          showViewerCount: true,
+          liveBadgeLabel: 'LIVE NOW',
+          offlineHeading: 'We’re Not Live Right Now',
+          offlineMessage: 'Our live worship broadcast appears here automatically whenever we go live on YouTube.',
+          offlineCtaLabel: 'Watch Recent Sermons',
+          offlineCtaHref: '/sermons',
+          actionCtaLabel: '',
+          actionCtaHref: '',
+          pollIntervalSec: 60,
         },
       });
 
@@ -1089,8 +1114,12 @@ export async function assembleChurchSiteDraft(params: {
 
   const hadHomeInNav = hasHomeInNavigation(existingConfig?.navigation);
 
-  // Sermons page blocks (includes Livestream banner if streaming, Sermon Archive, Sermon Notes if published, Podcast if detected)
+  // Sermons page blocks (includes auto-show YouTube Live Player when YouTube is connected, Livestream banner if streaming, Sermon Archive, Sermon Notes if published, Podcast if detected)
   const sermonsPageBlocks: SiteBlock[] = [];
+  if (effectiveYoutubeUrl || youtubeChannelId) {
+    addBound('YouTube Live Player');
+    sermonsPageBlocks.push(makeTool('tool_youtube_live'));
+  }
   if (hasLivestream) {
     addBound('Livestream & Countdown');
     sermonsPageBlocks.push(makeTool('tool_livestream_banner', { variant: 'accent' }));

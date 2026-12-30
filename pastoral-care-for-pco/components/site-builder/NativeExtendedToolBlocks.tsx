@@ -43,6 +43,11 @@ import {
 } from 'lucide-react';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
 import {
+  createImageThumbnail,
+  isSupportedImageFile,
+  optimizeImageForUpload,
+} from '../../services/photoUtils';
+import {
   computeNextServiceOccurrence,
   getBlockBackgroundConfig,
   type ParsedPodcastEpisode,
@@ -1176,12 +1181,12 @@ export const NativeSermonNotesBlock: React.FC<ExtendedToolBlockProps> = ({
 };
 
 // ── 6. Guest Photo Uploader ──────────────────────────────────────────────────
-function blobToDataUrl(file: File): Promise<string> {
+function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = reject;
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
 }
 
@@ -1196,6 +1201,7 @@ export const NativePhotoUploadBlock: React.FC<ExtendedToolBlockProps> = ({
   const [caption, setCaption] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState('');
   const [doneCount, setDoneCount] = useState(0);
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1222,24 +1228,31 @@ export const NativePhotoUploadBlock: React.FC<ExtendedToolBlockProps> = ({
     if (!token || files.length === 0) return;
     setUploading(true);
     setError('');
+    const batch = files.slice(0, 10);
     let uploaded = 0;
     try {
-      for (const file of files.slice(0, 10)) {
-        const dataUrl = await blobToDataUrl(file);
+      for (let i = 0; i < batch.length; i++) {
+        const file = batch[i];
+        setUploadProgress(`Optimizing & uploading ${i + 1} of ${batch.length}...`);
+        const optimized = await optimizeImageForUpload(file);
+        const base64Data = await blobToDataUrl(optimized.blob);
+        const thumbBlob = await createImageThumbnail(optimized.blob, 640, 0.8);
+        const thumbnailBase64 = thumbBlob ? await blobToDataUrl(thumbBlob) : undefined;
         const resp = await fetch(`${apiBaseUrl}/api/public/album-upload/${encodeURIComponent(token)}/upload`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            fileName: file.name,
-            mimeType: file.type || 'image/jpeg',
-            dataUrl,
+            fileName: optimized.fileName,
+            mimeType: optimized.mimeType,
+            base64Data,
+            thumbnailBase64,
             guestName: guestName.trim() || undefined,
             caption: caption.trim() || undefined,
           }),
         });
         if (!resp.ok) {
           const j = await resp.json().catch(() => ({}));
-          throw new Error(j.error || `Failed to upload ${file.name}`);
+          throw new Error(j.error || `Failed to upload ${file.name} (${resp.status})`);
         }
         uploaded += 1;
       }
@@ -1248,9 +1261,11 @@ export const NativePhotoUploadBlock: React.FC<ExtendedToolBlockProps> = ({
       setCaption('');
       if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (err: any) {
-      setError(err?.message || 'Upload failed. Please try a smaller photo.');
+      if (uploaded > 0) setDoneCount(c => c + uploaded);
+      setError(err?.message || 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
+      setUploadProgress('');
     }
   };
 
@@ -1292,7 +1307,7 @@ export const NativePhotoUploadBlock: React.FC<ExtendedToolBlockProps> = ({
               onChange={e =>
                 setFiles(
                   (Array.from(e.target.files || []) as File[])
-                    .filter(f => f.type.startsWith('image/'))
+                    .filter(isSupportedImageFile)
                     .slice(0, 10)
                 )
               }
@@ -1340,7 +1355,7 @@ export const NativePhotoUploadBlock: React.FC<ExtendedToolBlockProps> = ({
             style={primaryBtnStyle}
           >
             {uploading ? <Loader2 size={15} className="animate-spin" /> : <UploadCloud size={15} />}
-            {uploading ? 'Uploading...' : 'Upload Photos'}
+            {uploading ? (uploadProgress || 'Uploading...') : 'Upload Photos'}
           </button>
         </form>
       )}
@@ -1544,14 +1559,32 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
 
   useEffect(() => {
     let active = true;
-    fetch(`${apiBaseUrl}/api/public/site/${encodeURIComponent(churchId)}/live-status`)
-      .then(r => (r.ok ? r.json() : null))
-      .then(data => {
-        if (active && data) setLiveStatus(data);
-      })
-      .catch(() => {});
+    let lastChecked = 0;
+    const poll = () => {
+      fetch(`${apiBaseUrl}/api/public/site/${encodeURIComponent(churchId)}/live-status`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          lastChecked = Date.now();
+          if (active && data) setLiveStatus(data);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        poll();
+      }
+    }, 60_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastChecked > 20_000) {
+        poll();
+      }
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
     return () => {
       active = false;
+      clearInterval(timer);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
     };
   }, [churchId, apiBaseUrl]);
 

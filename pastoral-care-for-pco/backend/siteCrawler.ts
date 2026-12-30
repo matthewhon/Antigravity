@@ -22,7 +22,13 @@ export interface CrawledPage {
   metaDescription: string;
   headings: string[];
   text: string;
-  images: Array<{ url: string; alt: string; context: 'logo' | 'hero' | 'content' }>;
+  images: Array<{
+    url: string;
+    alt: string;
+    context: 'logo' | 'hero' | 'content';
+    nearestHeading?: string;
+    occurrences?: number;
+  }>;
   links: Array<{ href: string; text: string }>;
   iframes?: Array<{ src: string; title: string }>;
   rssFeeds?: Array<{ href: string; title: string }>;
@@ -216,7 +222,7 @@ function extractAttr(tag: string, attrName: string): string {
   return m ? decodeHtmlEntities((m[1] ?? m[2] ?? m[3] ?? '').trim()) : '';
 }
 
-function parseHtmlPage(html: string, pageUrl: string): {
+export function parseHtmlPage(html: string, pageUrl: string): {
   page: CrawledPage;
   ogImage?: string;
   primaryColorHint?: string;
@@ -267,30 +273,119 @@ function parseHtmlPage(html: string, pageUrl: string): {
   }
 
   // Extract images from <img>, <video poster>, and inline CSS background-image
+  // Also track per-URL occurrences (to spot repeated placeholder images) and
+  // associate each content image with its nearest section heading (handling both
+  // heading-before-image and image-left / heading-right row patterns).
   const images: CrawledPage['images'] = [];
-  const seenImgs = new Set<string>();
-  const addImg = (rawSrc: string, alt: string, context: 'logo' | 'hero' | 'content') => {
+  const imgByUrl = new Map<string, CrawledPage['images'][number]>();
+  const addImg = (
+    rawSrc: string,
+    alt: string,
+    context: 'logo' | 'hero' | 'content',
+    nearestHeading?: string
+  ) => {
     const abs = resolveAbsUrl(rawSrc, pageUrl);
-    if (!abs || seenImgs.has(abs)) return;
+    if (!abs) return;
     if (/pixel|spacer|1x1|doubleclick|facebook\.com\/tr|google-analytics|gravatar/i.test(abs)) return;
-    seenImgs.add(abs);
-    images.push({ url: abs, alt, context });
+    const existing = imgByUrl.get(abs);
+    if (existing) {
+      existing.occurrences = (existing.occurrences || 1) + 1;
+      if (!existing.alt && alt) existing.alt = alt;
+      if (!existing.nearestHeading && nearestHeading) existing.nearestHeading = nearestHeading;
+      return;
+    }
+    const entry: CrawledPage['images'][number] = {
+      url: abs,
+      alt,
+      context,
+      occurrences: 1,
+      ...(nearestHeading ? { nearestHeading } : {}),
+    };
+    imgByUrl.set(abs, entry);
+    images.push(entry);
   };
 
-  const imgRe = /<img\b[^>]*>/gi;
-  let im: RegExpExecArray | null;
-  while ((im = imgRe.exec(html)) !== null && images.length < 80) {
-    const tag = im[0];
-    const src =
-      extractAttr(tag, 'src') ||
-      extractAttr(tag, 'data-src') ||
-      extractAttr(tag, 'data-lazy-src') ||
-      (extractAttr(tag, 'srcset').split(',')[0] || '').trim().split(' ')[0];
-    const alt = extractAttr(tag, 'alt');
-    const cls = `${extractAttr(tag, 'class')} ${extractAttr(tag, 'id')} ${alt} ${src}`.toLowerCase();
-    const isLogo = /logo|brand|shield|emblem/i.test(cls);
-    const isHero = !isLogo && /hero|banner|cover|header|slider|slide/i.test(cls);
-    if (src) addImg(src, alt, isLogo ? 'logo' : isHero ? 'hero' : 'content');
+  // Strip nav/header/footer chrome when computing heading-to-image proximity so menu items don't pollute pairing
+  const bodyHtml = html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ');
+
+  type HtmlToken =
+    | { kind: 'heading'; level: number; text: string; pos: number }
+    | { kind: 'img'; src: string; alt: string; context: 'logo' | 'hero' | 'content'; pos: number };
+
+  const tokens: HtmlToken[] = [];
+  const tokenRe = /<(h[1-4])\b[^>]*>([\s\S]*?)<\/\1>|<img\b[^>]*>/gi;
+  let tm: RegExpExecArray | null;
+  while ((tm = tokenRe.exec(bodyHtml)) !== null && tokens.length < 300) {
+    if (tm[1]) {
+      const level = Number(tm[1].slice(1));
+      const txt = stripTagsToText(tm[2]).replace(/\s+/g, ' ').trim();
+      if (txt && txt.length <= 180) {
+        tokens.push({ kind: 'heading', level, text: txt, pos: tm.index });
+      }
+    } else {
+      const tag = tm[0];
+      const src =
+        extractAttr(tag, 'src') ||
+        extractAttr(tag, 'data-src') ||
+        extractAttr(tag, 'data-lazy-src') ||
+        (extractAttr(tag, 'srcset').split(',')[0] || '').trim().split(' ')[0];
+      if (!src) continue;
+      const alt = extractAttr(tag, 'alt');
+      const cls = `${extractAttr(tag, 'class')} ${extractAttr(tag, 'id')} ${alt} ${src}`.toLowerCase();
+      const isLogo = /logo|brand|shield|emblem/i.test(cls);
+      const isHero = !isLogo && /hero|banner|cover|header|slider|slide/i.test(cls);
+      tokens.push({
+        kind: 'img',
+        src,
+        alt,
+        context: isLogo ? 'logo' : isHero ? 'hero' : 'content',
+        pos: tm.index,
+      });
+    }
+  }
+
+  // Detect whether content rows on this page follow image-before-heading order
+  // (e.g., 2-column rows with image on left and H2/H3 on right) vs heading-before-image.
+  const firstContentImgIdx = tokens.findIndex(t => t.kind === 'img' && t.context === 'content');
+  const firstSubHeadingIdx = tokens.findIndex(t => t.kind === 'heading' && t.level >= 2);
+  const imagePrecedesHeadingPattern =
+    firstContentImgIdx !== -1 &&
+    firstSubHeadingIdx !== -1 &&
+    firstContentImgIdx < firstSubHeadingIdx;
+
+  for (let i = 0; i < tokens.length && images.length < 80; i++) {
+    const tok = tokens[i];
+    if (tok.kind !== 'img') continue;
+    let nearestHeading: string | undefined;
+    if (tok.context !== 'logo') {
+      let prevH: { text: string; level: number; dist: number } | undefined;
+      for (let j = i - 1; j >= 0; j--) {
+        const cand = tokens[j];
+        if (cand.kind === 'heading') {
+          prevH = { text: cand.text, level: cand.level, dist: tok.pos - cand.pos };
+          break;
+        }
+      }
+      let nextH: { text: string; level: number; dist: number } | undefined;
+      for (let j = i + 1; j < tokens.length; j++) {
+        const cand = tokens[j];
+        if (cand.kind === 'img' && cand.context === 'content') break;
+        if (cand.kind === 'heading' && cand.level >= 2) {
+          nextH = { text: cand.text, level: cand.level, dist: cand.pos - tok.pos };
+          break;
+        }
+      }
+      if (imagePrecedesHeadingPattern && nextH && nextH.dist < 4000) {
+        nearestHeading = nextH.text;
+      } else if (prevH && (prevH.level >= 2 || !nextH)) {
+        nearestHeading = prevH.text;
+      } else if (nextH && nextH.dist < 4000) {
+        nearestHeading = nextH.text;
+      }
+    }
+    addImg(tok.src, tok.alt, tok.context, nearestHeading);
   }
 
   // Video poster images (common for church hero drone videos!)

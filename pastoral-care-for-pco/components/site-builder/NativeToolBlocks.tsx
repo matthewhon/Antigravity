@@ -56,6 +56,7 @@ import type {
 } from '../../types/siteBuilder';
 export {
   NativeSermonsBlock,
+  NativeYoutubeLiveBlock,
   NativeYoutubeFeaturedBlock,
   NativeYoutubeShortsBlock,
   NativeYoutubePlaylistsBlock,

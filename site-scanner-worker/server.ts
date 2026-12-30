@@ -186,12 +186,83 @@ app.post('/crawl', async (req: Request, res: Response) => {
             )
             .slice(0, 20);
 
-          const images: Array<{ url: string; alt: string; context: 'logo' | 'hero' | 'content' }> = [];
-          const seen = new Set<string>();
-          const pushImg = (url: string, alt: string, ctx: 'logo' | 'hero' | 'content') => {
-            if (!url || !url.startsWith('http') || seen.has(url)) return;
-            seen.add(url);
-            images.push({ url, alt, context: ctx });
+          const images: Array<{
+            url: string;
+            alt: string;
+            context: 'logo' | 'hero' | 'content';
+            nearestHeading?: string;
+            occurrences?: number;
+          }> = [];
+          const byUrl = new Map<
+            string,
+            {
+              url: string;
+              alt: string;
+              context: 'logo' | 'hero' | 'content';
+              nearestHeading?: string;
+              occurrences: number;
+            }
+          >();
+          const pushImg = (
+            url: string,
+            alt: string,
+            ctx: 'logo' | 'hero' | 'content',
+            nearestHeading?: string
+          ) => {
+            if (!url || !url.startsWith('http')) return;
+            const existing = byUrl.get(url);
+            if (existing) {
+              existing.occurrences += 1;
+              if (!existing.alt && alt) existing.alt = alt;
+              if (!existing.nearestHeading && nearestHeading) existing.nearestHeading = nearestHeading;
+              return;
+            }
+            const entry = {
+              url,
+              alt,
+              context: ctx,
+              occurrences: 1,
+              ...(nearestHeading ? { nearestHeading } : {}),
+            };
+            byUrl.set(url, entry);
+            images.push(entry);
+          };
+
+          const allHeadingEls = Array.from(document.querySelectorAll('h1,h2,h3,h4'))
+            .map(el => ({
+              el,
+              text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
+              rect: el.getBoundingClientRect(),
+            }))
+            .filter(h => h.text.length > 0 && h.text.length <= 180);
+
+          const findNearestHeadingForImg = (img: Element): string | undefined => {
+            // Strategy 1: Walk up to enclosing row/card container that holds exactly one heading
+            let node: Element | null = img.parentElement;
+            for (let depth = 0; depth < 6 && node && node !== document.body && node !== document.documentElement; depth++) {
+              const hs = Array.from(node.querySelectorAll('h2,h3,h4'))
+                .map(el => (el.textContent || '').replace(/\s+/g, ' ').trim())
+                .filter(t => t.length > 0 && t.length <= 180);
+              if (hs.length === 1) return hs[0];
+              if (hs.length > 1) break;
+              node = node.parentElement;
+            }
+            // Strategy 2: Closest h2/h3/h4 by vertical viewport center distance (handles split left/right rows)
+            const rect = img.getBoundingClientRect();
+            const imgMidY = rect.top + rect.height / 2;
+            let bestText: string | undefined;
+            let bestDist = Infinity;
+            for (const h of allHeadingEls) {
+              const tag = h.el.tagName.toLowerCase();
+              if (tag === 'h1' && allHeadingEls.some(x => x.el.tagName.toLowerCase() !== 'h1')) continue;
+              const hMidY = h.rect.top + h.rect.height / 2;
+              const dist = Math.abs(imgMidY - hMidY);
+              if (dist < bestDist && dist < 420) {
+                bestDist = dist;
+                bestText = h.text;
+              }
+            }
+            return bestText;
           };
 
           document.querySelectorAll('img').forEach(img => {
@@ -201,7 +272,9 @@ app.post('/crawl', async (req: Request, res: Response) => {
             const isLogo = /logo|brand|shield|emblem/i.test(cls);
             const rect = img.getBoundingClientRect();
             const isHero = !isLogo && (rect.top < 700 && rect.width >= 600);
-            pushImg(src, alt, isLogo ? 'logo' : isHero ? 'hero' : 'content');
+            const ctx: 'logo' | 'hero' | 'content' = isLogo ? 'logo' : isHero ? 'hero' : 'content';
+            const nearestHeading = isLogo ? undefined : findNearestHeadingForImg(img);
+            pushImg(src, alt, ctx, nearestHeading);
           });
           document.querySelectorAll('video[poster]').forEach(v => {
             pushImg((v as HTMLVideoElement).poster, 'Hero video poster', 'hero');

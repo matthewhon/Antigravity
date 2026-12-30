@@ -14,7 +14,7 @@ import {
 } from '../services/photoUtils';
 
 const TEAM_UPLOAD_ROLES: UserRole[] = [
-  'Files', 'Email', 'Messaging', 'Services', 'Groups', 'People', 'Pastor', 'Pastoral Care'
+  'Files', 'Email', 'Messaging', 'Website', 'Services', 'Groups', 'People', 'Pastor', 'Pastoral Care'
 ];
 
 interface AlbumFormModalProps {

@@ -2174,24 +2174,6 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Church Logo
-                  </label>
-                  {config.brand.logoUrl && (
-                    <div className="p-3 mb-2 rounded-xl bg-slate-800 flex items-center justify-center">
-                      <img src={config.brand.logoUrl} alt="Logo" className="max-h-12 object-contain" />
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleOpenMediaPicker('__logo__', 'logoUrl')}
-                    className="w-full py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    Upload or Pick Logo
-                  </button>
-                </div>
-
                 <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
                   <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                     <Menu size={12} /> Header Top Menu
@@ -2480,6 +2462,38 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     onBlur={() => persistConfigPatch({ brand: config.brand })}
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
                   />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                      Church Logo
+                    </label>
+                    {config.brand.logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextBrand = { ...config.brand, logoUrl: '' };
+                          setConfig({ ...config, brand: nextBrand });
+                          persistConfigPatch({ brand: nextBrand });
+                        }}
+                        className="text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  {config.brand.logoUrl && (
+                    <div className="p-3 mb-2 rounded-xl bg-slate-800 flex items-center justify-center">
+                      <img src={config.brand.logoUrl} alt="Logo" className="max-h-12 object-contain" />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenMediaPicker('__logo__', 'logoUrl')}
+                    className="w-full py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Upload or Pick Logo
+                  </button>
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold mb-1">Street Address</label>

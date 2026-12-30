@@ -31,7 +31,7 @@ import { EmailCampaign, TemplateSettings, SavedEmailTemplate, PcoList, Church, U
 import { 
   Trash2, Eye, Pencil, Loader2, X, UserMinus, Search, Copy, BarChart2, MessageSquare, Phone,
   Mail, CheckCircle, Circle, ChevronUp, ChevronDown, Clock, Calendar, Plus, Send, ArrowLeft, AlignLeft, Users, AtSign, FileText, Smartphone, ExternalLink, Sparkles,
-  Inbox, Megaphone, KeyRound, ChartColumn, ArrowRight, MessageSquareText, Bookmark, History, LayoutTemplate, AlertTriangle, Archive
+  Inbox, Megaphone, KeyRound, ChartColumn, ArrowRight, MessageSquareText, Bookmark, History, LayoutTemplate, AlertTriangle, Archive, ShieldAlert
 } from 'lucide-react';
 import { ToolPage, ToolHeader, ToolTabs, ToolButton, ToolEmptyState, TOOL_META } from './tool-shell';
 
@@ -2531,9 +2531,11 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
         const HelperIcon = TOOL_META['church-helper'].icon;
         return (
       <div className="shrink-0 flex items-center gap-1 px-5 pt-4 pb-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 overflow-x-auto no-scrollbar">
-        <button onClick={() => setActiveTab('website')} className={tabClass(effectiveTab === 'website')}>
-          <WebsiteIcon size={14} aria-hidden="true" /> Website
-        </button>
+        {hasModuleAccess(currentUser || null, 'tools-website') && (
+          <button onClick={() => setActiveTab('website')} className={tabClass(effectiveTab === 'website')}>
+            <WebsiteIcon size={14} aria-hidden="true" /> Website
+          </button>
+        )}
         <button onClick={() => setActiveTab('emails')} className={tabClass(effectiveTab === 'emails')}>
           <EmailsIcon size={14} aria-hidden="true" /> Emails
         </button>
@@ -2583,6 +2585,17 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
 
       {/* ─── Website Tab ───────────────────────────────────────────────── */}
       {effectiveTab === 'website' && (
+        !hasModuleAccess(currentUser || null, 'tools-website') ? (
+          <div className="flex-1 flex items-center justify-center p-8">
+            <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center shadow-sm">
+              <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto mb-3" />
+              <h3 className="text-base font-black text-slate-900 dark:text-white">Permission Required</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                Only Church Administrators or users with the <strong>Website</strong> role can access the Website area.
+              </p>
+            </div>
+          </div>
+        ) : (
         <div className="flex-1 flex flex-col overflow-hidden w-full h-full">
           <div className="shrink-0 px-6 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
             <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
@@ -2626,6 +2639,7 @@ currentUser, onUpdateChurch, activePage, smsTab, mobileSmsUrl, activeNumberId, o
             </div>
           )}
         </div>
+        )
       )}
 
       {/* ─── Unsubscribers Tab ─────────────────────────────────────────── */}

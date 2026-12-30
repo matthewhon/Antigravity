@@ -3,7 +3,11 @@ import {
   Camera, UploadCloud, CheckCircle2, X, Loader2, Calendar,
   Sparkles, AlertCircle, Image as ImageIcon, ShieldCheck
 } from 'lucide-react';
-import { createImageThumbnail } from '../services/photoUtils';
+import {
+  createImageThumbnail,
+  isSupportedImageFile,
+  optimizeImageForUpload,
+} from '../services/photoUtils';
 
 interface PublicAlbumUploadViewProps {
   token: string;
@@ -74,7 +78,7 @@ export const PublicAlbumUploadView: React.FC<PublicAlbumUploadViewProps> = ({ to
     if (!fileList) return;
     const added: QueuedPhoto[] = [];
     for (const file of Array.from(fileList)) {
-      if (!file.type.startsWith('image/')) continue;
+      if (!isSupportedImageFile(file)) continue;
       added.push({
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         file,
@@ -104,16 +108,17 @@ export const PublicAlbumUploadView: React.FC<PublicAlbumUploadViewProps> = ({ to
     for (const item of toUpload) {
       setQueue(prev => prev.map(p => (p.id === item.id ? { ...p, status: 'uploading', error: undefined } : p)));
       try {
-        const base64Data = await fileToBase64(item.file);
-        const thumbBlob = await createImageThumbnail(item.file, 640, 0.8);
+        const optimized = await optimizeImageForUpload(item.file);
+        const base64Data = await fileToBase64(optimized.blob);
+        const thumbBlob = await createImageThumbnail(optimized.blob, 640, 0.8);
         const thumbnailBase64 = thumbBlob ? await fileToBase64(thumbBlob) : undefined;
 
         const resp = await fetch(`/api/public/album-upload/${encodeURIComponent(token)}/upload`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            fileName: item.file.name,
-            mimeType: item.file.type || 'image/jpeg',
+            fileName: optimized.fileName,
+            mimeType: optimized.mimeType,
             base64Data,
             thumbnailBase64,
             guestName: guestName.trim() || undefined,
@@ -121,8 +126,8 @@ export const PublicAlbumUploadView: React.FC<PublicAlbumUploadViewProps> = ({ to
           }),
         });
 
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || 'Upload failed');
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.error || `Upload failed (${resp.status})`);
 
         successCount++;
         setQueue(prev => prev.map(p => (p.id === item.id ? { ...p, status: 'done' } : p)));

@@ -21,11 +21,25 @@ import {
   Sparkles,
   ExternalLink,
   Clock,
+  Radio,
+  MessageSquare,
+  Users,
+  RefreshCw,
+  Calendar,
 } from 'lucide-react';
+import {
+  buildYoutubeLiveChatUrl,
+  buildYoutubeLiveEmbedUrl,
+  computeNextServiceOccurrence,
+  formatCountdownParts,
+  normalizeYoutubeLiveBlockData,
+  sanitizeYoutubeChannelInput,
+} from '../../shared/siteToolHelpers';
 import type {
   SiteBlock,
   SiteChurchInfo,
   SiteSermon,
+  SiteYoutubeLiveStatus,
   SiteYoutubePlaylist,
   SiteYoutubeSettings,
 } from '../../types/siteBuilder';
@@ -40,6 +54,7 @@ export interface YoutubeBlockProps {
   apiBaseUrl?: string;
   onNavigate?: (href: string) => void;
   editable?: boolean;
+  onSectionHiddenChange?: (hidden: boolean) => void;
 }
 
 const sectionTitleStyle: React.CSSProperties = {
@@ -1752,4 +1767,810 @@ function renderPlaylistModal(
       </div>
     </dialog>
   );
+};
+
+// ── 5. Automatic YouTube Live Player (`tool_youtube_live`) ───────────────────
+function formatScheduledDateTime(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
+
+export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
+  churchId,
+  block,
+  churchInfo,
+  sermons,
+  apiBaseUrl = '',
+  onNavigate,
+  editable,
+  onSectionHiddenChange,
+}) => {
+  const cfg = useMemo(() => normalizeYoutubeLiveBlockData(block.data), [block.data]);
+  const [liveStatus, setLiveStatus] = useState<SiteYoutubeLiveStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [userStartedPlay, setUserStartedPlay] = useState(false);
+  const [chatExpandedMobile, setChatExpandedMobile] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const wasLiveRef = useRef(false);
+  const lastFetchedMsRef = useRef(0);
+
+  const safeChannelOverride = useMemo(
+    () => sanitizeYoutubeChannelInput(cfg.channelUrl),
+    [cfg.channelUrl]
+  );
+
+  // Respect prefers-reduced-motion for pulsing badges & automatic video playback
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setPrefersReducedMotion(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
+  const fetchLiveStatus = async (forceRefresh = false) => {
+    if (!churchId) return;
+    setChecking(true);
+    try {
+      const qs = new URLSearchParams();
+      if (safeChannelOverride) qs.set('channel', safeChannelOverride);
+      if (forceRefresh) qs.set('refresh', '1');
+      const queryStr = qs.toString();
+      const url = `${apiBaseUrl}/api/public/site/${encodeURIComponent(churchId)}/live-status${
+        queryStr ? `?${queryStr}` : ''
+      }`;
+      const resp = await fetch(url);
+      if (resp.ok) {
+        const data: SiteYoutubeLiveStatus = await resp.json();
+        lastFetchedMsRef.current = Date.now();
+        setLiveStatus(data);
+        if (data.isLive && !wasLiveRef.current) {
+          setLiveAnnouncement(`Live broadcast has started: ${data.liveTitle || 'Live Worship Service'}`);
+        }
+        wasLiveRef.current = Boolean(data.isLive);
+      }
+    } catch {
+      // Non-fatal; keep previous status
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  // Initial fetch + visibility-aware auto-polling so visitors see the stream automatically when going live
+  useEffect(() => {
+    let cancelled = false;
+    const run = async (force = false) => {
+      if (cancelled) return;
+      await fetchLiveStatus(force);
+    };
+    run(false);
+
+    const intervalMs = cfg.pollIntervalSec * 1000;
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        run(false);
+      }
+    }, intervalMs);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastFetchedMsRef.current > 20_000) {
+        run(false);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
+  }, [churchId, apiBaseUrl, safeChannelOverride, cfg.pollIntervalSec]);
+
+  // Reset inline click-to-play state when active video changes
+  useEffect(() => {
+    setUserStartedPlay(false);
+  }, [liveStatus?.liveVideoId, liveStatus?.upcomingVideoId]);
+
+  const isReallyLive = Boolean(liveStatus?.isLive && liveStatus?.liveVideoId);
+  const isEditorSimulatedLive = Boolean(editable && block.data?.previewForceLive && !isReallyLive);
+  const showLiveState = isReallyLive || isEditorSimulatedLive;
+  const showUpcomingState = Boolean(
+    !showLiveState && cfg.showUpcoming && liveStatus?.isUpcoming && liveStatus?.upcomingVideoId
+  );
+
+  // Only tick per-second countdown when a countdown is actually visible
+  const needsCountdownTick =
+    showUpcomingState || (!showLiveState && cfg.offlineBehavior === 'countdown');
+  useEffect(() => {
+    if (!needsCountdownTick) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [needsCountdownTick]);
+
+  // Notify parent section wrapper when auto-hidden on public pages
+  const shouldHideSection = Boolean(
+    !editable && !showLiveState && !showUpcomingState && cfg.offlineBehavior === 'hide'
+  );
+  useEffect(() => {
+    onSectionHiddenChange?.(shouldHideSection);
+  }, [shouldHideSection, onSectionHiddenChange]);
+
+  const latestSermon = useMemo(
+    () => sermons.find(s => !s.isShort) || sermons[0] || null,
+    [sermons]
+  );
+
+  const nextService = useMemo(
+    () => computeNextServiceOccurrence(churchInfo?.serviceTimes, new Date(nowMs)),
+    [churchInfo?.serviceTimes, Math.floor(nowMs / 60000)]
+  );
+
+  const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (editable) {
+      e.preventDefault();
+      return;
+    }
+    if (onNavigate && href.startsWith('/')) {
+      e.preventDefault();
+      onNavigate(href);
+    }
+  };
+
+  if (shouldHideSection) {
+    return (
+      <span className="sr-only" aria-live="polite">
+        {liveAnnouncement}
+      </span>
+    );
+  }
+
+  // ── 1. LIVE NOW STATE (real YouTube live stream OR Studio editor preview) ──
+  if (showLiveState) {
+    const activeVideoId = isReallyLive
+      ? liveStatus!.liveVideoId!
+      : latestSermon?.videoId || '';
+    const activeTitle = isReallyLive
+      ? liveStatus?.liveTitle || block.heading || 'Live Worship Service'
+      : block.heading || 'Sunday Worship Service (Live Preview)';
+    const activeThumb = isReallyLive
+      ? liveStatus?.liveThumbnailUrl || `https://i.ytimg.com/vi/${activeVideoId}/hqdefault.jpg`
+      : latestSermon?.thumbnailUrl || '';
+    const watchUrl = isReallyLive
+      ? liveStatus?.watchUrl || `https://www.youtube.com/watch?v=${activeVideoId}`
+      : churchInfo?.youtubeChannelUrl || 'https://www.youtube.com';
+    const liveChatPopoutUrl = activeVideoId
+      ? `https://www.youtube.com/live_chat?is_popout=1&v=${encodeURIComponent(activeVideoId)}`
+      : watchUrl;
+    const embedHost =
+      typeof window !== 'undefined' &&
+      window.location.hostname &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1'
+        ? window.location.hostname
+        : '';
+    const liveChatEmbedUrl =
+      isReallyLive && cfg.layout === 'player_with_chat' && activeVideoId && embedHost
+        ? buildYoutubeLiveChatUrl(activeVideoId, embedHost)
+        : '';
+    const viewers =
+      isReallyLive && cfg.showViewerCount && typeof liveStatus?.concurrentViewers === 'number' && liveStatus.concurrentViewers > 0
+        ? liveStatus.concurrentViewers
+        : null;
+
+    const shouldMountIframe =
+      isReallyLive &&
+      Boolean(activeVideoId) &&
+      (userStartedPlay || (cfg.autoplayMuted && !prefersReducedMotion && !editable));
+
+    const iframeSrc = activeVideoId
+      ? buildYoutubeLiveEmbedUrl(activeVideoId, {
+          autoplay: true,
+          muted: !userStartedPlay && cfg.autoplayMuted,
+          useStandardDomain: cfg.layout === 'player_with_chat',
+        })
+      : '';
+
+    const renderLivePill = () => (
+      <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-600 text-white text-[11px] font-extrabold uppercase tracking-[0.14em] shrink-0">
+        <span className="relative flex h-2 w-2" aria-hidden="true">
+          {!prefersReducedMotion && (
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+          )}
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+        </span>
+        {cfg.liveBadgeLabel}
+      </span>
+    );
+
+    const renderLivePlayerSurface = () => (
+      <div className="relative aspect-video bg-slate-950 overflow-hidden w-full">
+        {shouldMountIframe && iframeSrc ? (
+          <iframe
+            key={activeVideoId}
+            src={iframeSrc}
+            title={`Live video: ${activeTitle}`}
+            className="w-full h-full border-0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              if (isReallyLive && activeVideoId) setUserStartedPlay(true);
+            }}
+            aria-label={isReallyLive ? `Play live stream: ${activeTitle}` : 'Live player preview'}
+            className="w-full h-full relative group block text-left"
+          >
+            {activeThumb ? (
+              <img
+                src={activeThumb}
+                alt={activeTitle}
+                className="w-full h-full object-cover opacity-90 group-hover:scale-[1.02] transition duration-500"
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 flex flex-col items-center justify-center text-white/80 p-6">
+                <Radio size={40} className="mb-3 text-red-500" aria-hidden="true" />
+                <p className="font-bold text-base">YouTube Live Video Stream</p>
+                <p className="text-xs text-white/60 mt-1">
+                  Your active YouTube broadcast embeds here automatically in 16:9 HD
+                </p>
+              </div>
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-black/15 flex items-center justify-center">
+              <span className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-red-600 text-white flex items-center justify-center shadow-2xl group-hover:scale-110 transition">
+                <Play size={30} fill="currentColor" className="ml-1" aria-hidden="true" />
+              </span>
+            </div>
+            <div className="absolute top-3.5 left-3.5 flex items-center gap-2">
+              {renderLivePill()}
+              {viewers !== null && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 text-white text-xs font-semibold backdrop-blur-xs">
+                  <Users size={12} aria-hidden="true" /> {viewers.toLocaleString()} watching
+                </span>
+              )}
+            </div>
+          </button>
+        )}
+      </div>
+    );
+
+    const renderActionLinks = () => (
+      <div className="flex flex-wrap items-center gap-2.5">
+        {cfg.actionCtaLabel && cfg.actionCtaHref && (
+          <a
+            href={cfg.actionCtaHref}
+            onClick={e => handleLinkClick(e, cfg.actionCtaHref)}
+            target={cfg.actionCtaHref.startsWith('http') ? '_blank' : undefined}
+            rel={cfg.actionCtaHref.startsWith('http') ? 'noopener noreferrer' : undefined}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold hover:opacity-90 transition min-h-[36px]"
+            style={primaryBtnStyle}
+          >
+            {cfg.actionCtaLabel} <ArrowRight size={14} aria-hidden="true" />
+          </a>
+        )}
+        {cfg.showLiveChatButton && cfg.layout !== 'player_with_chat' && (
+          <a
+            href={liveChatPopoutUrl}
+            onClick={e => {
+              if (editable) e.preventDefault();
+            }}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold border hover:opacity-80 transition min-h-[36px]"
+            style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
+          >
+            <MessageSquare size={14} aria-hidden="true" /> Live Chat
+          </a>
+        )}
+        {cfg.showLiveChatButton && (
+          <a
+            href={watchUrl}
+            onClick={e => {
+              if (editable) e.preventDefault();
+            }}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold border hover:opacity-80 transition min-h-[36px]"
+            style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
+          >
+            Watch on YouTube <ExternalLink size={13} aria-hidden="true" />
+          </a>
+        )}
+      </div>
+    );
+
+    return (
+      <div>
+        <span className="sr-only" aria-live="polite">
+          {liveAnnouncement}
+        </span>
+
+        {isEditorSimulatedLive && (
+          <div className="mb-4 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center justify-between gap-3">
+            <span>
+              Studio Live Preview Mode — shows how this block looks when streaming. Published visitors only see this when your channel is actually live.
+            </span>
+          </div>
+        )}
+
+        {cfg.layout === 'split_live' ? (
+          <div className="grid lg:grid-cols-12 overflow-hidden border shadow-md" style={cardStyle}>
+            <div className="lg:col-span-7 bg-black">{renderLivePlayerSurface()}</div>
+            <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center gap-4">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {renderLivePill()}
+                {viewers !== null && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: 'var(--site-muted)' }}>
+                    <Users size={13} aria-hidden="true" /> {viewers.toLocaleString()} watching
+                  </span>
+                )}
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold leading-tight" style={sectionTitleStyle}>
+                {activeTitle}
+              </h2>
+              {block.subheading && (
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+                  {block.subheading}
+                </p>
+              )}
+              <div className="pt-1">{renderActionLinks()}</div>
+            </div>
+          </div>
+        ) : cfg.layout === 'player_with_chat' ? (
+          <div className="overflow-hidden border shadow-md" style={cardStyle}>
+            <div
+              className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3"
+              style={{ borderColor: 'var(--site-border)' }}
+            >
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                {renderLivePill()}
+                <h2 className="text-lg sm:text-xl font-bold truncate" style={sectionTitleStyle}>
+                  {activeTitle}
+                </h2>
+                {viewers !== null && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: 'var(--site-muted)' }}>
+                    <Users size={13} aria-hidden="true" /> {viewers.toLocaleString()}
+                  </span>
+                )}
+              </div>
+              {renderActionLinks()}
+            </div>
+            <div className="grid lg:grid-cols-12">
+              <div className="lg:col-span-8 bg-black">{renderLivePlayerSurface()}</div>
+              <div
+                className="lg:col-span-4 border-t lg:border-t-0 lg:border-l flex flex-col"
+                style={{ borderColor: 'var(--site-border)' }}
+              >
+                <div
+                  className="px-4 py-2.5 border-b flex items-center justify-between text-xs font-bold uppercase tracking-wider"
+                  style={{ borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <MessageSquare size={13} aria-hidden="true" /> Live Chat
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChatExpandedMobile(v => !v)}
+                    aria-expanded={chatExpandedMobile}
+                    className="lg:hidden underline text-[11px] font-semibold"
+                    style={{ color: 'var(--site-primary)' }}
+                  >
+                    {chatExpandedMobile ? 'Hide Chat' : 'Show Chat'}
+                  </button>
+                </div>
+                <div className={`${chatExpandedMobile ? 'block' : 'hidden'} lg:block flex-1 min-h-[360px] lg:min-h-0`}>
+                  {liveChatEmbedUrl ? (
+                    <iframe
+                      src={liveChatEmbedUrl}
+                      title="YouTube Live Chat"
+                      className="w-full h-full min-h-[360px] border-0"
+                    />
+                  ) : (
+                    <div className="h-full min-h-[240px] p-6 flex flex-col items-center justify-center text-center gap-3">
+                      <MessageSquare size={26} className="opacity-45" aria-hidden="true" />
+                      <p className="text-sm font-semibold">YouTube Live Chat</p>
+                      <p className="text-xs leading-relaxed max-w-xs" style={{ color: 'var(--site-muted)' }}>
+                        Live chat embeds automatically on your published domain when your YouTube livestream is active.
+                      </p>
+                      <a
+                        href={liveChatPopoutUrl}
+                        onClick={e => {
+                          if (editable) e.preventDefault();
+                        }}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border hover:opacity-80 transition"
+                        style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
+                      >
+                        Open Live Chat on YouTube <ExternalLink size={12} aria-hidden="true" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Default: cinema_player */
+          <div className="overflow-hidden border shadow-md" style={cardStyle}>
+            <div
+              className="px-5 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3"
+              style={{ borderColor: 'var(--site-border)' }}
+            >
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                {renderLivePill()}
+                <div className="min-w-0">
+                  <h2 className="text-lg sm:text-2xl font-bold leading-snug truncate" style={sectionTitleStyle}>
+                    {activeTitle}
+                  </h2>
+                  {block.subheading && (
+                    <p className="text-xs sm:text-sm truncate" style={{ color: 'var(--site-muted)' }}>
+                      {block.subheading}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {viewers !== null && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold" style={{ background: 'var(--site-surface-alt)' }}>
+                  <Users size={13} aria-hidden="true" /> {viewers.toLocaleString()} watching
+                </span>
+              )}
+            </div>
+            {renderLivePlayerSurface()}
+            {(cfg.showLiveChatButton || (cfg.actionCtaLabel && cfg.actionCtaHref)) && (
+              <div
+                className="px-5 sm:px-6 py-3.5 border-t flex flex-wrap items-center justify-between gap-3"
+                style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}
+              >
+                <span className="text-xs font-semibold" style={{ color: 'var(--site-muted)' }}>
+                  Streaming live from YouTube
+                </span>
+                {renderActionLinks()}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── 2. UPCOMING / SCHEDULED YOUTUBE BROADCAST STATE ───────────────────────
+  if (showUpcomingState && liveStatus?.upcomingVideoId) {
+    const upVid = liveStatus.upcomingVideoId;
+    const upTitle = liveStatus.upcomingTitle || block.heading || 'Upcoming Live Broadcast';
+    const upThumb = liveStatus.upcomingThumbnailUrl || `https://i.ytimg.com/vi/${upVid}/hqdefault.jpg`;
+    const schedMs = liveStatus.scheduledStartTime ? Date.parse(liveStatus.scheduledStartTime) : Number.NaN;
+    const upCountdown =
+      Number.isFinite(schedMs) && schedMs > nowMs ? formatCountdownParts(schedMs, nowMs) : null;
+    const upWatchUrl = liveStatus.watchUrl || `https://www.youtube.com/watch?v=${upVid}`;
+
+    return (
+      <div>
+        <SectionHeading block={block} />
+        <div className="grid lg:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
+          <div className="lg:col-span-7 relative aspect-video bg-black overflow-hidden">
+            {userStartedPlay ? (
+              <iframe
+                src={buildYoutubeLiveEmbedUrl(upVid, { autoplay: false })}
+                title={`Upcoming stream: ${upTitle}`}
+                className="w-full h-full border-0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setUserStartedPlay(true)}
+                aria-label={`Preview upcoming live broadcast: ${upTitle}`}
+                className="w-full h-full relative group block text-left"
+              >
+                <img
+                  src={upThumb}
+                  alt={upTitle}
+                  loading="lazy"
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                />
+                <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                  <span
+                    className="w-16 h-16 rounded-full flex items-center justify-center shadow-xl group-hover:scale-110 transition"
+                    style={primaryBtnStyle}
+                  >
+                    <Play size={26} fill="currentColor" className="ml-1" aria-hidden="true" />
+                  </span>
+                </div>
+                <span className="absolute top-3.5 left-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/85 text-white text-[11px] font-bold uppercase tracking-wider">
+                  <Calendar size={12} aria-hidden="true" /> Upcoming Live
+                </span>
+              </button>
+            )}
+          </div>
+          <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center gap-3.5">
+            <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
+              Scheduled Broadcast
+            </span>
+            <h3 className="text-2xl font-bold leading-snug" style={sectionTitleStyle}>
+              {upTitle}
+            </h3>
+            {liveStatus.scheduledStartTime && (
+              <p className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--site-muted)' }}>
+                <Clock size={13} aria-hidden="true" /> Starts {formatScheduledDateTime(liveStatus.scheduledStartTime)}
+              </p>
+            )}
+            {upCountdown && (
+              <div className="grid grid-cols-4 gap-2 pt-1 max-w-xs">
+                {[
+                  { label: 'Days', val: upCountdown.days },
+                  { label: 'Hrs', val: upCountdown.hours },
+                  { label: 'Min', val: upCountdown.mins },
+                  { label: 'Sec', val: upCountdown.secs },
+                ].map(u => (
+                  <div
+                    key={u.label}
+                    className="px-2 py-2 rounded-xl text-center border"
+                    style={{ background: 'var(--site-surface-alt)', borderColor: 'var(--site-border)' }}
+                  >
+                    <div className="text-lg font-extrabold tabular-nums leading-none">
+                      {String(u.val).padStart(2, '0')}
+                    </div>
+                    <div className="text-[10px] font-bold uppercase opacity-70 mt-1">{u.label}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+              <a
+                href={upWatchUrl}
+                onClick={e => {
+                  if (editable) e.preventDefault();
+                }}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold hover:opacity-90 transition"
+                style={primaryBtnStyle}
+              >
+                Notify Me on YouTube <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── 3. OFFLINE STATES ─────────────────────────────────────────────────────
+  // 3a. Studio Editor placeholder when configured to auto-hide while offline
+  if (editable && cfg.offlineBehavior === 'hide') {
+    const hasChannel = Boolean(
+      safeChannelOverride || churchInfo?.youtubeChannelId || churchInfo?.youtubeChannelUrl || liveStatus?.channelId
+    );
+    return (
+      <div
+        className="p-6 sm:p-8 border-2 border-dashed flex flex-col sm:flex-row sm:items-center justify-between gap-5"
+        style={{
+          borderColor: 'var(--site-border)',
+          background: 'var(--site-surface)',
+          borderRadius: 'var(--site-radius-card)',
+          color: 'var(--site-text)',
+        }}
+      >
+        <div className="flex items-start gap-4 max-w-2xl">
+          <div
+            className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ background: 'rgba(220,38,38,0.1)', color: '#dc2626' }}
+          >
+            <Radio size={22} aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-red-600">
+                YouTube Live Player
+              </span>
+              <span
+                className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                style={{ background: 'var(--site-surface-alt)', color: 'var(--site-muted)' }}
+              >
+                Auto-Hidden Until Live
+              </span>
+              {!hasChannel && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                  No YouTube Channel Connected
+                </span>
+              )}
+            </div>
+            <h3 className="text-lg font-bold leading-snug" style={sectionTitleStyle}>
+              {block.heading || 'Live Worship Service'}
+            </h3>
+            <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+              {hasChannel
+                ? 'Your channel is currently offline, so this section is hidden from public visitors. The moment you go live on YouTube, the live video player appears here automatically.'
+                : 'Connect your church YouTube channel in Site Settings (or enter a channel URL in the Inspector) so this widget automatically detects when you go live.'}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={checking}
+            onClick={e => {
+              e.stopPropagation();
+              fetchLiveStatus(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border hover:opacity-80 transition disabled:opacity-50"
+            style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
+          >
+            <RefreshCw size={13} className={checking ? 'animate-spin' : ''} aria-hidden="true" />
+            {checking ? 'Checking…' : 'Check Live Now'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 3b. Offline -> Latest Sermon Fallback
+  if (cfg.offlineBehavior === 'latest_sermon' && latestSermon) {
+    return (
+      <div>
+        <SectionHeading
+          block={block}
+          viewAllHref={cfg.offlineCtaHref}
+          viewAllLabel={cfg.offlineCtaLabel}
+          onNavigate={onNavigate}
+          editable={editable}
+        />
+        <div className="grid lg:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
+          <div className="lg:col-span-7 relative aspect-video bg-black overflow-hidden">
+            {userStartedPlay ? (
+              <iframe
+                src={buildYoutubeLiveEmbedUrl(latestSermon.videoId, { autoplay: true, muted: false })}
+                title={latestSermon.title}
+                className="w-full h-full border-0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setUserStartedPlay(true)}
+                aria-label={`Play recent sermon: ${latestSermon.title}`}
+                className="w-full h-full relative group block text-left"
+              >
+                <img
+                  src={latestSermon.thumbnailUrl}
+                  alt={latestSermon.title}
+                  loading="lazy"
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                />
+                <div className="absolute inset-0 bg-black/30 group-hover:bg-black/40 transition flex items-center justify-center">
+                  <span
+                    className="w-16 h-16 rounded-full flex items-center justify-center shadow-xl group-hover:scale-110 transition"
+                    style={primaryBtnStyle}
+                  >
+                    <Play size={26} fill="currentColor" className="ml-1" aria-hidden="true" />
+                  </span>
+                </div>
+              </button>
+            )}
+          </div>
+          <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center">
+            <span
+              className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider mb-2"
+              style={{ color: 'var(--site-primary)' }}
+            >
+              <Radio size={12} aria-hidden="true" /> Latest Replay · Flips Live Automatically
+            </span>
+            <h3 className="text-2xl font-bold leading-snug mb-2" style={sectionTitleStyle}>
+              {latestSermon.title}
+            </h3>
+            <p className="text-xs mb-4" style={{ color: 'var(--site-muted)' }}>
+              {[latestSermon.speaker, formatDate(latestSermon.publishedAt, 'long'), latestSermon.scripture]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            {latestSermon.description && (
+              <p className="text-sm line-clamp-3 mb-5 leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+                {latestSermon.description}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setUserStartedPlay(true)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold hover:opacity-90 transition"
+                style={primaryBtnStyle}
+              >
+                <Play size={15} fill="currentColor" aria-hidden="true" /> Watch Latest Message
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 3c. Offline -> Countdown or Offline Message Card
+  const offlineCountdown =
+    cfg.offlineBehavior === 'countdown' && nextService
+      ? formatCountdownParts(nextService.targetDate.getTime(), nowMs)
+      : null;
+
+  return (
+    <div>
+      <div className="p-7 sm:p-10 border shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6" style={cardStyle}>
+        <div className="space-y-2 max-w-2xl">
+          <div
+            className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.16em]"
+            style={{ color: 'var(--site-primary)' }}
+          >
+            <Radio size={14} aria-hidden="true" /> {block.eyebrow || 'Watch Live'}
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-bold leading-tight" style={sectionTitleStyle}>
+            {cfg.offlineHeading}
+          </h2>
+          {cfg.offlineMessage && (
+            <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+              {cfg.offlineMessage}
+            </p>
+          )}
+          {cfg.offlineBehavior === 'countdown' && nextService && (
+            <p className="text-xs font-bold pt-1" style={{ color: 'var(--site-primary)' }}>
+              Next Gathering: {nextService.day} at {nextService.timeText} — {nextService.label}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-4 shrink-0">
+          {offlineCountdown && (
+            <div className="grid grid-cols-4 gap-2">
+              {[
+                { label: 'Days', val: offlineCountdown.days },
+                { label: 'Hrs', val: offlineCountdown.hours },
+                { label: 'Min', val: offlineCountdown.mins },
+                { label: 'Sec', val: offlineCountdown.secs },
+              ].map(u => (
+                <div
+                  key={u.label}
+                  className="px-3 py-2 rounded-xl border text-center min-w-[58px]"
+                  style={{ background: 'var(--site-surface-alt)', borderColor: 'var(--site-border)' }}
+                >
+                  <div className="text-xl font-extrabold tabular-nums leading-none">
+                    {String(u.val).padStart(2, '0')}
+                  </div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider opacity-75 mt-1">
+                    {u.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {cfg.offlineCtaLabel && cfg.offlineCtaHref && (
+            <a
+              href={cfg.offlineCtaHref}
+              onClick={e => handleLinkClick(e, cfg.offlineCtaHref)}
+              target={cfg.offlineCtaHref.startsWith('http') ? '_blank' : undefined}
+              rel={cfg.offlineCtaHref.startsWith('http') ? 'noopener noreferrer' : undefined}
+              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold hover:opacity-90 transition"
+              style={primaryBtnStyle}
+            >
+              <Play size={15} aria-hidden="true" /> {cfg.offlineCtaLabel}
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

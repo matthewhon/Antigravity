@@ -1191,6 +1191,8 @@ export interface SmsConversation {
     unreadCount: number;
     /** True if the contact replied STOP or was manually opted out */
     isOptedOut: boolean;
+    /** True if this contact's phone number is currently blocked by the church */
+    isBlocked?: boolean;
     /** Staff user ID assigned to handle this thread */
     assignedTo?: string | null;
     /** Denormalized display name of the assigned staff user */
@@ -1373,6 +1375,19 @@ export interface SmsOptOut {
     optedOutAt: number;
     campaignId?: string | null;
     source: 'STOP_reply' | 'manual' | 'admin';
+}
+
+export interface SmsBlockedNumber {
+    id: string;               // `${churchId}_${e164phone_no_plus}`
+    churchId: string;
+    phoneNumber: string;      // E.164
+    personName?: string | null;
+    reason?: string | null;
+    blockedAt: number;
+    blockedBy?: string | null;
+    blockedByName?: string | null;
+    blockedCount?: number;
+    lastBlockedAt?: number | null;
 }
 
 export interface SmsInbox {

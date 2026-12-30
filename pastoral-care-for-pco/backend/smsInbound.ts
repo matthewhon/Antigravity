@@ -34,6 +34,7 @@ import { getDb, getStorage } from './firebase';
 import { createServerLogger } from '../services/logService';
 import { FieldValue } from 'firebase-admin/firestore';
 import { recordUsage, countSegments } from './smsSend';
+import { isNumberBlocked, recordBlockedAttempt } from './smsModeration';
 import { getSignalWireSigningKey, getSmsWebhookBaseUrl, fetchSignalWireMedia } from './signalwireClient';
 import { processExecutiveAiQuery } from './executiveAiAgent';
 import { updatePcoSubscriptionField } from './pcoFieldData';
@@ -502,6 +503,15 @@ export const handleInboundSms = async (req: any, res: any) => {
 
         if (!churchId) {
             log.warn(`[Inbound SMS] Could not resolve churchId for number ${to}`, 'system', { to, from }, '');
+            res.set('Content-Type', 'text/xml');
+            return res.status(200).send('<Response></Response>');
+        }
+
+        // 1-B. Blocklist check — silently drop spam / blocked numbers before any
+        //      conversation creation, push notification, AI suggestion, or auto-reply.
+        if (from && await isNumberBlocked(db, churchId, from)) {
+            log.info(`[Inbound SMS] Dropped message from blocked number ${from} for church ${churchId}`, 'system', { churchId, from, smsNumberId }, churchId);
+            recordBlockedAttempt(db, churchId, from).catch(() => {});
             res.set('Content-Type', 'text/xml');
             return res.status(200).send('<Response></Response>');
         }

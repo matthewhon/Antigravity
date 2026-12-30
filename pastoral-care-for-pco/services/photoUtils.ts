@@ -61,37 +61,170 @@ export function generateShareToken(byteLength = 16): string {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
+const IMAGE_EXT_REGEX = /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i;
+
 /**
- * Generates a lightweight JPEG thumbnail (~640px max dimension) in the browser
- * so photo albums and public galleries load rapidly without downloading multi-MB originals.
+ * Checks whether a selected File is a supported image, handling mobile browsers
+ * that sometimes leave `file.type` blank for camera roll / HEIC images.
  */
-export async function createImageThumbnail(file: File, maxDim = 640, quality = 0.8): Promise<Blob | null> {
-  if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') return null;
+export function isSupportedImageFile(file: File): boolean {
+  if (file.type && file.type.startsWith('image/')) return true;
+  return IMAGE_EXT_REGEX.test(file.name || '');
+}
+
+async function renderBlobToJpeg(
+  source: Blob,
+  maxDim: number,
+  quality: number
+): Promise<{ blob: Blob; origWidth: number; origHeight: number; width: number; height: number } | null> {
+  let bitmap: ImageBitmap | null = null;
+  let imgUrl: string | null = null;
   try {
-    const imgUrl = URL.createObjectURL(file);
-    try {
+    let drawSource: CanvasImageSource;
+    let origWidth: number;
+    let origHeight: number;
+
+    if (typeof createImageBitmap === 'function') {
+      try {
+        bitmap = await createImageBitmap(source);
+        drawSource = bitmap;
+        origWidth = bitmap.width;
+        origHeight = bitmap.height;
+      } catch {
+        bitmap = null;
+        imgUrl = URL.createObjectURL(source);
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = imgUrl!;
+        });
+        drawSource = img;
+        origWidth = img.naturalWidth || img.width;
+        origHeight = img.naturalHeight || img.height;
+      }
+    } else {
+      imgUrl = URL.createObjectURL(source);
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
         const el = new Image();
         el.onload = () => resolve(el);
         el.onerror = reject;
-        el.src = imgUrl;
+        el.src = imgUrl!;
       });
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const width = Math.max(1, Math.round(img.width * scale));
-      const height = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-      ctx.drawImage(img, 0, 0, width, height);
-      return await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
-    } finally {
-      URL.revokeObjectURL(imgUrl);
+      drawSource = img;
+      origWidth = img.naturalWidth || img.width;
+      origHeight = img.naturalHeight || img.height;
     }
+
+    if (!origWidth || !origHeight) return null;
+
+    const scale = Math.min(1, maxDim / Math.max(origWidth, origHeight));
+    const width = Math.max(1, Math.round(origWidth * scale));
+    const height = Math.max(1, Math.round(origHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // Fill white behind transparent PNGs so JPEG encoding never produces black regions
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(drawSource, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (!blob) return null;
+    return { blob, origWidth, origHeight, width, height };
   } catch {
     return null;
+  } finally {
+    if (bitmap) bitmap.close();
+    if (imgUrl) URL.revokeObjectURL(imgUrl);
   }
+}
+
+export interface BrowserOptimizedImage {
+  blob: Blob;
+  fileName: string;
+  mimeType: string;
+  compressed: boolean;
+}
+
+/**
+ * Resizes and compresses large phone/camera images in the browser before upload
+ * (max 2048px longest edge, JPEG quality 0.84, typically 250–650 KB instead of 8–20 MB).
+ * Animated GIFs and SVGs are returned untouched; undecodable files (e.g. HEIC on desktop Chrome)
+ * gracefully fall back to the original File so the server can optimize them after upload.
+ */
+export async function optimizeImageForUpload(
+  file: File,
+  opts: { maxDim?: number; quality?: number; maxTargetBytes?: number } = {}
+): Promise<BrowserOptimizedImage> {
+  const maxDim = opts.maxDim ?? 2048;
+  const quality = opts.quality ?? 0.84;
+  const maxTargetBytes = opts.maxTargetBytes ?? 3.5 * 1024 * 1024;
+  const mime = (file.type || '').toLowerCase();
+
+  if (mime === 'image/gif' || mime === 'image/svg+xml') {
+    return { blob: file, fileName: file.name, mimeType: mime || 'image/gif', compressed: false };
+  }
+
+  let rendered = await renderBlobToJpeg(file, maxDim, quality);
+  if (!rendered) {
+    return {
+      blob: file,
+      fileName: file.name,
+      mimeType: mime || 'image/jpeg',
+      compressed: false,
+    };
+  }
+
+  // If still above target size (e.g. ultra-dense panoramas), try a tighter pass
+  if (rendered.blob.size > maxTargetBytes) {
+    const tighter = await renderBlobToJpeg(file, maxDim, 0.72);
+    if (tighter && tighter.blob.size < rendered.blob.size) {
+      rendered = tighter;
+    }
+    if (rendered.blob.size > maxTargetBytes * 1.4) {
+      const smaller = await renderBlobToJpeg(file, 1600, 0.72);
+      if (smaller && smaller.blob.size < rendered.blob.size) {
+        rendered = smaller;
+      }
+    }
+  }
+
+  const isHeic = mime === 'image/heic' || mime === 'image/heif' || /\.(heic|heif)$/i.test(file.name || '');
+  const wasResized = rendered.width < rendered.origWidth || rendered.height < rendered.origHeight;
+  const isSmaller = rendered.blob.size < file.size;
+
+  if (!isHeic && !wasResized && !isSmaller) {
+    return {
+      blob: file,
+      fileName: file.name,
+      mimeType: mime || 'image/jpeg',
+      compressed: false,
+    };
+  }
+
+  const jpgName = (file.name || 'photo.jpg').replace(/\.[^/.]+$/, '') + '.jpg';
+  return {
+    blob: rendered.blob,
+    fileName: jpgName,
+    mimeType: 'image/jpeg',
+    compressed: true,
+  };
+}
+
+/**
+ * Generates a lightweight JPEG thumbnail (~640px max dimension) in the browser
+ * so photo albums and public galleries load rapidly without downloading multi-MB originals.
+ */
+export async function createImageThumbnail(file: Blob | File, maxDim = 640, quality = 0.8): Promise<Blob | null> {
+  const mime = (file.type || '').toLowerCase();
+  if (mime === 'image/svg+xml' || mime === 'image/gif') return null;
+  if (file instanceof File && !isSupportedImageFile(file)) return null;
+  const rendered = await renderBlobToJpeg(file, maxDim, quality);
+  return rendered ? rendered.blob : null;
 }
 
 /**

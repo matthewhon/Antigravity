@@ -12,6 +12,9 @@ import type {
   ExtractedCustomPage,
   ExtractedPodcastInfo,
   ExtractedSitePayload,
+  MinistriesGridColumns,
+  MinistriesImageRatio,
+  MinistriesListLayout,
   ServiceTimesMapLayout,
   SiteAddress,
   SiteAnnouncementBar,
@@ -64,6 +67,7 @@ const VALID_BLOCK_TYPES = new Set<SiteBlockType>([
   'tool_form',
   'tool_forms_directory',
   'tool_sermons',
+  'tool_youtube_live',
   'tool_youtube_featured',
   'tool_youtube_shorts',
   'tool_youtube_playlists',
@@ -869,6 +873,86 @@ export function normalizeServiceTimesMapData(raw: any): Record<string, any> {
   };
 }
 
+export const VALID_MINISTRIES_LIST_LAYOUTS = new Set<MinistriesListLayout>([
+  'theme_auto',
+  'alternating_rows',
+  'cards_grid',
+  'spotlight_grid',
+  'horizontal_cards',
+  'editorial_list',
+  'tabbed_showcase',
+]);
+
+function sanitizeSafeActionHref(raw: any): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().slice(0, 500);
+  if (!trimmed) return undefined;
+  if (/^(https?:\/\/|\/|#|mailto:|tel:)/i.test(trimmed)) return trimmed;
+  return undefined;
+}
+
+export function normalizeMinistriesGridData(raw: any): Record<string, any> {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const layout: MinistriesListLayout = VALID_MINISTRIES_LIST_LAYOUTS.has(obj.layout)
+    ? obj.layout
+    : 'theme_auto';
+  const columns: MinistriesGridColumns =
+    obj.columns === '2' || obj.columns === '3' || obj.columns === '4' || obj.columns === 'auto'
+      ? obj.columns
+      : 'auto';
+  const imageRatio: MinistriesImageRatio =
+    obj.imageRatio === '16:9' || obj.imageRatio === '4:3' || obj.imageRatio === '1:1'
+      ? obj.imageRatio
+      : '4:3';
+  const viewAllHref = sanitizeSafeActionHref(obj.viewAllHref);
+
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  const items = rawItems
+    .filter((it: any) => it && typeof it === 'object')
+    .slice(0, 30)
+    .map((it: any, idx: number) => {
+      const cleanImg =
+        typeof it.imageUrl === 'string' && /^https?:\/\//i.test(it.imageUrl.trim())
+          ? it.imageUrl.trim().slice(0, 1000)
+          : undefined;
+      const cleanCtaHref = sanitizeSafeActionHref(it.ctaHref);
+      const cleanCtaLabel =
+        typeof it.ctaLabel === 'string' && it.ctaLabel.trim()
+          ? it.ctaLabel.trim().slice(0, 60)
+          : undefined;
+      return {
+        id: typeof it.id === 'string' && it.id.trim() ? it.id.trim().slice(0, 64) : `item_${idx + 1}`,
+        name: typeof it.name === 'string' ? it.name.slice(0, 140) : '',
+        ...(typeof it.ageGroup === 'string' && it.ageGroup.trim()
+          ? { ageGroup: it.ageGroup.trim().slice(0, 80) }
+          : {}),
+        ...(typeof it.schedule === 'string' && it.schedule.trim()
+          ? { schedule: it.schedule.trim().slice(0, 120) }
+          : {}),
+        description: typeof it.description === 'string' ? it.description.slice(0, 1600) : '',
+        ...(cleanImg ? { imageUrl: cleanImg } : {}),
+        ...(it.imageFocus && typeof it.imageFocus === 'object'
+          ? { imageFocus: normalizeImageFocus(it.imageFocus) }
+          : {}),
+        ...(cleanCtaLabel ? { ctaLabel: cleanCtaLabel } : {}),
+        ...(cleanCtaHref ? { ctaHref: cleanCtaHref } : {}),
+      };
+    });
+
+  const next: Record<string, any> = {
+    ...obj,
+    layout,
+    columns,
+    showImages: obj.showImages !== false,
+    imageRatio,
+    alternateSides: obj.alternateSides !== false,
+    items,
+  };
+  if (viewAllHref) next.viewAllHref = viewAllHref;
+  else delete next.viewAllHref;
+  return next;
+}
+
 export function sanitizeImageFocusMap(raw: any): Record<string, SiteImageFocus> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const out: Record<string, SiteImageFocus> = {};
@@ -925,6 +1009,8 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
           ? normalizeCustomHtmlBlockData(b.data)
           : b.type === 'service_times_map'
           ? sanitizeBlockImageFraming(normalizeServiceTimesMapData(b.data))
+          : b.type === 'ministries_grid'
+          ? sanitizeBlockImageFraming(normalizeMinistriesGridData(b.data))
           : b.type === 'tool_pledge_campaign' && b.data && typeof b.data === 'object'
           ? sanitizeBlockImageFraming({
               ...b.data,

@@ -19,9 +19,12 @@ import {
   Move,
   ChevronLeft,
   ChevronRight,
+  ArrowUp,
+  ArrowDown,
+  Radio,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
-import { SERVICE_TIMES_MAP_LAYOUTS } from '../../constants/siteThemes';
+import { MINISTRIES_LIST_LAYOUTS, SERVICE_TIMES_MAP_LAYOUTS } from '../../constants/siteThemes';
 import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
 import {
   getBlockImageFocus,
@@ -29,10 +32,11 @@ import {
   isBannerBackgroundBlock,
   isCustomImageFocus,
   normalizeImageFocus,
+  sanitizeYoutubeChannelInput,
   supportsBlockBackgroundImage,
 } from '../../shared/siteToolHelpers';
 import { ImagePositionEditor } from './ImagePositionEditor';
-import type { SiteBlock, SiteImageFocus, SiteSermon, SiteYoutubePlaylist } from '../../types/siteBuilder';
+import type { SiteBlock, SiteImageFocus, SiteSermon, SiteYoutubeLiveStatus, SiteYoutubePlaylist } from '../../types/siteBuilder';
 
 export interface StudioToolsInventory {
   forms: Array<{ id: string; title: string; workflowNames?: string[] }>;
@@ -105,11 +109,41 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [activeItemFocusIdx, setActiveItemFocusIdx] = useState<number | null>(null);
+  const [liveCheckStatus, setLiveCheckStatus] = useState<SiteYoutubeLiveStatus | null>(null);
+  const [checkingLiveNow, setCheckingLiveNow] = useState(false);
 
   useEffect(() => {
     setActivePhotoIdx(0);
     setActiveItemFocusIdx(null);
+    setLiveCheckStatus(null);
   }, [block.id]);
+
+  const runLiveStatusTest = async (refresh = true) => {
+    setCheckingLiveNow(true);
+    try {
+      const qs = new URLSearchParams();
+      const ch = sanitizeYoutubeChannelInput(block.data?.channelUrl);
+      if (ch) qs.set('channel', ch);
+      if (refresh) qs.set('refresh', '1');
+      const queryStr = qs.toString();
+      const resp = await fetch(
+        `/api/public/site/${encodeURIComponent(churchId)}/live-status${queryStr ? `?${queryStr}` : ''}`
+      );
+      if (resp.ok) {
+        const data: SiteYoutubeLiveStatus = await resp.json();
+        setLiveCheckStatus(data);
+      }
+    } catch {
+      // ignore transient errors
+    } finally {
+      setCheckingLiveNow(false);
+    }
+  };
+
+  useEffect(() => {
+    if (block.type !== 'tool_youtube_live') return;
+    runLiveStatusTest(false);
+  }, [block.id, block.type, churchId]);
 
   useEffect(() => {
     if (block.type !== 'tool_featured_event') return;
@@ -1875,6 +1909,227 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           </div>
         )}
 
+        {block.type === 'tool_youtube_live' && (
+          <div className="space-y-3.5">
+            {/* Live Channel Detection Status & Test Button */}
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  <Radio size={13} className={liveCheckStatus?.isLive ? 'text-red-600' : 'text-slate-400'} />
+                  Live Status
+                </span>
+                <button
+                  type="button"
+                  disabled={checkingLiveNow}
+                  onClick={() => runLiveStatusTest(true)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-bold hover:border-indigo-400 transition disabled:opacity-50"
+                >
+                  <RefreshCw size={11} className={checkingLiveNow ? 'animate-spin' : ''} />
+                  {checkingLiveNow ? 'Checking…' : 'Check Now'}
+                </button>
+              </div>
+              {liveCheckStatus ? (
+                liveCheckStatus.isLive ? (
+                  <p className="text-xs font-semibold text-red-600 dark:text-red-400">
+                    ● LIVE NOW: {liveCheckStatus.liveTitle || 'Active Stream'}
+                  </p>
+                ) : liveCheckStatus.isUpcoming ? (
+                  <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                    Upcoming stream detected: {liveCheckStatus.upcomingTitle || 'Scheduled Broadcast'}
+                  </p>
+                ) : liveCheckStatus.channelId ? (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    Connected ({liveCheckStatus.channelId.slice(0, 12)}…) · Currently offline. Automatically refreshes every {block.data?.pollIntervalSec || 60}s.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
+                    No YouTube channel connected yet. Add your channel in Site Settings or enter one below.
+                  </p>
+                )
+              ) : (
+                <p className="text-[11px] text-slate-500">Checking your connected YouTube channel…</p>
+              )}
+            </div>
+
+            {/* Editor-only Preview Toggle */}
+            <label className="flex items-start gap-2 p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 text-xs font-semibold cursor-pointer text-amber-900 dark:text-amber-200">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={Boolean(block.data?.previewForceLive)}
+                onChange={e => updateData('previewForceLive', e.target.checked)}
+              />
+              <span>
+                Preview &ldquo;LIVE NOW&rdquo; player in Studio
+                <span className="block text-[10px] font-normal opacity-80">
+                  Editor preview only — never forces live on your published website.
+                </span>
+              </span>
+            </label>
+
+            <div>
+              <label className={labelCls}>When Channel Is Not Live</label>
+              <select
+                value={block.data?.offlineBehavior || 'hide'}
+                onChange={e => updateData('offlineBehavior', e.target.value)}
+                className={inputCls}
+              >
+                <option value="hide">Hide section completely until live (Recommended)</option>
+                <option value="latest_sermon">Show latest sermon replay instead</option>
+                <option value="countdown">Show countdown to next service time</option>
+                <option value="offline_message">Show custom offline message card</option>
+              </select>
+            </div>
+
+            <div>
+              <label className={labelCls}>Live Player Layout</label>
+              <select
+                value={block.data?.layout || 'cinema_player'}
+                onChange={e => updateData('layout', e.target.value)}
+                className={inputCls}
+              >
+                <option value="cinema_player">Cinema Player (Full-Width 16:9)</option>
+                <option value="player_with_chat">Player + YouTube Live Chat Sidebar</option>
+                <option value="split_live">Split Player + Welcome &amp; Action Card</option>
+              </select>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={block.data?.autoplayMuted !== false}
+                  onChange={e => updateData('autoplayMuted', e.target.checked)}
+                />
+                Autoplay muted as soon as stream is live
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(block.data?.showUpcoming)}
+                  onChange={e => updateData('showUpcoming', e.target.checked)}
+                />
+                Also show scheduled / upcoming streams before going live
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={block.data?.showLiveChatButton !== false}
+                  onChange={e => updateData('showLiveChatButton', e.target.checked)}
+                />
+                Show &ldquo;Watch on YouTube&rdquo; &amp; Live Chat buttons
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={block.data?.showViewerCount !== false}
+                  onChange={e => updateData('showViewerCount', e.target.checked)}
+                />
+                Show live viewer count (when available)
+              </label>
+            </div>
+
+            <div>
+              <label className={labelCls}>YouTube Channel Override (Optional)</label>
+              <input
+                type="text"
+                value={block.data?.channelUrl || ''}
+                onChange={e => updateData('channelUrl', e.target.value)}
+                placeholder="Blank = uses your connected church YouTube channel"
+                className={inputCls}
+              />
+              <p className="text-[10px] text-slate-500 mt-1">
+                Accepts a YouTube channel URL, <code>@handle</code>, or <code>UC...</code> ID.
+              </p>
+            </div>
+
+            <div>
+              <label className={labelCls}>Live Badge Label</label>
+              <input
+                type="text"
+                value={block.data?.liveBadgeLabel || 'LIVE NOW'}
+                onChange={e => updateData('liveBadgeLabel', e.target.value)}
+                className={inputCls}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Live Action Button</label>
+                <input
+                  type="text"
+                  value={block.data?.actionCtaLabel || ''}
+                  onChange={e => updateData('actionCtaLabel', e.target.value)}
+                  placeholder="e.g. Give Online"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Button Link</label>
+                <input
+                  type="text"
+                  value={block.data?.actionCtaHref || ''}
+                  onChange={e => updateData('actionCtaHref', e.target.value)}
+                  placeholder="/give"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            {(block.data?.offlineBehavior === 'countdown' ||
+              block.data?.offlineBehavior === 'offline_message' ||
+              block.data?.offlineBehavior === 'latest_sermon') && (
+              <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-700">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Offline Display Options
+                </p>
+                {block.data?.offlineBehavior !== 'latest_sermon' && (
+                  <>
+                    <div>
+                      <label className={labelCls}>Offline Heading</label>
+                      <input
+                        type="text"
+                        value={block.data?.offlineHeading || 'We’re Not Live Right Now'}
+                        onChange={e => updateData('offlineHeading', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Offline Message</label>
+                      <textarea
+                        rows={2}
+                        value={block.data?.offlineMessage || ''}
+                        onChange={e => updateData('offlineMessage', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                  </>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelCls}>Offline Button</label>
+                    <input
+                      type="text"
+                      value={block.data?.offlineCtaLabel || 'Watch Recent Sermons'}
+                      onChange={e => updateData('offlineCtaLabel', e.target.value)}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Offline Link</label>
+                    <input
+                      type="text"
+                      value={block.data?.offlineCtaHref || '/sermons'}
+                      onChange={e => updateData('offlineCtaHref', e.target.value)}
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {block.type === 'tool_youtube_featured' && (
           <div className="space-y-3">
             <div>
@@ -3422,6 +3677,227 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           </div>
         )}
 
+        {/* Display Layout Controls for Ministries / Item Showcase */}
+        {block.type === 'ministries_grid' && (() => {
+          const activeLayout = String(block.data?.layout || 'theme_auto');
+          const columns = String(block.data?.columns || 'auto');
+          const showImages = block.data?.showImages !== false;
+          const imageRatio = String(block.data?.imageRatio || '4:3');
+          const alternateSides = block.data?.alternateSides !== false;
+          const supportsCols =
+            activeLayout === 'theme_auto' ||
+            activeLayout === 'cards_grid' ||
+            activeLayout === 'spotlight_grid';
+          const supportsRatio =
+            showImages &&
+            (activeLayout === 'theme_auto' ||
+              activeLayout === 'cards_grid' ||
+              activeLayout === 'alternating_rows' ||
+              activeLayout === 'spotlight_grid' ||
+              activeLayout === 'tabbed_showcase');
+
+          const renderMiniLayout = (id: string) => {
+            if (id === 'alternating_rows') {
+              return (
+                <div className="w-full h-8 flex flex-col gap-1">
+                  <div className="flex-1 grid grid-cols-12 gap-1">
+                    <div className="col-span-5 rounded-xs bg-indigo-500/45" />
+                    <div className="col-span-7 rounded-xs bg-slate-200 dark:bg-slate-700" />
+                  </div>
+                  <div className="flex-1 grid grid-cols-12 gap-1">
+                    <div className="col-span-7 rounded-xs bg-slate-200 dark:bg-slate-700" />
+                    <div className="col-span-5 rounded-xs bg-indigo-500/45" />
+                  </div>
+                </div>
+              );
+            }
+            if (id === 'cards_grid') {
+              return (
+                <div className="w-full h-8 grid grid-cols-3 gap-1">
+                  {[0, 1, 2].map(n => (
+                    <div key={n} className="rounded-xs border border-slate-300 dark:border-slate-600 overflow-hidden flex flex-col">
+                      <div className="h-3.5 bg-indigo-500/40" />
+                      <div className="flex-1 bg-white dark:bg-slate-800" />
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            if (id === 'spotlight_grid') {
+              return (
+                <div className="w-full h-8 flex flex-col gap-1">
+                  <div className="h-3.5 rounded-xs bg-indigo-500/60" />
+                  <div className="flex-1 grid grid-cols-3 gap-1">
+                    <div className="rounded-xs bg-slate-200 dark:bg-slate-700" />
+                    <div className="rounded-xs bg-slate-200 dark:bg-slate-700" />
+                    <div className="rounded-xs bg-slate-200 dark:bg-slate-700" />
+                  </div>
+                </div>
+              );
+            }
+            if (id === 'horizontal_cards') {
+              return (
+                <div className="w-full h-8 grid grid-cols-2 gap-1">
+                  {[0, 1].map(n => (
+                    <div key={n} className="rounded-xs border border-slate-300 dark:border-slate-600 p-0.5 flex gap-1 items-center bg-white dark:bg-slate-800">
+                      <div className="w-3.5 h-full rounded-xs bg-indigo-500/45 shrink-0" />
+                      <div className="flex-1 space-y-0.5">
+                        <div className="h-1 bg-slate-400/70 rounded-xs" />
+                        <div className="h-1 w-2/3 bg-slate-300 dark:bg-slate-600 rounded-xs" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            if (id === 'editorial_list') {
+              return (
+                <div className="w-full h-8 flex flex-col justify-between py-1">
+                  <div className="h-px bg-slate-400 dark:bg-slate-500" />
+                  <div className="h-px bg-slate-400 dark:bg-slate-500" />
+                  <div className="h-px bg-slate-400 dark:bg-slate-500" />
+                  <div className="h-px bg-slate-400 dark:bg-slate-500" />
+                </div>
+              );
+            }
+            if (id === 'tabbed_showcase') {
+              return (
+                <div className="w-full h-8 flex flex-col gap-1">
+                  <div className="flex gap-1 h-2">
+                    <div className="w-6 rounded-xs bg-indigo-600" />
+                    <div className="w-5 rounded-xs bg-slate-300 dark:bg-slate-600" />
+                    <div className="w-5 rounded-xs bg-slate-300 dark:bg-slate-600" />
+                  </div>
+                  <div className="flex-1 rounded-xs border border-slate-300 dark:border-slate-600 grid grid-cols-12 overflow-hidden">
+                    <div className="col-span-5 bg-indigo-500/40" />
+                    <div className="col-span-7 bg-white dark:bg-slate-800" />
+                  </div>
+                </div>
+              );
+            }
+            // theme_auto
+            return (
+              <div className="w-full h-8 rounded bg-slate-100 dark:bg-slate-800/90 border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-[9px] font-bold text-slate-500 dark:text-slate-400">
+                AUTO · THEME
+              </div>
+            );
+          };
+
+          return (
+            <div className="space-y-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <label className={labelCls}>Item Display Layout</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {MINISTRIES_LIST_LAYOUTS.map(opt => {
+                    const active = activeLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('layout', opt.id)}
+                        className={`p-2 rounded-xl border text-left transition space-y-1.5 ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-1 ring-indigo-500/30'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {renderMiniLayout(opt.id)}
+                        <div>
+                          <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                          <div className="text-[9px] text-slate-500 leading-tight mt-0.5">{opt.description}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                {supportsCols && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Desktop Columns
+                    </label>
+                    <div className="grid grid-cols-4 gap-1">
+                      {(['auto', '2', '3', '4'] as const).map(col => (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => updateData('columns', col)}
+                          className={`py-1 rounded-md text-[11px] font-bold border transition ${
+                            columns === col
+                              ? 'border-indigo-500 bg-indigo-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {col === 'auto' ? 'Auto' : `${col} col`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {supportsRatio && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Photo Shape
+                    </label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['16:9', '4:3', '1:1'] as const).map(r => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => updateData('imageRatio', r)}
+                          className={`py-1 rounded-md text-[11px] font-bold border transition ${
+                            imageRatio === r
+                              ? 'border-indigo-500 bg-indigo-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {r === '16:9' ? 'Wide 16:9' : r === '4:3' ? 'Classic 4:3' : 'Square'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                  <span>Show Item Photos</span>
+                  <input
+                    type="checkbox"
+                    checked={showImages}
+                    onChange={e => updateData('showImages', e.target.checked)}
+                  />
+                </label>
+
+                {activeLayout === 'alternating_rows' && showImages && (
+                  <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                    <span>Alternate Left / Right Photos</span>
+                    <input
+                      type="checkbox"
+                      checked={alternateSides}
+                      onChange={e => updateData('alternateSides', e.target.checked)}
+                    />
+                  </label>
+                )}
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                    Optional Header Link (View All)
+                  </label>
+                  <input
+                    type="text"
+                    value={block.data?.viewAllHref || ''}
+                    onChange={e => updateData('viewAllHref', e.target.value)}
+                    placeholder="Leave blank or e.g. /groups"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* List Editors for Ministries, Staff, Beliefs */}
         {(block.type === 'ministries_grid' || block.type === 'staff_grid' || block.type === 'beliefs_accordion') && (
           <div className="space-y-2.5">
@@ -3432,7 +3908,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 onClick={() => {
                   const items = Array.isArray(block.data?.items) ? [...block.data.items] : [];
                   if (block.type === 'ministries_grid') {
-                    items.push({ id: `min_${Date.now()}`, name: 'New Ministry', ageGroup: '', description: '' });
+                    items.push({ id: `min_${Date.now()}`, name: 'New Item', ageGroup: '', schedule: '', description: '' });
                   } else if (block.type === 'staff_grid') {
                     items.push({ id: `stf_${Date.now()}`, name: 'Team Member', role: 'Ministry Leader', bio: '' });
                   } else {
@@ -3445,14 +3921,34 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 <Plus size={12} /> Add Item
               </button>
             </div>
-            {(block.data?.items || []).map((item: any, idx: number) => (
+            {(block.data?.items || []).map((item: any, idx: number) => {
+              const allItems: any[] = block.data?.items || [];
+              const isSpotlightLead =
+                block.type === 'ministries_grid' &&
+                block.data?.layout === 'spotlight_grid' &&
+                idx === 0;
+              const moveItem = (dir: -1 | 1) => {
+                const target = idx + dir;
+                if (target < 0 || target >= allItems.length) return;
+                const next = [...allItems];
+                const [moved] = next.splice(idx, 1);
+                next.splice(target, 0, moved);
+                updateData('items', next);
+                if (activeItemFocusIdx === idx) setActiveItemFocusIdx(target);
+              };
+              return (
               <div key={item.id || idx} className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 space-y-1.5">
+                {isSpotlightLead && (
+                  <div className="text-[9px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    ★ Featured Spotlight Item
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-1">
                   <input
                     type="text"
                     value={item.name ?? item.title ?? ''}
                     onChange={e => {
-                      const next = [...(block.data?.items || [])];
+                      const next = [...allItems];
                       next[idx] = {
                         ...item,
                         ...(block.type === 'beliefs_accordion' ? { title: e.target.value } : { name: e.target.value }),
@@ -3461,12 +3957,34 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                     }}
                     className={`${inputCls} font-semibold`}
                   />
+                  {allItems.length > 1 && (
+                    <div className="flex items-center shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveItem(-1)}
+                        title="Move up"
+                        className="p-1 text-slate-400 hover:text-indigo-500 disabled:opacity-30"
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === allItems.length - 1}
+                        onClick={() => moveItem(1)}
+                        title="Move down"
+                        className="p-1 text-slate-400 hover:text-indigo-500 disabled:opacity-30"
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
                       updateData(
                         'items',
-                        (block.data?.items || []).filter((_: any, i: number) => i !== idx)
+                        allItems.filter((_: any, i: number) => i !== idx)
                       )
                     }
                     className="p-1 text-slate-400 hover:text-red-500"
@@ -3479,7 +3997,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                     type="text"
                     value={item.role || ''}
                     onChange={e => {
-                      const next = [...(block.data?.items || [])];
+                      const next = [...allItems];
                       next[idx] = { ...item, role: e.target.value };
                       updateData('items', next);
                     }}
@@ -3488,23 +4006,36 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   />
                 )}
                 {block.type === 'ministries_grid' && (
-                  <input
-                    type="text"
-                    value={item.ageGroup || ''}
-                    onChange={e => {
-                      const next = [...(block.data?.items || [])];
-                      next[idx] = { ...item, ageGroup: e.target.value };
-                      updateData('items', next);
-                    }}
-                    placeholder="Age / Grade (e.g. 7th–12th Grade)"
-                    className={inputCls}
-                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={item.ageGroup || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, ageGroup: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Badge / Group (optional)"
+                      className={inputCls}
+                    />
+                    <input
+                      type="text"
+                      value={item.schedule || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, schedule: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Schedule / Area (optional)"
+                      className={inputCls}
+                    />
+                  </div>
                 )}
                 <textarea
                   rows={2}
                   value={item.description ?? item.body ?? item.bio ?? ''}
                   onChange={e => {
-                    const next = [...(block.data?.items || [])];
+                    const next = [...allItems];
                     const key = block.type === 'beliefs_accordion' ? 'body' : block.type === 'staff_grid' ? 'bio' : 'description';
                     next[idx] = { ...item, [key]: e.target.value };
                     updateData('items', next);
@@ -3512,6 +4043,32 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   placeholder="Description..."
                   className={inputCls}
                 />
+                {block.type === 'ministries_grid' && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={item.ctaLabel || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, ctaLabel: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Button label (optional)"
+                      className={inputCls}
+                    />
+                    <input
+                      type="text"
+                      value={item.ctaHref || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, ctaHref: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Link (/contact or https://...)"
+                      className={inputCls}
+                    />
+                  </div>
+                )}
                 {(block.type === 'ministries_grid' || block.type === 'staff_grid') && (
                   <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/80 space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -3561,7 +4118,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                             type="button"
                             title="Remove photo"
                             onClick={() => {
-                              const next = [...(block.data?.items || [])];
+                              const next = [...allItems];
                               next[idx] = { ...item, imageUrl: '', imageFocus: undefined };
                               updateData('items', next);
                               if (activeItemFocusIdx === idx) setActiveItemFocusIdx(null);
@@ -3582,7 +4139,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                         compact
                         label="Drag to frame photo"
                         onChange={nextFocus => {
-                          const next = [...(block.data?.items || [])];
+                          const next = [...allItems];
                           next[idx] = { ...item, imageFocus: nextFocus };
                           updateData('items', next);
                         }}
@@ -3591,7 +4148,8 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

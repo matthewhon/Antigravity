@@ -25,7 +25,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 // transparently use the Admin SDK when running on the Node.js server instead of the unauthenticated Web SDK.
 (globalThis as any).__getAdminFirestoreDb = getDb;
 (globalThis as any).__adminFieldValue = FieldValue;
-import { requireAuth, requireSystemAdmin, requireChurchMember } from './backend/authMiddleware';
+import { requireAuth, requireSystemAdmin, requireChurchMember, requireChurchRole } from './backend/authMiddleware';
 import { generateBillingReport } from './backend/billingReportService';
 import { handleGeminiProxy } from './backend/geminiProxy';
 import { handleCampaignWriter } from './backend/campaignWriter';
@@ -69,6 +69,12 @@ import { handleUploadVoiceAudio, handleGenerateVoiceAudio } from './backend/voic
 import { handleInboundSms } from './backend/smsInbound';
 import { fetchSignalWireMedia } from './backend/signalwireClient';
 import { sendIndividual, sendBulk } from './backend/smsSend';
+import {
+    handleDeleteConversation,
+    handleBlockNumber,
+    handleUnblockNumber,
+    handleListBlockedNumbers,
+} from './backend/smsModeration';
 import { handleStatusCallback } from './backend/smsWebhookStatus';
 import { startSmsCampaignScheduler } from './backend/smsCampaignScheduler';
 import { startServicesReminderScheduler, runServicesReminderScanner } from './backend/servicesReminderScheduler';
@@ -547,7 +553,7 @@ async function startServer() {
     app.get('/api/public/events/:churchId', getPublicEvents);
     app.get('/api/public/forms/:churchId', getPublicForms);
     app.get('/api/public/featured-event/:churchId', getFeaturedEvent);
-    app.post('/api/public/featured-event/:churchId', express.json(), setFeaturedEvent);
+    app.post('/api/public/featured-event/:churchId', express.json(), requireChurchRole('Website'), setFeaturedEvent);
     app.get('/api/public/pledge-campaigns/:churchId', getPublicPledgeCampaigns);
     app.get('/api/public/pledge-campaign/:churchId/:campaignId', getPublicPledgeCampaign);
     app.post('/api/public/pledge-campaign/:churchId/:campaignId/pledge', express.json(), submitPublicPledge);
@@ -674,7 +680,19 @@ async function startServer() {
 
     // Public Guest Photo Uploads (no auth — validated by album guestUploadToken)
     app.get('/api/public/album-upload/:token', getPublicAlbumUploadInfo);
-    app.post('/api/public/album-upload/:token/upload', express.json({ limit: '25mb' }), uploadGuestPhoto);
+    app.post(
+      '/api/public/album-upload/:token/upload',
+      express.json({ limit: '30mb' }),
+      (err: any, _req: any, res: any, next: any) => {
+        if (err?.type === 'entity.too.large' || err?.status === 413) {
+          return res.status(413).json({
+            error: 'Photo file is too large (max 22 MB). Please try a smaller image.',
+          });
+        }
+        return next(err);
+      },
+      uploadGuestPhoto
+    );
 
     // Public Shareable Photo Galleries (no auth — validated by album publicGalleryToken)
     app.get('/api/public/gallery/:token', getPublicGallery);
@@ -728,6 +746,12 @@ async function startServer() {
     // Sending
     app.post('/api/messaging/send-individual', express.json(), sendIndividual);
     app.post('/api/messaging/send-bulk', express.json(), sendBulk);
+
+    // Spam moderation: delete message threads & manage church-wide blocked numbers
+    app.post('/api/messaging/delete-conversation', express.json(), requireChurchMember, handleDeleteConversation);
+    app.post('/api/messaging/block-number', express.json(), requireChurchMember, handleBlockNumber);
+    app.post('/api/messaging/unblock-number', express.json(), requireChurchMember, handleUnblockNumber);
+    app.get('/api/messaging/blocked-numbers', requireChurchMember, handleListBlockedNumbers);
 
     // Notify assignee when an SMS conversation thread is assigned to them
     app.post('/api/messaging/notify-assignment', express.json(), requireChurchMember, async (req: any, res: any) => {
@@ -2158,6 +2182,7 @@ Return ONLY the JSON object, no markdown, no explanation:`;
           'sms_messages',
           'sms_keywords',
           'smsNumbers',
+          'smsBlockedNumbers',
           'polls',
           'poll_responses',
           'notes',

@@ -21,7 +21,7 @@ import {
     Inbox, BarChart3, Copy, Zap, MessageCircle, TrendingUp, TrendingDown,
     Activity, DollarSign, UserX, Edit3, UserCheck, List, Layers,
     Smile, Image as ImageIcon, Link, Sparkles, ChevronRight, RotateCcw, Contact,
-    Mail, Tag, Filter, Hash, Upload, ExternalLink, GitBranch, Info, ShieldCheck, Shield, Globe2, PlusCircle, Lock, Unlock, ListPlus, Tv2, FileText
+    Mail, Tag, Filter, Hash, Upload, ExternalLink, GitBranch, Info, ShieldCheck, Shield, Globe2, PlusCircle, Lock, Unlock, ListPlus, Tv2, FileText, Ban, MoreVertical
 } from 'lucide-react';
 import { BroadcastPermissionsTab } from './BroadcastPermissionsTab';
 import { FileManager } from './FileManager';
@@ -34,6 +34,18 @@ import { isRendered, useBackHandler } from '../ui/backButton';
 import { useVoice } from '../contexts/VoiceContext';
 import { VoiceDialerView } from './VoiceDialerView';
 import { AssignThreadSheet } from './AssignThreadSheet';
+import {
+    ThreadActionsSheet,
+    DeleteThreadConfirmSheet,
+    BlockNumberConfirmSheet,
+    BlockedNumbersSheet,
+} from './ThreadModerationSheets';
+import { useBlockedNumbers } from '../hooks/useBlockedNumbers';
+import {
+    deleteConversationThread,
+    blockPhoneNumber,
+    unblockPhoneNumber,
+} from '../services/smsModerationService';
 import { hasMessagingAccess } from '../services/chatPermissions';
 import { useTwilioNumbers, canUserSeeNumber, canUserUseFeature } from '../hooks/useTwilioNumbers';
 
@@ -2934,6 +2946,14 @@ const SmsInbox: React.FC<{
     const [churchUsers, setChurchUsers] = useState<User[]>([]);
     const [loadingUsers, setLoadingUsers] = useState(false);
 
+    // Spam moderation: block numbers & delete message threads
+    const { blockedNumbers, isPhoneBlocked, loading: blockedNumbersLoading } = useBlockedNumbers(churchId);
+    const [showBlockedNumbers, setShowBlockedNumbers] = useState(false);
+    const [actionsConv, setActionsConv] = useState<SmsConversation | null>(null);
+    const [deletingConv, setDeletingConv] = useState<SmsConversation | null>(null);
+    const [blockingConv, setBlockingConv] = useState<SmsConversation | null>(null);
+    const [moderationBusy, setModerationBusy] = useState(false);
+
     useEffect(() => {
         let active = true;
         setLoadingUsers(true);
@@ -3051,6 +3071,7 @@ const SmsInbox: React.FC<{
                         updatedActive.assignedTo !== prev.assignedTo ||
                         updatedActive.assignedToName !== prev.assignedToName ||
                         updatedActive.isOptedOut !== prev.isOptedOut ||
+                        Boolean(updatedActive.isBlocked) !== Boolean(prev.isBlocked) ||
                         tagsChanged
                     ) {
                         setActiveConv(curr => curr ? {
@@ -3061,6 +3082,7 @@ const SmsInbox: React.FC<{
                             assignedBy: updatedActive.assignedBy ?? null,
                             tags: updatedActive.tags || [],
                             isOptedOut: updatedActive.isOptedOut,
+                            isBlocked: updatedActive.isBlocked,
                         } : curr);
                     }
                 }
@@ -3485,6 +3507,86 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
         }
     };
 
+    const removeDeletedConversationsLocally = useCallback((deletedIds: string[]) => {
+        if (!deletedIds.length) return;
+        const idSet = new Set(deletedIds);
+        setConversations(prev => prev.filter(c => !idSet.has(c.id)));
+        setSearchedConversations(prev => prev.filter(c => !idSet.has(c.id)));
+        if (activeConvRef.current && idSet.has(activeConvRef.current.id)) {
+            if (isPhone && inboxStackRef.current) inboxStackRef.current.back();
+            else setActiveConv(null);
+        }
+    }, [isPhone]);
+
+    const handleConfirmDeleteThread = async ({ alsoBlock }: { alsoBlock: boolean }) => {
+        if (!deletingConv || moderationBusy) return;
+        const target = deletingConv;
+        setModerationBusy(true);
+        try {
+            if (alsoBlock) {
+                const { deletedConversationIds } = await blockPhoneNumber({
+                    churchId,
+                    phoneNumber: target.phoneNumber,
+                    personName: target.personName ?? null,
+                    reason: 'Spam',
+                    deleteConversationId: target.id,
+                });
+                removeDeletedConversationsLocally(deletedConversationIds.length ? deletedConversationIds : [target.id]);
+                showInboxToast(`Blocked ${formatPhone(target.phoneNumber)} and deleted thread`, 'success');
+            } else {
+                await deleteConversationThread(churchId, target.id);
+                removeDeletedConversationsLocally([target.id]);
+                showInboxToast('Message thread deleted', 'success');
+            }
+            setDeletingConv(null);
+        } catch (err: any) {
+            showInboxToast(err?.message || 'Failed to delete thread', 'error');
+        } finally {
+            setModerationBusy(false);
+        }
+    };
+
+    const handleConfirmBlockNumber = async ({ deleteThread, reason }: { deleteThread: boolean; reason: string }) => {
+        if (!blockingConv || moderationBusy) return;
+        const target = blockingConv;
+        setModerationBusy(true);
+        try {
+            const { deletedConversationIds } = await blockPhoneNumber({
+                churchId,
+                phoneNumber: target.phoneNumber,
+                personName: target.personName ?? null,
+                reason: reason.trim() || null,
+                deleteConversationId: deleteThread ? target.id : null,
+            });
+            if (deleteThread) {
+                removeDeletedConversationsLocally(deletedConversationIds.length ? deletedConversationIds : [target.id]);
+                showInboxToast(`Blocked ${formatPhone(target.phoneNumber)} and deleted thread`, 'success');
+            } else {
+                setActiveConv(curr => curr && curr.id === target.id ? { ...curr, isBlocked: true } : curr);
+                showInboxToast(`Blocked ${formatPhone(target.phoneNumber)}`, 'success');
+            }
+            setBlockingConv(null);
+        } catch (err: any) {
+            showInboxToast(err?.message || 'Failed to block number', 'error');
+        } finally {
+            setModerationBusy(false);
+        }
+    };
+
+    const handleUnblockConversation = async (conv: SmsConversation) => {
+        if (moderationBusy) return;
+        setModerationBusy(true);
+        try {
+            await unblockPhoneNumber(churchId, conv.phoneNumber);
+            setActiveConv(curr => curr && curr.id === conv.id ? { ...curr, isBlocked: false } : curr);
+            showInboxToast(`Unblocked ${formatPhone(conv.phoneNumber)}`, 'success');
+        } catch (err: any) {
+            showInboxToast(err?.message || 'Failed to unblock number', 'error');
+        } finally {
+            setModerationBusy(false);
+        }
+    };
+
     const handleSidebarScroll = (e: React.UIEvent<HTMLDivElement>) => {
         if (conversations.length < limitCount) return;
         const target = e.currentTarget;
@@ -3713,6 +3815,46 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                 onClose={() => setAssigningConv(null)}
             />
 
+            {/* Thread Actions (Block / Delete) bottom sheet */}
+            <ThreadActionsSheet
+                open={!!actionsConv}
+                conversation={actionsConv}
+                isBlocked={Boolean(actionsConv && (actionsConv.isBlocked || isPhoneBlocked(actionsConv.phoneNumber)))}
+                onRequestBlock={conv => setBlockingConv(conv)}
+                onRequestUnblock={conv => handleUnblockConversation(conv)}
+                onRequestDelete={conv => setDeletingConv(conv)}
+                onClose={() => setActionsConv(null)}
+            />
+
+            {/* Delete Thread confirmation sheet */}
+            <DeleteThreadConfirmSheet
+                open={!!deletingConv}
+                conversation={deletingConv}
+                isAlreadyBlocked={Boolean(deletingConv && (deletingConv.isBlocked || isPhoneBlocked(deletingConv.phoneNumber)))}
+                busy={moderationBusy}
+                onConfirm={handleConfirmDeleteThread}
+                onClose={() => { if (!moderationBusy) setDeletingConv(null); }}
+            />
+
+            {/* Block Number confirmation sheet */}
+            <BlockNumberConfirmSheet
+                open={!!blockingConv}
+                conversation={blockingConv}
+                busy={moderationBusy}
+                onConfirm={handleConfirmBlockNumber}
+                onClose={() => { if (!moderationBusy) setBlockingConv(null); }}
+            />
+
+            {/* Blocked Numbers manager sheet */}
+            <BlockedNumbersSheet
+                open={showBlockedNumbers}
+                churchId={churchId}
+                blockedNumbers={blockedNumbers}
+                loading={blockedNumbersLoading}
+                onClose={() => setShowBlockedNumbers(false)}
+                onNotify={showInboxToast}
+            />
+
             {/* Conversation list */}
             <PhoneStackPanes
                 ref={inboxStackRef}
@@ -3728,6 +3870,24 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                             <Inbox size={16} className="text-violet-500" /> Inbox
                         </h2>
                         <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => setShowBlockedNumbers(true)}
+                                aria-label={`Blocked numbers${blockedNumbers.length > 0 ? ` (${blockedNumbers.length})` : ''}`}
+                                title="Blocked Numbers"
+                                className={`relative w-8 h-8 flex items-center justify-center rounded-xl border transition ${
+                                    blockedNumbers.length > 0
+                                        ? 'bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-900/40'
+                                        : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-rose-300 hover:text-rose-600'
+                                }`}
+                            >
+                                <Ban size={14} />
+                                {blockedNumbers.length > 0 && (
+                                    <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center leading-none">
+                                        {blockedNumbers.length > 99 ? '99+' : blockedNumbers.length}
+                                    </span>
+                                )}
+                            </button>
                             <button
                                 type="button"
                                 onClick={() => {
@@ -3908,6 +4068,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                     {filtered.map(conv => {
                         const isUnread = (conv.unreadCount || 0) > 0;
                         const isActive = activeConv?.id === conv.id;
+                        const isConvBlocked = Boolean(conv.isBlocked || isPhoneBlocked(conv.phoneNumber));
                         const convTags = tags.filter(t => (conv.tags || []).includes(t.id) && (t.name !== 'Needs Prayer' || conv.lastMessageDirection === 'inbound'));
                         const prayerTagOnConv = tags.find(t => t.name === 'Needs Prayer' && (conv.tags || []).includes(t.id));
                         const assigneeLabel = getAssigneeLabel(conv);
@@ -3936,6 +4097,13 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                                 icon: <span className="text-[17px] leading-none">🙏</span>,
                                 onClick: () => handleToggleConvTag(conv, prayerTagOnConv.id),
                             }] : []),
+                            {
+                                key: 'delete',
+                                label: 'Delete',
+                                colorClass: 'bg-rose-600',
+                                icon: <Trash2 size={18} />,
+                                onClick: () => setDeletingConv(conv),
+                            },
                         ];
                         return (
                             <SwipeRow key={conv.id} trailing={rowActions} onTap={() => openConversation(conv)}>
@@ -4006,6 +4174,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                                             </span>
                                         )}
                                         {conv.isOptedOut && <span className="text-[9px] text-red-500 font-bold">OPT-OUT</span>}
+                                        {isConvBlocked && <span className="text-[9px] text-rose-600 dark:text-rose-400 font-bold">BLOCKED</span>}
                                     </div>
                                 </div>
                             </button>
@@ -4016,7 +4185,9 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
             </div>
 
             {/* Message thread */}
-            {activeConv ? (
+            {activeConv ? (() => {
+                const isActiveBlocked = Boolean(activeConv.isBlocked || isPhoneBlocked(activeConv.phoneNumber));
+                return (
                 <div className={`flex-1 flex flex-col min-h-0 overflow-hidden ${!activeConv ? 'hidden md:flex' : 'flex'}`}>
                     {/* Thread header */}
                     <div className="shrink-0 px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
@@ -4049,11 +4220,23 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                             {activeConv.isOptedOut && (
                                 <span className="shrink-0 text-[10px] font-bold text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-full px-2 py-0.5">OPTED OUT</span>
                             )}
+                            {isActiveBlocked && (
+                                <span className="shrink-0 text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-800 rounded-full px-2 py-0.5">BLOCKED</span>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setActionsConv(activeConv)}
+                                aria-label="Thread options: block number or delete thread"
+                                title="Block number or delete thread"
+                                className="shrink-0 p-1.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-white transition"
+                            >
+                                <MoreVertical size={18} />
+                            </button>
                         </div>
 
                         {/* Actions & tags row */}
                         <div className="flex items-center gap-1.5 flex-wrap pl-1 md:pl-0 md:justify-end">
-                            {voiceAddonEnabled && (activeNumber as any)?.voiceEnabled && (
+                            {voiceAddonEnabled && (activeNumber as any)?.voiceEnabled && !isActiveBlocked && (
                                 <button
                                     onClick={async () => {
                                         if (voice.status !== 'ready') {
@@ -4284,7 +4467,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                     {/* Reply box */}
                     <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
                         {/* AI Suggested Replies panel */}
-                        {smsAgentEnabled && userCanUseAiAgent && !activeConv.isOptedOut && aiSuggestions.length > 0 && (
+                        {smsAgentEnabled && userCanUseAiAgent && !activeConv.isOptedOut && !isActiveBlocked && aiSuggestions.length > 0 && (
                             <div className="mb-3 space-y-2">
                                 <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-violet-500">
                                     <Sparkles size={10} /> AI Suggested Replies
@@ -4326,7 +4509,22 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                                 ))}
                             </div>
                         )}
-                        {activeConv.isOptedOut ? (
+                        {isActiveBlocked ? (
+                            <div className="flex items-center justify-between gap-3 text-xs text-rose-600 dark:text-rose-300 font-semibold p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <Ban size={14} className="shrink-0" />
+                                    <span>This number is blocked. Incoming texts and calls are blocked.</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={moderationBusy}
+                                    onClick={() => handleUnblockConversation(activeConv)}
+                                    className="shrink-0 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-300 border border-rose-300 dark:border-rose-700 hover:bg-rose-100 dark:hover:bg-rose-900/40 font-bold transition disabled:opacity-50"
+                                >
+                                    Unblock
+                                </button>
+                            </div>
+                        ) : activeConv.isOptedOut ? (
                             <div className="flex items-center gap-2 text-xs text-red-500 font-semibold p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl">
                                 <AlertTriangle size={13} /> This contact has opted out. You cannot send them messages.
                             </div>
@@ -4486,7 +4684,8 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                         )}
                     </div>
                 </div>
-            ) : (
+                );
+            })() : (
                 <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
                     <MessageSquare size={48} className="mb-3 opacity-20" />
                     <p className="font-semibold">Select a conversation</p>

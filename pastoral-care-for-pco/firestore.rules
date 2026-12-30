@@ -12,6 +12,12 @@ rules_version = '2';
 //   editedAt, isAiResponse, reactions, widget, pushNotifiedAt (server-only)
 // - smsConversations/{conversationId}: churchId, personId, phoneNumber, updatedAt
 //   - messages/{messageId}, aiSuggestions/{suggestionId}
+// - smsBlockedNumbers/{docId}: id (${churchId}_${digits}), churchId (string),
+//   phoneNumber (E.164 string), personName (optional string|null),
+//   reason (optional string|null), blockedAt (number),
+//   blockedBy (optional string|null), blockedByName (optional string|null),
+//   blockedCount (optional number), lastBlockedAt (optional number|null)
+//   (server-only writes via Admin SDK; church-scoped Messaging/Admin read)
 // - voiceCalls/{callSid}: churchId, smsNumberId, personId, direction, from, to,
 //   status, durationSec, recordingUrl, handledByUserId, createdAt, endedAt (server-only)
 // - group_attendance_sessions/{sessionId}: churchId, leaderPersonId, leaderPhone,
@@ -63,6 +69,9 @@ rules_version = '2';
 // - site_preview_tokens/{token}: churchId, updatedAt (server-only via Admin SDK)
 // - site_inquiries/{inquiryId}: id, churchId, purpose, name, email, phone, plannedDate,
 //   notes, status, createdAt (server-only writes via Admin SDK; church-scoped staff read)
+// - website_widget_presets/{docId}: churchId (string, max 128), name (string, max 200),
+//   config (map, max 100 keys), createdAt (immutable string|number|timestamp)
+//   (church-scoped Website/Admin CRUD)
 // - Tenant-scoped collections: all include `churchId` (string)
 // ===============================================================
 
@@ -129,6 +138,22 @@ service cloud.firestore {
 
     function hasPastoralCareRole() {
       return isPastor() || hasRole('Pastoral Care');
+    }
+
+    function hasMessagingRole() {
+      return isAuthenticated() && (isChurchAdmin() || hasRole('Messaging'));
+    }
+
+    function hasWebsiteRole() {
+      return isAuthenticated() && (isChurchAdmin() || hasRole('Website'));
+    }
+
+    function isOwnChurchBlockedDocId(docId, cid) {
+      return cid is string &&
+        cid.size() > 0 &&
+        docId.size() > cid.size() + 1 &&
+        docId[0 : cid.size() + 1] == cid + '_' &&
+        docId[cid.size() + 1 : docId.size()].matches('^[0-9]+$');
     }
 
     function isSameChurch(churchId) {
@@ -338,6 +363,19 @@ service cloud.firestore {
         data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
         ((data.createdAt is number && data.createdAt > 0) || data.createdAt is timestamp) &&
         ((data.updatedAt is number && data.updatedAt > 0) || data.updatedAt is timestamp);
+    }
+
+    function isValidWebsiteWidgetPreset(data) {
+      return data.keys().hasOnly(['churchId', 'name', 'config', 'createdAt']) &&
+        data.keys().hasAll(['churchId', 'name', 'config', 'createdAt']) &&
+        data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.config is map && data.config.size() <= 100 &&
+        (
+          (data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64) ||
+          (data.createdAt is number && data.createdAt > 0) ||
+          data.createdAt is timestamp
+        );
     }
 
     // ===============================================================
@@ -925,6 +963,21 @@ service cloud.firestore {
       allow update: if isDocInUserChurch() && churchIdNotModified();
     }
 
+    match /smsBlockedNumbers/{docId} {
+      // Writes managed exclusively by Express backend via Firebase Admin SDK
+      // (/api/messaging/block-number and /api/messaging/unblock-number)
+      allow get: if hasMessagingRole() && (
+        isSystemAdmin() ||
+        (resource != null && ('churchId' in resource.data) && isSameChurch(resource.data.churchId)) ||
+        (resource == null && userExists() && ('churchId' in userDoc()) && isOwnChurchBlockedDocId(docId, userDoc().churchId))
+      );
+      allow list: if hasMessagingRole() && (
+        isSystemAdmin() ||
+        (('churchId' in resource.data) && isSameChurch(resource.data.churchId))
+      );
+      allow write: if false;
+    }
+
     match /smsNumbers/{docId} {
       allow read, delete: if isDocInUserChurch();
       allow create: if isNewDocInUserChurch();
@@ -1013,6 +1066,19 @@ service cloud.firestore {
     // ===============================================================
     // AI Church Website Builder & Multi-Tenant Publishing (Admin SDK)
     // ===============================================================
+    match /website_widget_presets/{docId} {
+      allow read: if hasWebsiteRole() && isDocInUserChurch();
+      allow create: if hasWebsiteRole() &&
+        isNewDocInUserChurch() &&
+        isValidWebsiteWidgetPreset(request.resource.data);
+      allow update: if hasWebsiteRole() &&
+        isDocInUserChurch() &&
+        churchIdNotModified() &&
+        isValidWebsiteWidgetPreset(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if hasWebsiteRole() && isDocInUserChurch();
+    }
+
     match /church_sites/{churchId} {
       // Managed exclusively by Express backend via Firebase Admin SDK
       allow read, write: if false;

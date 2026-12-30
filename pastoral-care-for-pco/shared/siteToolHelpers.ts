@@ -13,6 +13,8 @@ import type {
   SiteBlockType,
   SiteImageFocus,
   SiteServiceTime,
+  YoutubeLiveLayout,
+  YoutubeLiveOfflineBehavior,
 } from '../types/siteBuilder';
 
 export interface ParsedPodcastEpisode {
@@ -216,6 +218,20 @@ export function computeNextServiceOccurrence(
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => a.targetDate.getTime() - b.targetDate.getTime());
   return candidates[0];
+}
+
+export function formatCountdownParts(
+  targetMs: number,
+  nowMs: number
+): { days: number; hours: number; mins: number; secs: number } | null {
+  const diff = targetMs - nowMs;
+  if (diff <= 0) return null;
+  const totalSec = Math.floor(diff / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return { days, hours, mins, secs };
 }
 
 export function isAnnouncementBarActive(bar?: SiteAnnouncementBar | null, now: Date = new Date()): boolean {
@@ -744,4 +760,125 @@ export function resolvePledgeCampaignDisplayConfig(
     primaryPctStr,
     primaryLabel,
   };
+}
+
+export interface NormalizedYoutubeLiveConfig {
+  channelUrl: string;
+  layout: YoutubeLiveLayout;
+  offlineBehavior: YoutubeLiveOfflineBehavior;
+  showUpcoming: boolean;
+  autoplayMuted: boolean;
+  showLiveChatButton: boolean;
+  showViewerCount: boolean;
+  liveBadgeLabel: string;
+  offlineHeading: string;
+  offlineMessage: string;
+  offlineCtaLabel: string;
+  offlineCtaHref: string;
+  actionCtaLabel: string;
+  actionCtaHref: string;
+  pollIntervalSec: number;
+}
+
+/**
+ * Accepts only a safe YouTube channel ID (`UC...`), `@handle`, or youtube.com channel URL.
+ * Rejects arbitrary external URLs to prevent SSRF when passed to the live-status API.
+ */
+export function sanitizeYoutubeChannelInput(raw?: string): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+
+  const directId = clean.match(/^(UC[A-Za-z0-9_-]{22})$/);
+  if (directId) return directId[1];
+
+  const directHandle = clean.match(/^@([A-Za-z0-9_.-]{2,60})$/);
+  if (directHandle) return `@${directHandle[1]}`;
+
+  try {
+    const u = new URL(/^https?:\/\//i.test(clean) ? clean : `https://${clean}`);
+    const host = u.hostname.toLowerCase();
+    if (!/(^|\.)(youtube\.com|youtu\.be)$/.test(host)) return '';
+
+    const chMatch = u.pathname.match(/\/channel\/(UC[A-Za-z0-9_-]{22})/i);
+    if (chMatch) return chMatch[1];
+
+    const hMatch = u.pathname.match(/\/@([A-Za-z0-9_.-]{2,60})/i);
+    if (hMatch) return `@${hMatch[1]}`;
+
+    const customMatch = u.pathname.match(/^\/(?:c|user)\/([A-Za-z0-9_.-]{2,60})/i);
+    if (customMatch) return `https://www.youtube.com${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function normalizeYoutubeLiveBlockData(raw?: Record<string, any> | null): NormalizedYoutubeLiveConfig {
+  const d = raw && typeof raw === 'object' ? raw : {};
+  const layout: YoutubeLiveLayout =
+    d.layout === 'player_with_chat' || d.layout === 'split_live' ? d.layout : 'cinema_player';
+  const offlineBehavior: YoutubeLiveOfflineBehavior =
+    d.offlineBehavior === 'latest_sermon' ||
+    d.offlineBehavior === 'countdown' ||
+    d.offlineBehavior === 'offline_message'
+      ? d.offlineBehavior
+      : 'hide';
+  const rawPoll = Number(d.pollIntervalSec);
+  const pollIntervalSec = Number.isFinite(rawPoll)
+    ? Math.max(30, Math.min(300, Math.round(rawPoll)))
+    : 60;
+
+  return {
+    channelUrl: String(d.channelUrl || '').trim(),
+    layout,
+    offlineBehavior,
+    showUpcoming: Boolean(d.showUpcoming),
+    autoplayMuted: d.autoplayMuted !== false,
+    showLiveChatButton: d.showLiveChatButton !== false,
+    showViewerCount: d.showViewerCount !== false,
+    liveBadgeLabel: String(d.liveBadgeLabel || 'LIVE NOW').trim().slice(0, 40) || 'LIVE NOW',
+    offlineHeading:
+      String(d.offlineHeading || 'We’re Not Live Right Now').trim().slice(0, 140) ||
+      'We’re Not Live Right Now',
+    offlineMessage:
+      String(
+        d.offlineMessage ||
+          'Our live worship broadcast appears here automatically whenever we go live on YouTube.'
+      )
+        .trim()
+        .slice(0, 320),
+    offlineCtaLabel:
+      String(d.offlineCtaLabel || 'Watch Recent Sermons').trim().slice(0, 60) ||
+      'Watch Recent Sermons',
+    offlineCtaHref: String(d.offlineCtaHref || '/sermons').trim() || '/sermons',
+    actionCtaLabel: String(d.actionCtaLabel || '').trim().slice(0, 60),
+    actionCtaHref: String(d.actionCtaHref || '').trim(),
+    pollIntervalSec,
+  };
+}
+
+export function buildYoutubeLiveEmbedUrl(
+  videoId: string,
+  options: { autoplay?: boolean; muted?: boolean; useStandardDomain?: boolean } = {}
+): string {
+  const clean = String(videoId || '').trim();
+  if (!/^[A-Za-z0-9_-]{11}$/.test(clean)) return '';
+  const host = options.useStandardDomain ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com';
+  const params = new URLSearchParams({
+    rel: '0',
+    modestbranding: '1',
+    playsinline: '1',
+  });
+  if (options.autoplay) {
+    params.set('autoplay', '1');
+    if (options.muted) params.set('mute', '1');
+  }
+  return `${host}/embed/${encodeURIComponent(clean)}?${params.toString()}`;
+}
+
+export function buildYoutubeLiveChatUrl(videoId: string, embedDomain?: string): string {
+  const clean = String(videoId || '').trim();
+  const domain = String(embedDomain || '').trim().toLowerCase().replace(/:\d+$/, '');
+  if (!/^[A-Za-z0-9_-]{11}$/.test(clean) || !domain || !/^[a-z0-9.-]+$/.test(domain)) return '';
+  return `https://www.youtube.com/live_chat?v=${encodeURIComponent(clean)}&embed_domain=${encodeURIComponent(domain)}`;
 }

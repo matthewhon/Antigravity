@@ -1604,6 +1604,232 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
 
     case 'ministries_grid': {
       const items = Array.isArray(block.data?.items) ? block.data.items : [];
+      const layout = String(block.data?.layout || 'theme_auto');
+      const colsPref = String(block.data?.columns || 'auto');
+      const showImages = block.data?.showImages !== false;
+      const imageRatio = String(block.data?.imageRatio || '4:3');
+      const alternateSides = block.data?.alternateSides !== false;
+      const ratioCss = imageRatio === '16:9' ? '16/9' : imageRatio === '1:1' ? '1/1' : '4/3';
+      const viewAllHref = typeof block.data?.viewAllHref === 'string' ? block.data.viewAllHref.trim() : '';
+
+      const headerHtml = viewAllHref
+        ? `<div class="s-head-row"><div>${eyebrow}${heading}${sub}</div><a class="s-link-more" href="${escapeHtml(safeUrl(viewAllHref, basePrefix))}">All ministries &rarr;</a></div>`
+        : `${eyebrow}${heading}${sub}`;
+
+      const getColsClass = (count: number) => {
+        if (colsPref === '2') return 's-min-cols-2';
+        if (colsPref === '3') return 's-min-cols-3';
+        if (colsPref === '4') return 's-min-cols-4';
+        if (count <= 1) return 's-min-cols-1';
+        if (count === 2) return 's-min-cols-2';
+        if (count === 4) return 's-min-cols-4';
+        return 's-min-cols-3';
+      };
+
+      const renderCtaHtml = (m: any, styleMode: 'link' | 'button' = 'link') => {
+        const rawHref = typeof m.ctaHref === 'string' ? m.ctaHref.trim() : '';
+        const label = typeof m.ctaLabel === 'string' && m.ctaLabel.trim() ? m.ctaLabel.trim() : rawHref ? 'Learn More' : '';
+        if (!rawHref || !label) return '';
+        const href = safeUrl(rawHref, basePrefix);
+        const isExt = /^https?:\/\//i.test(rawHref);
+        const extAttrs = isExt ? ' target="_blank" rel="noopener noreferrer"' : '';
+        if (styleMode === 'button') {
+          return `<div style="margin-top:18px"><a class="s-btn s-btn-primary" href="${escapeHtml(href)}"${extAttrs}>${escapeHtml(label)} &rarr;</a></div>`;
+        }
+        return `<div style="margin-top:14px"><a class="s-link-more" href="${escapeHtml(href)}"${extAttrs}>${escapeHtml(label)} &rarr;</a></div>`;
+      };
+
+      const renderCardHtml = (m: any) => {
+        const hasPhoto = showImages && Boolean(m.imageUrl);
+        return `<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">
+          ${hasPhoto ? `<div style="aspect-ratio:${ratioCss};overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+          <div style="padding:22px;display:flex;flex-direction:column;flex:1">
+            ${m.ageGroup ? `<span class="s-badge" style="align-self:flex-start">${escapeHtml(m.ageGroup)}</span>` : ''}
+            <h3 class="s-h3" style="font-family:var(--font-h)">${escapeHtml(m.name || '')}</h3>
+            ${m.schedule ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.schedule)}</div>` : ''}
+            <p class="s-muted" style="margin:0;white-space:pre-line;flex:1">${escapeHtml(m.description || '')}</p>
+            ${renderCtaHtml(m, 'link')}
+          </div>
+        </article>`;
+      };
+
+      // 1. Alternating Feature Rows
+      if (layout === 'alternating_rows') {
+        return `
+          ${headerHtml}
+          <div class="s-min-alt-stack">
+            ${items
+              .map((m: any, idx: number) => {
+                const hasPhoto = showImages && Boolean(m.imageUrl);
+                if (!hasPhoto) {
+                  return `<article class="s-card" style="padding:28px">
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+                      <span class="s-role" style="margin:0">${String(idx + 1).padStart(2, '0')}</span>
+                      ${m.ageGroup ? `<span class="s-badge">${escapeHtml(m.ageGroup)}</span>` : ''}
+                    </div>
+                    <h3 class="s-h3" style="font-family:var(--font-h);font-size:1.6rem;margin-top:0">${escapeHtml(m.name || '')}</h3>
+                    ${m.schedule ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.schedule)}</div>` : ''}
+                    <p class="s-muted" style="margin:0;white-space:pre-line;max-width:760px;line-height:1.7">${escapeHtml(m.description || '')}</p>
+                    ${renderCtaHtml(m, 'button')}
+                  </article>`;
+                }
+                const flip = alternateSides && idx % 2 === 1;
+                return `<article class="s-min-alt-row${flip ? ' is-flip' : ''}">
+                  <div class="s-min-alt-media" style="aspect-ratio:${ratioCss}">
+                    <img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" />
+                  </div>
+                  <div class="s-min-alt-body">
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+                      ${m.ageGroup ? `<span class="s-badge">${escapeHtml(m.ageGroup)}</span>` : ''}
+                      ${m.schedule ? `<span class="s-role" style="margin:0">${escapeHtml(m.schedule)}</span>` : ''}
+                    </div>
+                    <h3 class="s-h2" style="font-size:clamp(1.45rem,2.4vw,2rem);margin:0 0 12px">${escapeHtml(m.name || '')}</h3>
+                    <p style="margin:0;color:var(--sec-muted,var(--muted));line-height:1.72;white-space:pre-line">${escapeHtml(m.description || '')}</p>
+                    ${renderCtaHtml(m, 'button')}
+                  </div>
+                </article>`;
+              })
+              .join('')}
+          </div>`;
+      }
+
+      // 2. Lead Spotlight + Grid
+      if (layout === 'spotlight_grid') {
+        const [lead, ...rest] = items;
+        const leadHasPhoto = Boolean(lead && showImages && lead.imageUrl);
+        return `
+          ${headerHtml}
+          ${
+            lead
+              ? `<article class="s-card s-min-spot${leadHasPhoto ? '' : ' is-no-media'}" style="padding:0;overflow:hidden;margin-bottom:24px">
+                  ${leadHasPhoto ? `<div style="aspect-ratio:${ratioCss};min-height:280px;overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(lead.imageUrl))}" alt="${escapeHtml(lead.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(lead.imageFocus)}" /></div>` : ''}
+                  <div style="padding:32px;display:flex;flex-direction:column;justify-content:center">
+                    ${lead.ageGroup ? `<span class="s-badge" style="align-self:flex-start;margin-bottom:10px">${escapeHtml(lead.ageGroup)}</span>` : ''}
+                    <h3 class="s-h2" style="font-size:clamp(1.45rem,2.4vw,2rem);margin:0 0 10px">${escapeHtml(lead.name || '')}</h3>
+                    ${lead.schedule ? `<div class="s-role" style="margin-top:0">${escapeHtml(lead.schedule)}</div>` : ''}
+                    <p class="s-muted" style="margin:0;line-height:1.7;white-space:pre-line">${escapeHtml(lead.description || '')}</p>
+                    ${renderCtaHtml(lead, 'button')}
+                  </div>
+                </article>`
+              : ''
+          }
+          ${rest.length > 0 ? `<div class="${getColsClass(rest.length)}">${rest.map(renderCardHtml).join('')}</div>` : ''}`;
+      }
+
+      // 3. Compact Side-by-Side Horizontal Cards
+      if (layout === 'horizontal_cards') {
+        return `
+          ${headerHtml}
+          <div class="s-min-cols-2">
+            ${items
+              .map((m: any) => {
+                const initials = String(m.name || 'M')
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map(w => w[0]?.toUpperCase() || '')
+                  .join('');
+                return `<article class="s-card s-min-hcard">
+                  ${
+                    showImages
+                      ? m.imageUrl
+                        ? `<div class="s-min-hcard-thumb"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>`
+                        : `<div class="s-avatar s-avatar-init">${escapeHtml(initials || 'M')}</div>`
+                      : ''
+                  }
+                  <div style="min-width:0;flex:1">
+                    ${m.ageGroup ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.ageGroup)}</div>` : ''}
+                    <h3 class="s-h3" style="margin-top:0;font-family:var(--font-h)">${escapeHtml(m.name || '')}</h3>
+                    ${m.schedule ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.schedule)}</div>` : ''}
+                    <p class="s-muted" style="margin:0;white-space:pre-line">${escapeHtml(m.description || '')}</p>
+                    ${renderCtaHtml(m, 'link')}
+                  </div>
+                </article>`;
+              })
+              .join('')}
+          </div>`;
+      }
+
+      // 4. Minimal Numbered Hairline Rows
+      if (layout === 'editorial_list') {
+        return `
+          ${headerHtml}
+          <div style="border-top:1px solid var(--border)">
+            ${items
+              .map(
+                (m: any, i: number) => `<div class="s-min-ed-row">
+                  <div style="display:flex;align-items:flex-start;gap:12px">
+                    <span style="font-size:.78rem;font-weight:700;color:var(--sec-eyebrow,var(--primary));padding-top:4px">${String(i + 1).padStart(2, '0')}</span>
+                    ${showImages && m.imageUrl ? `<div style="width:64px;height:48px;border-radius:8px;overflow:hidden;flex-shrink:0"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+                    <div>
+                      <h3 class="s-h3" style="margin:0;font-family:var(--font-h)">${escapeHtml(m.name || '')}</h3>
+                      ${m.ageGroup ? `<div style="font-size:.72rem;font-weight:700;text-transform:uppercase;color:var(--sec-eyebrow,var(--primary));margin-top:2px">${escapeHtml(m.ageGroup)}</div>` : ''}
+                    </div>
+                  </div>
+                  <p style="margin:0;color:var(--sec-muted,var(--muted));line-height:1.65;white-space:pre-line">${escapeHtml(m.description || '')}</p>
+                  <div class="s-min-ed-meta">
+                    ${m.schedule ? `<div style="font-size:.8rem;font-weight:700;color:var(--sec-eyebrow,var(--primary))">${escapeHtml(m.schedule)}</div>` : ''}
+                    ${renderCtaHtml(m, 'link')}
+                  </div>
+                </div>`
+              )
+              .join('')}
+          </div>`;
+      }
+
+      // 5. Interactive Accessible Tabbed Showcase
+      if (layout === 'tabbed_showcase' && items.length > 0) {
+        const tabsId = `mintabs_${String(block.id || 'min').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        return `
+          ${headerHtml}
+          <div class="s-tabs" data-s-tabs="${escapeHtml(tabsId)}" style="margin-top:16px">
+            <div class="s-tablist" role="tablist" aria-label="${escapeHtml(block.heading || 'Ministries')}">
+              ${items
+                .map(
+                  (m: any, idx: number) => `
+                  <button
+                    type="button"
+                    role="tab"
+                    id="${escapeHtml(tabsId)}-tab-${idx}"
+                    aria-selected="${idx === 0 ? 'true' : 'false'}"
+                    tabindex="${idx === 0 ? '0' : '-1'}"
+                    class="s-tab"
+                    data-s-tab-idx="${idx}"
+                  >${escapeHtml(m.name || `Item ${idx + 1}`)}</button>`
+                )
+                .join('')}
+            </div>
+            ${items
+              .map((m: any, idx: number) => {
+                const hasPhoto = showImages && Boolean(m.imageUrl);
+                return `<div role="tabpanel" aria-labelledby="${escapeHtml(tabsId)}-tab-${idx}" data-s-panel-idx="${idx}" ${idx === 0 ? 'tabindex="0"' : 'hidden="until-found"'}>
+                  <div style="padding-top:22px">
+                    <article class="s-card s-min-spot${hasPhoto ? '' : ' is-no-media'}" style="padding:0;overflow:hidden">
+                      ${hasPhoto ? `<div style="aspect-ratio:${ratioCss};min-height:280px;overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+                      <div style="padding:32px;display:flex;flex-direction:column;justify-content:center">
+                        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+                          <span class="s-role" style="margin:0">${String(idx + 1).padStart(2, '0')} / ${String(items.length).padStart(2, '0')}</span>
+                          ${m.ageGroup ? `<span class="s-badge">${escapeHtml(m.ageGroup)}</span>` : ''}
+                        </div>
+                        <h3 class="s-h2" style="font-size:clamp(1.45rem,2.4vw,2rem);margin:0 0 10px">${escapeHtml(m.name || '')}</h3>
+                        ${m.schedule ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.schedule)}</div>` : ''}
+                        <p class="s-muted" style="margin:0;line-height:1.7;white-space:pre-line">${escapeHtml(m.description || '')}</p>
+                        ${renderCtaHtml(m, 'button')}
+                      </div>
+                    </article>
+                  </div>
+                </div>`;
+              })
+              .join('')}
+          </div>`;
+      }
+
+      // 6. Explicit Photo Cards Grid
+      if (layout === 'cards_grid') {
+        return `${headerHtml}<div class="${getColsClass(items.length)}">${items.map(renderCardHtml).join('')}</div>`;
+      }
+
+      // 7. Theme Default (`theme_auto`)
       if (cv === 'color_blocks') {
         const bgs = [
           'background:var(--primary);color:#fff',
@@ -1612,29 +1838,31 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
           'background:var(--footer-bg);color:var(--footer-fg)',
         ];
         return `
-          ${eyebrow}${heading}${sub}
+          ${headerHtml}
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));border-radius:var(--r-card);overflow:hidden">
-            ${items.map((m: any, i: number) => `<article style="padding:28px;${bgs[i % bgs.length]}"><div style="font-size:.7rem;font-weight:700;text-transform:uppercase;opacity:.75">${escapeHtml(m.ageGroup || `0${i + 1}`)}</div><h3 class="s-h3" style="font-family:var(--font-h);font-size:1.4rem">${escapeHtml(m.name)}</h3><p style="font-size:.9rem;opacity:.88">${escapeHtml(m.description || '')}</p></article>`).join('')}
+            ${items.map((m: any, i: number) => `<article style="padding:28px;display:flex;flex-direction:column;justify-content:space-between;${bgs[i % bgs.length]}"><div><div style="font-size:.7rem;font-weight:700;text-transform:uppercase;opacity:.75">${escapeHtml(m.ageGroup || String(i + 1).padStart(2, '0'))}</div><h3 class="s-h3" style="font-family:var(--font-h);font-size:1.4rem">${escapeHtml(m.name)}</h3><p style="font-size:.9rem;opacity:.88">${escapeHtml(m.description || '')}</p></div>${m.schedule ? `<div style="font-size:.78rem;font-weight:700;margin-top:14px;opacity:.85">${escapeHtml(m.schedule)}</div>` : ''}</article>`).join('')}
           </div>`;
       }
       if (cv === 'hairline_editorial' || cv === 'swiss_rules' || cv === 'airy_unboxed') {
         return `
-          ${eyebrow}${heading}${sub}
+          ${headerHtml}
           <div style="border-top:1px solid var(--border)">
-            ${items.map((m: any, i: number) => `<div style="padding:22px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;align-items:baseline"><h3 class="s-h3" style="margin:0;font-family:var(--font-h)"><span style="color:var(--primary);margin-right:10px">0${i + 1}</span>${escapeHtml(m.name)}</h3><p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p><div style="font-size:.8rem;font-weight:700;color:var(--primary)">${escapeHtml([m.ageGroup, m.schedule].filter(Boolean).join(' · ') || 'Every Week')}</div></div>`).join('')}
+            ${items.map((m: any, i: number) => `<div class="s-min-ed-row"><h3 class="s-h3" style="margin:0;font-family:var(--font-h)"><span style="color:var(--primary);margin-right:10px">${String(i + 1).padStart(2, '0')}</span>${escapeHtml(m.name)}</h3><p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p><div class="s-min-ed-meta"><div style="font-size:.8rem;font-weight:700;color:var(--primary)">${escapeHtml([m.ageGroup, m.schedule].filter(Boolean).join(' · ') || 'Every Week')}</div>${renderCtaHtml(m, 'link')}</div></div>`).join('')}
           </div>`;
       }
-      return `
-        ${eyebrow}${heading}${sub}
-        <div class="${cv === 'circular_rustic' ? 's-grid-2' : 's-grid-4'}">
-          ${items
-            .map((m: any) =>
-              cv === 'circular_rustic'
-                ? `<article class="s-card" style="display:flex;gap:18px;align-items:flex-start">${m.imageUrl ? `<div class="s-avatar" style="overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init">${escapeHtml(String(m.name || 'M').slice(0, 2).toUpperCase())}</div>`}<div>${m.ageGroup ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.ageGroup)}</div>` : ''}<h3 class="s-h3" style="margin-top:0">${escapeHtml(m.name)}</h3><p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p></div></article>`
-                : `<article class="s-card" style="padding:0;overflow:hidden">${m.imageUrl ? `<div style="height:180px;overflow:hidden"><img class="s-card-img" loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" style="${getSsrImageFocusCss(m.imageFocus)}" /></div>` : `<div class="s-card-grad">${escapeHtml(m.name)}</div>`}<div style="padding:20px">${m.ageGroup ? `<span class="s-badge">${escapeHtml(m.ageGroup)}</span>` : ''}<h3 class="s-h3">${escapeHtml(m.name)}</h3><p class="s-muted">${escapeHtml(m.description || '')}</p></div></article>`
-            )
-            .join('')}
-        </div>`;
+      if (cv === 'circular_rustic') {
+        return `
+          ${headerHtml}
+          <div class="s-min-cols-2">
+            ${items
+              .map(
+                (m: any) =>
+                  `<article class="s-card" style="display:flex;gap:18px;align-items:flex-start">${showImages ? (m.imageUrl ? `<div class="s-avatar" style="overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init">${escapeHtml(String(m.name || 'M').slice(0, 2).toUpperCase())}</div>`) : ''}<div>${m.ageGroup ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.ageGroup)}</div>` : ''}<h3 class="s-h3" style="margin-top:0">${escapeHtml(m.name)}</h3>${m.schedule ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.schedule)}</div>` : ''}<p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p>${renderCtaHtml(m, 'link')}</div></article>`
+              )
+              .join('')}
+          </div>`;
+      }
+      return `${headerHtml}<div class="${getColsClass(items.length)}">${items.map(renderCardHtml).join('')}</div>`;
     }
 
     case 'staff_grid': {
@@ -2436,12 +2664,49 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
     case 'tool_bulletin':
     case 'tool_poll':
     case 'tool_sermon_notes':
+    case 'tool_youtube_live':
     case 'tool_livestream_banner':
     case 'tool_prayer_request':
     case 'tool_podcast': {
       // Progressive live hydration container powered by edge-cached BARNABAS_API_ORIGIN endpoints
+      const latestSermonForLive =
+        block.type === 'tool_youtube_live'
+          ? (() => {
+              const list = Array.isArray(snapshot.sermons) ? snapshot.sermons : [];
+              const picked = list.find((s: any) => s && !s.isShort && safeYoutubeId(s.videoId)) || list.find((s: any) => s && safeYoutubeId(s.videoId));
+              if (!picked) return null;
+              return {
+                videoId: safeYoutubeId(picked.videoId),
+                title: String(picked.title || ''),
+                speaker: String(picked.speaker || ''),
+                scripture: String(picked.scripture || ''),
+                publishedAt: String(picked.publishedAt || ''),
+                description: String(picked.description || '').slice(0, 260),
+                thumbnailUrl: safeUrl(picked.thumbnailUrl),
+              };
+            })()
+          : null;
+      const liveBlockData =
+        block.type === 'tool_youtube_live'
+          ? (() => {
+              const copy: Record<string, any> = { ...(block.data || {}) };
+              delete copy.previewForceLive; // Studio-only preview flag must never force live on published sites
+              return copy;
+            })()
+          : block.data || {};
       const extraCfg =
-        block.type === 'tool_livestream_banner'
+        block.type === 'tool_youtube_live'
+          ? {
+              ...liveBlockData,
+              _heading: block.heading || '',
+              _subheading: block.subheading || '',
+              _eyebrow: block.eyebrow || '',
+              _serviceTimes: snapshot.churchInfo?.serviceTimes || [],
+              _youtubeUrl: snapshot.churchInfo?.youtubeChannelUrl || '',
+              _basePrefix: basePrefix,
+              _latestSermon: latestSermonForLive,
+            }
+          : block.type === 'tool_livestream_banner'
           ? {
               ...(block.data || {}),
               _heading: block.heading || '',
@@ -2464,7 +2729,12 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
           : block.type === 'tool_pledge_campaign'
           ? { ...(block.data || {}), _basePrefix: basePrefix }
           : block.data || {};
-      const showOuterHeading = block.type !== 'tool_livestream_banner' && block.type !== 'tool_newsletter';
+      const showOuterHeading =
+        block.type !== 'tool_livestream_banner' &&
+        block.type !== 'tool_youtube_live' &&
+        block.type !== 'tool_newsletter';
+      const isAutoHideLive =
+        block.type === 'tool_youtube_live' && (block.data?.offlineBehavior ?? 'hide') === 'hide';
       return `
         ${showOuterHeading ? `${eyebrow}${heading}${sub}` : ''}
         <div
@@ -2473,7 +2743,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
           data-church-id="${escapeHtml(snapshot.churchId)}"
           data-config="${escapeHtml(JSON.stringify(extraCfg))}"
         >
-          <div class="s-card" style="text-align:center;color:var(--muted)">Loading live church data...</div>
+          ${isAutoHideLive ? '' : '<div class="s-card" style="text-align:center;color:var(--muted)">Loading live church data...</div>'}
         </div>`;
     }
 
@@ -2967,6 +3237,21 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-tab{position:relative;flex:none;padding:12px 16px;background:none;border:0;color:var(--muted);font-family:inherit;font-size:.9rem;font-weight:600;cursor:pointer;white-space:nowrap;scroll-snap-align:start}
     .s-tab[aria-selected="true"]{color:var(--primary)}
     .s-tab[aria-selected="true"]::after{content:"";position:absolute;inset:auto 0 0;border-block-end:3px solid var(--primary)}
+    .s-min-cols-1{display:grid;grid-template-columns:1fr;max-width:720px;gap:24px}
+    .s-min-cols-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+    .s-min-cols-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+    .s-min-cols-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+    .s-min-alt-stack{display:flex;flex-direction:column;gap:42px}
+    .s-min-alt-row{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center}
+    .s-min-alt-row.is-flip .s-min-alt-media{order:2}
+    .s-min-alt-row.is-flip .s-min-alt-body{order:1}
+    .s-min-alt-media{border-radius:var(--r-card);overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,.1)}
+    .s-min-spot{display:grid;grid-template-columns:1fr 1fr;align-items:stretch}
+    .s-min-spot.is-no-media{grid-template-columns:1fr}
+    .s-min-hcard{display:flex;gap:18px;align-items:flex-start;padding:22px}
+    .s-min-hcard-thumb{width:116px;aspect-ratio:1/1;border-radius:calc(var(--r-card) * .65);overflow:hidden;flex-shrink:0}
+    .s-min-ed-row{padding:24px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.8fr) minmax(0,.9fr);gap:20px;align-items:start}
+    .s-min-ed-meta{text-align:right}
     .s-pl-theater{display:grid;grid-template-columns:1.8fr 1fr;gap:22px;align-items:start}
     .s-pl-queue{max-height:540px;display:flex;flex-direction:column}
     .s-pl-queue-head{padding:14px 16px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
@@ -3011,13 +3296,29 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-cd-box{padding:8px 6px;border-radius:10px;background:rgba(0,0,0,.18);text-align:center}
     .s-cd-val{font-size:1.25rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
     .s-cd-lbl{font-size:.64rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;opacity:.8;margin-top:3px}
-    .s-live-pill{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:999px;background:#ef4444;color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    .s-live-pill{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:999px;background:#ef4444;color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;flex-shrink:0}
     .s-live-dot{width:8px;height:8px;border-radius:999px;background:#fff;animation:s-pulse 1.2s infinite}
     @keyframes s-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.75)}}
+    @media (prefers-reduced-motion:reduce){.s-live-dot{animation:none}}
+    .s-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    .s-ytlive-card{padding:0;overflow:hidden}
+    .s-ytlive-head{padding:16px 22px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+    .s-ytlive-foot{padding:14px 22px;border-top:1px solid var(--border);background:var(--surface-alt);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+    .s-ytlive-stage{position:relative;aspect-ratio:16/9;background:#020617;overflow:hidden;width:100%}
+    .s-ytlive-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+    .s-ytlive-chat-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr)}
+    .s-ytlive-chat-col{border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:380px}
+    .s-ytlive-chat-bar{padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+    .s-ytlive-chat-body{flex:1;min-height:360px}
+    .s-ytlive-chat-body iframe{width:100%;height:100%;min-height:360px;border:0;display:block}
+    .s-ytlive-chat-toggle{display:none;background:none;border:0;color:var(--primary);font-weight:700;font-size:.76rem;cursor:pointer;text-decoration:underline;font-family:inherit}
+    .s-ytlive-split{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);align-items:stretch}
+    .s-ytlive-viewers{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface-alt);font-size:.76rem;font-weight:700;color:var(--text)}
     .s-input{width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:.9rem}
-    @media (max-width:860px){.s-yt-split,.s-pl-theater{grid-template-columns:1fr}}
+    @media (max-width:960px){.s-min-cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
+    @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row{grid-template-columns:1fr}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2{grid-template-columns:1fr}}
     @media (max-width:720px){.s-nav{display:none}.s-menu-btn{display:inline-flex;align-items:center;gap:6px}.s-cal-cell{min-height:60px}.s-hdr-give-outline{display:none}}
-    @media (max-width:640px){.s-ns-stamp,.s-cl-sun{display:none}}
+    @media (max-width:640px){.s-ns-stamp,.s-cl-sun{display:none}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;aspect-ratio:4/3}}
   </style>
   ${snapshot.customCode?.headHtml ? String(snapshot.customCode.headHtml).slice(0, 50000) : ''}
 </head>
@@ -3060,7 +3361,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             : effectiveVariant === 'dark'
             ? 'background:var(--footer-bg);color:var(--footer-fg);--sec-fg:var(--footer-fg);--sec-muted:rgba(248,250,252,.78);--sec-eyebrow:var(--footer-fg)'
             : '';
-          return `<section class="${secCls}"${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}<div class="${wrapCls} s-bg-inner">${inner}</div></section>`;
+          const autoHideLive =
+            b.type === 'tool_youtube_live' && (b.data?.offlineBehavior ?? 'hide') === 'hide';
+          return `<section class="${secCls}"${autoHideLive ? ' data-live-autohide="1" hidden' : ''}${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}<div class="${wrapCls} s-bg-inner">${inner}</div></section>`;
         })
         .join('')}
     </main>
@@ -3352,7 +3655,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         }
       });
 
-      // 3. Accessible Playlist Tabs (click + ArrowLeft/ArrowRight/Home/End)
+      // 3. Accessible Tabs (Playlists & Ministries Showcase: click + ArrowLeft/ArrowRight/Home/End + beforematch)
       document.querySelectorAll('[data-s-tabs]').forEach(function(root){
         var tabs = Array.from(root.querySelectorAll('[role="tab"]'));
         var panels = Array.from(root.querySelectorAll('[role="tabpanel"]'));
@@ -3366,7 +3669,15 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }
           });
-          panels.forEach(function(p, i){ p.hidden = i !== idx; });
+          panels.forEach(function(p, i){
+            if (i === idx) {
+              p.removeAttribute('hidden');
+              p.tabIndex = 0;
+            } else {
+              p.setAttribute('hidden', 'until-found');
+              p.removeAttribute('tabindex');
+            }
+          });
         }
         tabs.forEach(function(tab, idx){
           tab.addEventListener('click', function(){ selectTab(idx, false); });
@@ -3376,6 +3687,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             else if (e.key === 'Home') { e.preventDefault(); selectTab(0, true); }
             else if (e.key === 'End') { e.preventDefault(); selectTab(tabs.length - 1, true); }
           });
+        });
+        panels.forEach(function(panel, idx){
+          panel.addEventListener('beforematch', function(){ selectTab(idx, false); });
         });
       });
 
@@ -4588,26 +4902,112 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 var status = el.querySelector('.s-up-status');
                 var btn = formEl.querySelector('button[type="submit"]');
                 if (!files.length) return;
-                btn.disabled = true; status.textContent = 'Uploading ' + files.length + ' photo(s)...';
-                Promise.all(files.map(function(file){
+                btn.disabled = true;
+                status.style.color = '';
+                var readBlob = function(blob){
                   return new Promise(function(resolve, reject){
                     var rd = new FileReader();
-                    rd.onload = function(){
-                      fetch(API + '/api/public/album-upload/' + encodeURIComponent(cfg.uploadToken) + '/upload', {
-                        method: 'POST', headers: {'Content-Type':'application/json'},
-                        body: JSON.stringify({ fileName: file.name, mimeType: file.type || 'image/jpeg', dataUrl: rd.result, guestName: gName || undefined, caption: cap || undefined })
-                      }).then(function(r){ return r.ok ? resolve(true) : reject(new Error('Upload failed')); }).catch(reject);
-                    };
+                    rd.onload = function(){ resolve(String(rd.result || '')); };
                     rd.onerror = reject;
-                    rd.readAsDataURL(file);
+                    rd.readAsDataURL(blob);
                   });
-                })).then(function(){
-                  status.style.color = '#059669';
-                  status.textContent = 'Thank you! Your photos have been submitted.';
-                  formEl.reset();
-                }).catch(function(){
-                  status.style.color = '#dc2626';
-                  status.textContent = 'Unable to upload one or more photos. Please try smaller image files.';
+                };
+                var renderJpeg = function(source, maxDim, quality){
+                  return new Promise(function(resolve){
+                    var mime = String(source.type || '').toLowerCase();
+                    if (mime === 'image/gif' || mime === 'image/svg+xml') { resolve(null); return; }
+                    var objUrl = URL.createObjectURL(source);
+                    var img = new Image();
+                    img.onload = function(){
+                      URL.revokeObjectURL(objUrl);
+                      try {
+                        var ow = img.naturalWidth || img.width;
+                        var oh = img.naturalHeight || img.height;
+                        if (!ow || !oh) { resolve(null); return; }
+                        var sc = Math.min(1, maxDim / Math.max(ow, oh));
+                        var w = Math.max(1, Math.round(ow * sc));
+                        var h = Math.max(1, Math.round(oh * sc));
+                        var cv = document.createElement('canvas');
+                        cv.width = w; cv.height = h;
+                        var ctx = cv.getContext('2d');
+                        if (!ctx) { resolve(null); return; }
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(img, 0, 0, w, h);
+                        cv.toBlob(function(b){ resolve(b ? { blob: b, resized: w < ow || h < oh } : null); }, 'image/jpeg', quality);
+                      } catch (e) { resolve(null); }
+                    };
+                    img.onerror = function(){ URL.revokeObjectURL(objUrl); resolve(null); };
+                    img.src = objUrl;
+                  });
+                };
+                var preparePhoto = function(file){
+                  var mime = String(file.type || '').toLowerCase();
+                  var isHeic = mime === 'image/heic' || mime === 'image/heif' || /\\.(heic|heif)$/i.test(file.name || '');
+                  return renderJpeg(file, 2048, 0.84).then(function(res){
+                    if (res && res.blob.size > 3.5 * 1024 * 1024) {
+                      return renderJpeg(file, 2048, 0.72).then(function(r2){
+                        var best = (r2 && r2.blob.size < res.blob.size) ? r2 : res;
+                        if (best.blob.size > 5 * 1024 * 1024) {
+                          return renderJpeg(file, 1600, 0.72).then(function(r3){ return (r3 && r3.blob.size < best.blob.size) ? r3 : best; });
+                        }
+                        return best;
+                      });
+                    }
+                    return res;
+                  }).then(function(res){
+                    var useOpt = res && (isHeic || res.resized || res.blob.size < file.size);
+                    var chosen = useOpt ? res.blob : file;
+                    var outName = useOpt ? String(file.name || 'photo.jpg').replace(/\\.[^/.]+$/, '') + '.jpg' : file.name;
+                    var outMime = useOpt ? 'image/jpeg' : (mime || 'image/jpeg');
+                    return Promise.all([
+                      readBlob(chosen),
+                      renderJpeg(chosen, 640, 0.78).then(function(t){ return t ? readBlob(t.blob) : undefined; })
+                    ]).then(function(pair){
+                      return { fileName: outName, mimeType: outMime, base64Data: pair[0], thumbnailBase64: pair[1] };
+                    });
+                  });
+                };
+                var uploadedCount = 0;
+                var firstError = '';
+                var chain = Promise.resolve();
+                files.forEach(function(file, idx){
+                  chain = chain.then(function(){
+                    status.textContent = 'Optimizing & uploading photo ' + (idx + 1) + ' of ' + files.length + '...';
+                    return preparePhoto(file).then(function(payload){
+                      return fetch(API + '/api/public/album-upload/' + encodeURIComponent(cfg.uploadToken) + '/upload', {
+                        method: 'POST', headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({
+                          fileName: payload.fileName,
+                          mimeType: payload.mimeType,
+                          base64Data: payload.base64Data,
+                          thumbnailBase64: payload.thumbnailBase64,
+                          guestName: gName || undefined,
+                          caption: cap || undefined
+                        })
+                      }).then(function(r){
+                        return r.json().catch(function(){ return {}; }).then(function(d){
+                          if (!r.ok) throw new Error(d.error || ('Upload failed (HTTP ' + r.status + ')'));
+                          uploadedCount += 1;
+                        });
+                      });
+                    }).catch(function(err){
+                      if (!firstError) firstError = (err && err.message) ? err.message : 'Upload failed.';
+                    });
+                  });
+                });
+                chain.then(function(){
+                  if (uploadedCount === files.length) {
+                    status.style.color = '#059669';
+                    status.textContent = 'Thank you! ' + uploadedCount + ' photo' + (uploadedCount === 1 ? ' has' : 's have') + ' been submitted.';
+                    formEl.reset();
+                  } else if (uploadedCount > 0) {
+                    status.style.color = '#d97706';
+                    status.textContent = 'Uploaded ' + uploadedCount + ' of ' + files.length + ' photos. ' + firstError;
+                  } else {
+                    status.style.color = '#dc2626';
+                    status.textContent = firstError || 'Unable to upload photos. Please try again.';
+                  }
                 }).finally(function(){ btn.disabled = false; });
               });
             }).catch(function(){ el.innerHTML = ''; });
@@ -4706,13 +5106,19 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             }).catch(function(){ el.innerHTML = ''; });
         }
 
-        // 13. Livestream Status & Service Countdown Banner
+        // 13. Livestream Status & Service Countdown Banner (with visibility-aware auto-polling)
         else if (type === 'tool_livestream_banner') {
-          fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/live-status')
-            .then(function(r){ return r.ok ? r.json() : {}; })
-            .catch(function(){ return {}; })
-            .then(function(st){
+          (function(){
+            var cdTimer = null;
+            var lastBannerKey = '';
+            var lastPollAt = 0;
+            function renderBanner(st) {
               var isLive = Boolean(cfg.forceLive || (st && st.isLive));
+              var vid = (st && st.liveVideoId && /^[A-Za-z0-9_-]{11}$/.test(String(st.liveVideoId))) ? String(st.liveVideoId) : '';
+              var bKey = (isLive ? 'L:' : 'O:') + vid + ':' + String((st && st.liveTitle) || '');
+              if (bKey === lastBannerKey) return;
+              lastBannerKey = bKey;
+              if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
               var nextSvc = nextServiceFromTimes(cfg._serviceTimes || []);
               var watchUrl = safeHref(cfg.streamUrl || (st && st.watchUrl) || cfg._youtubeUrl || '/sermons');
               var offHref = safeHref(cfg.offlineHref || '/sermons');
@@ -4730,23 +5136,286 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 : (isLive ? 'background:#991b1b;color:#fff;border-color:#dc2626;padding:32px' : (cfg._variant === 'accent' ? 'background:var(--primary);color:#fff;border-color:transparent;padding:32px' : 'padding:32px'));
               el.innerHTML = '<div class="'+boxCls+'" style="'+boxStyle+'">' + bgLayers(lBg, isLive) + '<div class="s-bg-inner" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px">' +
                 '<div style="max-width:600px">' +
-                  (isLive ? '<span class="s-live-pill"><span class="s-live-dot"></span> LIVE NOW</span>' : '<div class="s-eyebrow" style="'+(lLight?'color:#fff;opacity:.85':'')+'">'+esc(cfg._eyebrow||'Worship Online')+'</div>') +
+                  (isLive ? '<span class="s-live-pill"><span class="s-live-dot" aria-hidden="true"></span> LIVE NOW</span>' : '<div class="s-eyebrow" style="'+(lLight?'color:#fff;opacity:.85':'')+'">'+esc(cfg._eyebrow||'Worship Online')+'</div>') +
                   '<h2 class="s-h2" style="margin:8px 0;color:'+lFg+'">'+esc((isLive && st && st.liveTitle) || cfg._heading || 'Join Us Live This Sunday')+'</h2>' +
                   (cfg._subheading ? '<p style="margin:0;opacity:.9;color:'+lFg+'">'+esc(cfg._subheading)+'</p>' : '') +
                   (!isLive && nextSvc ? '<p style="margin:10px 0 0;font-size:.82rem;font-weight:700;opacity:.88;color:'+lFg+'">Next Gathering: '+esc(nextSvc.day)+' at '+esc(nextSvc.timeText)+' — '+esc(nextSvc.label)+'</p>' : '') +
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:14px">' +
                   (!isLive && nextSvc && cfg.showCountdown !== false ? '<div class="s-live-cd"></div>' : '') +
-                  (isLive && st && st.liveVideoId
-                    ? '<button type="button" class="s-btn" style="background:#fff;color:#0f172a" data-yt-play="'+esc(st.liveVideoId)+'" data-yt-title="'+esc(st.liveTitle||'Live Service')+'" data-yt-url="'+esc(watchUrl)+'">&#9654; '+esc(cfg.liveLabel||'Watch Live Now')+'</button>'
+                  (isLive && vid
+                    ? '<button type="button" class="s-btn" style="background:#fff;color:#0f172a" data-yt-play="'+esc(vid)+'" data-yt-title="'+esc((st && st.liveTitle)||'Live Service')+'" data-yt-url="'+esc(watchUrl)+'">&#9654; '+esc(cfg.liveLabel||'Watch Live Now')+'</button>'
                     : '<a class="s-btn '+(lLight?'':'s-btn-primary')+'" style="'+(lLight?'background:#fff;color:#0f172a':'')+'" href="'+esc(isLive?watchUrl:offHref)+'"'+((isLive?watchUrl:offHref).startsWith('http')?' target="_blank" rel="noopener noreferrer"':'')+'>&#9654; '+esc(isLive?(cfg.liveLabel||'Watch Live Now'):(cfg.offlineLabel||'Watch Recent Sermons'))+'</a>') +
                 '</div></div></div>';
               if (!isLive && nextSvc && cfg.showCountdown !== false) {
                 var cdBox = el.querySelector('.s-live-cd');
                 function tickLive(){ if(cdBox) cdBox.innerHTML = countdownHtml(fmtCountdown(nextSvc.target.getTime()-Date.now())); }
-                tickLive(); setInterval(tickLive, 1000);
+                tickLive(); cdTimer = setInterval(tickLive, 1000);
               }
+            }
+            function pollBanner() {
+              lastPollAt = Date.now();
+              fetch(API + '/api/public/site/' + encodeURIComponent(churchId) + '/live-status')
+                .then(function(r){ return r.ok ? r.json() : {}; })
+                .catch(function(){ return {}; })
+                .then(renderBanner);
+            }
+            pollBanner();
+            setInterval(function(){ if (!document.hidden) pollBanner(); }, 60000);
+            document.addEventListener('visibilitychange', function(){
+              if (!document.hidden && Date.now() - lastPollAt > 20000) pollBanner();
             });
+          })();
+        }
+
+        // 13b. Automatic YouTube Live Player (embeds active live stream; auto-hides or falls back when offline)
+        else if (type === 'tool_youtube_live') {
+          (function(){
+            var sec = el.closest('section');
+            var offlineMode = cfg.offlineBehavior || 'hide';
+            var layout = cfg.layout || 'cinema_player';
+            var showUpcoming = Boolean(cfg.showUpcoming);
+            var autoplayMuted = cfg.autoplayMuted !== false;
+            var showChatBtn = cfg.showLiveChatButton !== false;
+            var showViewers = cfg.showViewerCount !== false;
+            var badgeText = cfg.liveBadgeLabel || 'LIVE NOW';
+            var pollMs = Math.max(30, Math.min(300, Number(cfg.pollIntervalSec) || 60)) * 1000;
+            var reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            var lastRenderKey = '';
+            var wasLive = false;
+            var cdTimer = null;
+            var lastPollAt = 0;
+
+            function validVid(raw) {
+              var s = String(raw || '').trim();
+              return /^[A-Za-z0-9_-]{11}$/.test(s) ? s : '';
+            }
+            function liveEmbedSrc(vid, autoplay, muted, useStd) {
+              var host = useStd ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com';
+              var q = 'rel=0&modestbranding=1&playsinline=1';
+              if (autoplay) q = 'autoplay=1&' + (muted ? 'mute=1&' : '') + q;
+              return host + '/embed/' + encodeURIComponent(vid) + '?' + q;
+            }
+            function liveChatSrc(vid) {
+              var h = String(window.location.hostname || '').toLowerCase();
+              if (!h || h === 'localhost' || h === '127.0.0.1' || !/^[a-z0-9.-]+$/.test(h)) return '';
+              return 'https://www.youtube.com/live_chat?v=' + encodeURIComponent(vid) + '&embed_domain=' + encodeURIComponent(h);
+            }
+            function resolveHref(raw) {
+              var h = safeHref(raw || '/sermons');
+              if (h.startsWith('/') && cfg._basePrefix) h = cfg._basePrefix + h;
+              return h;
+            }
+            function bindInlinePlayButtons() {
+              el.querySelectorAll('[data-ytlive-start]').forEach(function(btn){
+                btn.addEventListener('click', function(){
+                  var vid = validVid(btn.getAttribute('data-ytlive-start'));
+                  var ttl = btn.getAttribute('data-ytlive-title') || 'Live Video';
+                  var useStd = btn.getAttribute('data-ytlive-std') === '1';
+                  var auto = btn.getAttribute('data-ytlive-auto') !== '0';
+                  var box = btn.closest('.s-ytlive-stage');
+                  if (!vid || !box) return;
+                  box.innerHTML = '<iframe src="' + esc(liveEmbedSrc(vid, auto, false, useStd)) + '" title="' + esc(ttl) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>';
+                });
+              });
+              var chatToggle = el.querySelector('.s-ytlive-chat-toggle');
+              var chatBody = el.querySelector('.s-ytlive-chat-body');
+              if (chatToggle && chatBody) {
+                chatToggle.addEventListener('click', function(){
+                  var collapsed = chatBody.classList.toggle('is-collapsed');
+                  chatToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+                  chatToggle.textContent = collapsed ? 'Show Chat' : 'Hide Chat';
+                });
+              }
+            }
+            function renderActions(vid, watchUrl) {
+              var html = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">';
+              if (cfg.actionCtaLabel && cfg.actionCtaHref) {
+                var actHref = resolveHref(cfg.actionCtaHref);
+                html += '<a class="s-btn s-btn-primary" href="' + esc(actHref) + '"' + (actHref.startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : '') + '>' + esc(cfg.actionCtaLabel) + ' &rarr;</a>';
+              }
+              if (showChatBtn && layout !== 'player_with_chat' && vid) {
+                html += '<a class="s-btn s-btn-outline" href="https://www.youtube.com/live_chat?is_popout=1&v=' + encodeURIComponent(vid) + '" target="_blank" rel="noopener noreferrer">Live Chat</a>';
+              }
+              if (showChatBtn) {
+                html += '<a class="s-btn s-btn-outline" href="' + esc(watchUrl) + '" target="_blank" rel="noopener noreferrer">Watch on YouTube &#8599;</a>';
+              }
+              html += '</div>';
+              return html;
+            }
+            function renderState(st) {
+              var liveVid = st && st.isLive ? validVid(st.liveVideoId) : '';
+              var upVid = !liveVid && showUpcoming && st && st.isUpcoming ? validVid(st.upcomingVideoId) : '';
+              var viewers = (liveVid && showViewers && typeof st.concurrentViewers === 'number' && st.concurrentViewers > 0) ? st.concurrentViewers : null;
+
+              if (liveVid) {
+                if (sec) sec.hidden = false;
+                var liveKey = 'live:' + liveVid;
+                if (lastRenderKey === liveKey) {
+                  // Already rendering this active stream: update viewer count in place without reloading iframe
+                  var vEl = el.querySelector('[data-ytlive-viewers]');
+                  if (vEl && viewers !== null) vEl.textContent = viewers.toLocaleString() + ' watching';
+                  return;
+                }
+                var announceNow = !wasLive;
+                wasLive = true;
+                lastRenderKey = liveKey;
+                if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+
+                var title = (st && st.liveTitle) || cfg._heading || 'Live Worship Service';
+                var watchUrl = safeHref((st && st.watchUrl) || ('https://www.youtube.com/watch?v=' + liveVid));
+                var thumb = safeHref((st && st.liveThumbnailUrl) || ('https://i.ytimg.com/vi/' + liveVid + '/hqdefault.jpg'));
+                var useStd = layout === 'player_with_chat';
+                var autoMount = autoplayMuted && !reducedMotion;
+                var pillHtml = '<span class="s-live-pill"><span class="s-live-dot" aria-hidden="true"></span> ' + esc(badgeText) + '</span>';
+                var viewerHtml = viewers !== null ? '<span class="s-ytlive-viewers" data-ytlive-viewers>' + esc(viewers.toLocaleString()) + ' watching</span>' : '';
+                var stageHtml = '<div class="s-ytlive-stage">' + (autoMount
+                  ? '<iframe src="' + esc(liveEmbedSrc(liveVid, true, true, useStd)) + '" title="Live video: ' + esc(title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>'
+                  : '<button type="button" class="s-yt-thumb-btn" data-ytlive-start="' + esc(liveVid) + '" data-ytlive-title="Live video: ' + esc(title) + '" data-ytlive-std="' + (useStd ? '1' : '0') + '" aria-label="Play live stream: ' + esc(title) + '"><img class="s-yt-thumb-img" src="' + esc(thumb) + '" alt="' + esc(title) + '" /><span class="s-yt-play-overlay"><span class="s-yt-play-circle s-yt-play-lg" style="background:#dc2626">&#9654;</span></span></button>') + '</div>';
+                var srHtml = '<span class="s-sr-only" aria-live="polite">' + (announceNow ? esc('Live broadcast has started: ' + title) : '') + '</span>';
+
+                if (layout === 'split_live') {
+                  el.innerHTML = srHtml + '<div class="s-card s-ytlive-card s-ytlive-split">' +
+                    '<div style="background:#020617">' + stageHtml + '</div>' +
+                    '<div style="padding:28px;display:flex;flex-direction:column;justify-content:center;gap:14px">' +
+                      '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">' + pillHtml + viewerHtml + '</div>' +
+                      '<h2 class="s-h2" style="margin:0;font-size:clamp(1.45rem,2.8vw,2rem)">' + esc(title) + '</h2>' +
+                      (cfg._subheading ? '<p class="s-muted" style="margin:0">' + esc(cfg._subheading) + '</p>' : '') +
+                      renderActions(liveVid, watchUrl) +
+                    '</div></div>';
+                } else if (layout === 'player_with_chat') {
+                  var chatUrl = liveChatSrc(liveVid);
+                  var popoutUrl = 'https://www.youtube.com/live_chat?is_popout=1&v=' + encodeURIComponent(liveVid);
+                  el.innerHTML = srHtml + '<div class="s-card s-ytlive-card">' +
+                    '<div class="s-ytlive-head"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0">' + pillHtml + '<h2 class="s-h3" style="margin:0;font-size:1.25rem">' + esc(title) + '</h2>' + viewerHtml + '</div>' + renderActions(liveVid, watchUrl) + '</div>' +
+                    '<div class="s-ytlive-chat-grid">' +
+                      '<div style="background:#020617">' + stageHtml + '</div>' +
+                      '<div class="s-ytlive-chat-col">' +
+                        '<div class="s-ytlive-chat-bar"><span>Live Chat</span><button type="button" class="s-ytlive-chat-toggle" aria-expanded="false">Show Chat</button></div>' +
+                        '<div class="s-ytlive-chat-body is-collapsed">' + (chatUrl
+                          ? '<iframe src="' + esc(chatUrl) + '" title="YouTube Live Chat"></iframe>'
+                          : '<div style="padding:28px;text-align:center"><p class="s-muted" style="margin:0 0 12px;font-size:.86rem">Join the conversation on YouTube Live Chat.</p><a class="s-btn s-btn-outline" href="' + esc(popoutUrl) + '" target="_blank" rel="noopener noreferrer">Open Live Chat &#8599;</a></div>') + '</div>' +
+                      '</div>' +
+                    '</div></div>';
+                } else {
+                  el.innerHTML = srHtml + '<div class="s-card s-ytlive-card">' +
+                    '<div class="s-ytlive-head"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0">' + pillHtml + '<div><h2 class="s-h3" style="margin:0;font-size:1.3rem">' + esc(title) + '</h2>' + (cfg._subheading ? '<p class="s-muted" style="margin:4px 0 0;font-size:.86rem">' + esc(cfg._subheading) + '</p>' : '') + '</div></div>' + viewerHtml + '</div>' +
+                    stageHtml +
+                    ((showChatBtn || (cfg.actionCtaLabel && cfg.actionCtaHref))
+                      ? '<div class="s-ytlive-foot"><span class="s-muted" style="font-size:.8rem;font-weight:600">Streaming live from YouTube</span>' + renderActions(liveVid, watchUrl) + '</div>'
+                      : '') +
+                  '</div>';
+                }
+                bindInlinePlayButtons();
+                return;
+              }
+
+              wasLive = false;
+
+              if (upVid) {
+                if (sec) sec.hidden = false;
+                var upKey = 'upcoming:' + upVid;
+                if (lastRenderKey === upKey) return;
+                lastRenderKey = upKey;
+                if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+                var upTitle = (st && st.upcomingTitle) || cfg._heading || 'Upcoming Live Broadcast';
+                var upThumb = safeHref((st && st.upcomingThumbnailUrl) || ('https://i.ytimg.com/vi/' + upVid + '/hqdefault.jpg'));
+                var upWatch = safeHref((st && st.watchUrl) || ('https://www.youtube.com/watch?v=' + upVid));
+                var schedMs = st && st.scheduledStartTime ? Date.parse(st.scheduledStartTime) : NaN;
+                var schedLabel = !isNaN(schedMs) ? new Date(schedMs).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+                el.innerHTML = '<div class="s-card s-ytlive-card s-ytlive-split">' +
+                  '<div class="s-ytlive-stage"><button type="button" class="s-yt-thumb-btn" data-ytlive-start="' + esc(upVid) + '" data-ytlive-title="Upcoming stream: ' + esc(upTitle) + '" data-ytlive-auto="0" aria-label="Preview upcoming broadcast: ' + esc(upTitle) + '"><img class="s-yt-thumb-img" loading="lazy" src="' + esc(upThumb) + '" alt="' + esc(upTitle) + '" /><span class="s-yt-play-overlay"><span class="s-yt-play-circle s-yt-play-lg">&#9654;</span></span></button></div>' +
+                  '<div style="padding:28px;display:flex;flex-direction:column;justify-content:center;gap:12px">' +
+                    '<div class="s-eyebrow">Upcoming Live Broadcast</div>' +
+                    '<h2 class="s-h2" style="margin:0;font-size:clamp(1.4rem,2.6vw,1.9rem)">' + esc(upTitle) + '</h2>' +
+                    (schedLabel ? '<p class="s-muted" style="margin:0;font-size:.86rem;font-weight:600">Starts ' + esc(schedLabel) + '</p>' : '') +
+                    (!isNaN(schedMs) && schedMs > Date.now() ? '<div class="s-ytlive-cd"></div>' : '') +
+                    '<div><a class="s-btn s-btn-primary" href="' + esc(upWatch) + '" target="_blank" rel="noopener noreferrer">Notify Me on YouTube &#8599;</a></div>' +
+                  '</div></div>';
+                bindInlinePlayButtons();
+                if (!isNaN(schedMs) && schedMs > Date.now()) {
+                  var upCdBox = el.querySelector('.s-ytlive-cd');
+                  function tickUp(){ if(upCdBox) upCdBox.innerHTML = countdownHtml(fmtCountdown(schedMs - Date.now())); }
+                  tickUp(); cdTimer = setInterval(tickUp, 1000);
+                }
+                return;
+              }
+
+              // Offline state
+              var offKey = 'offline:' + offlineMode;
+              if (offlineMode === 'hide') {
+                if (sec) sec.hidden = true;
+                if (lastRenderKey !== offKey) {
+                  lastRenderKey = offKey;
+                  if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+                  el.innerHTML = '';
+                }
+                return;
+              }
+
+              if (sec) sec.hidden = false;
+              if (lastRenderKey === offKey) return;
+              lastRenderKey = offKey;
+              if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+
+              var offHref = resolveHref(cfg.offlineCtaHref || '/sermons');
+              var offBtnLabel = cfg.offlineCtaLabel || 'Watch Recent Sermons';
+
+              if (offlineMode === 'latest_sermon' && cfg._latestSermon && validVid(cfg._latestSermon.videoId)) {
+                var ls = cfg._latestSermon;
+                var lsVid = validVid(ls.videoId);
+                var lsMeta = [ls.speaker, ls.scripture].filter(Boolean).join(' · ');
+                el.innerHTML = '<div class="s-card s-ytlive-card s-ytlive-split">' +
+                  '<div class="s-ytlive-stage"><button type="button" class="s-yt-thumb-btn" data-ytlive-start="' + esc(lsVid) + '" data-ytlive-title="' + esc(ls.title) + '" aria-label="Play latest sermon: ' + esc(ls.title) + '"><img class="s-yt-thumb-img" loading="lazy" src="' + esc(ls.thumbnailUrl || ('https://i.ytimg.com/vi/' + lsVid + '/hqdefault.jpg')) + '" alt="' + esc(ls.title) + '" /><span class="s-yt-play-overlay"><span class="s-yt-play-circle s-yt-play-lg">&#9654;</span></span></button></div>' +
+                  '<div style="padding:28px;display:flex;flex-direction:column;justify-content:center;gap:12px">' +
+                    '<div class="s-eyebrow">Latest Replay · Flips Live Automatically</div>' +
+                    '<h2 class="s-h2" style="margin:0;font-size:clamp(1.4rem,2.6vw,1.9rem)">' + esc(ls.title) + '</h2>' +
+                    (lsMeta ? '<p class="s-muted" style="margin:0;font-size:.84rem">' + esc(lsMeta) + '</p>' : '') +
+                    (ls.description ? '<p class="s-muted" style="margin:0;font-size:.88rem;line-height:1.55">' + esc(ls.description) + '</p>' : '') +
+                    '<div style="display:flex;flex-wrap:wrap;gap:10px;padding-top:4px"><button type="button" class="s-btn s-btn-primary" data-yt-play="' + esc(lsVid) + '" data-yt-title="' + esc(ls.title) + '" data-yt-url="https://www.youtube.com/watch?v=' + esc(lsVid) + '">&#9654; Watch Latest Message</button>' +
+                    (offHref ? '<a class="s-btn s-btn-outline" href="' + esc(offHref) + '">' + esc(offBtnLabel) + '</a>' : '') + '</div>' +
+                  '</div></div>';
+                bindInlinePlayButtons();
+                return;
+              }
+
+              var nextSvc = offlineMode === 'countdown' ? nextServiceFromTimes(cfg._serviceTimes || []) : null;
+              el.innerHTML = '<div class="s-card" style="padding:32px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px">' +
+                '<div style="max-width:600px">' +
+                  '<div class="s-eyebrow">' + esc(cfg._eyebrow || 'Watch Live') + '</div>' +
+                  '<h2 class="s-h2" style="margin:8px 0">' + esc(cfg.offlineHeading || 'We’re Not Live Right Now') + '</h2>' +
+                  (cfg.offlineMessage ? '<p class="s-muted" style="margin:0">' + esc(cfg.offlineMessage) + '</p>' : '') +
+                  (nextSvc ? '<p style="margin:10px 0 0;font-size:.84rem;font-weight:700;color:var(--primary)">Next Gathering: ' + esc(nextSvc.day) + ' at ' + esc(nextSvc.timeText) + ' — ' + esc(nextSvc.label) + '</p>' : '') +
+                '</div>' +
+                '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:14px">' +
+                  (nextSvc ? '<div class="s-ytlive-cd"></div>' : '') +
+                  (offHref ? '<a class="s-btn s-btn-primary" href="' + esc(offHref) + '"' + (offHref.startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : '') + '>&#9654; ' + esc(offBtnLabel) + '</a>' : '') +
+                '</div></div>';
+              if (nextSvc) {
+                var cdEl = el.querySelector('.s-ytlive-cd');
+                function tickOff(){ if(cdEl) cdEl.innerHTML = countdownHtml(fmtCountdown(nextSvc.target.getTime() - Date.now())); }
+                tickOff(); cdTimer = setInterval(tickOff, 1000);
+              }
+            }
+
+            function pollLive() {
+              lastPollAt = Date.now();
+              var url = API + '/api/public/site/' + encodeURIComponent(churchId) + '/live-status';
+              if (cfg.channelUrl && String(cfg.channelUrl).trim()) {
+                url += '?channel=' + encodeURIComponent(String(cfg.channelUrl).trim());
+              }
+              fetch(url)
+                .then(function(r){ return r.ok ? r.json() : {}; })
+                .catch(function(){ return {}; })
+                .then(renderState);
+            }
+
+            pollLive();
+            setInterval(function(){ if (!document.hidden) pollLive(); }, pollMs);
+            document.addEventListener('visibilitychange', function(){
+              if (!document.hidden && Date.now() - lastPollAt > 20000) pollLive();
+            });
+          })();
         }
 
         // 14. Prayer Request Intake & Optional Interactive Public Prayer Wall

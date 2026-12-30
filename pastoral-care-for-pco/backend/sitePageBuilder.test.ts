@@ -1,21 +1,23 @@
 /**
  * Unit tests for the AI Tenant Page Builder:
  * - Missing-page suggestions tailored to tenant tools
- * - Auto-binding & hallucinated ID repair across all 23 live Barnabas widgets
+ * - Auto-binding & hallucinated ID repair across all 24 live Barnabas widgets
  * - Preferred widget guarantee, slug deduplication, hosted media rewriting
  * - Deterministic fallback page construction from prompts & crawled pages
  */
 import assert from 'node:assert/strict';
 import {
+  buildCrawledImageManifest,
   buildDeterministicFallbackPage,
   computeMissingTenantPageSuggestions,
   normalizeAiGeneratedPage,
 } from './sitePageBuilder';
+import { parseHtmlPage } from './siteCrawler';
 import type { BoundBarnabasToolsInventory } from './siteAssembler';
 import { SITE_BLOCK_CATALOG } from '../constants/siteThemes';
 import type { NativeToolBlockType, SitePage, SiteSermon, SiteYoutubePlaylist } from '../types/siteBuilder';
 
-const ALL_23_WIDGETS: NativeToolBlockType[] = SITE_BLOCK_CATALOG.filter(
+const ALL_WIDGETS: NativeToolBlockType[] = SITE_BLOCK_CATALOG.filter(
   b => b.category === 'barnabas_tool'
 ).map(b => b.type as NativeToolBlockType);
 
@@ -127,7 +129,7 @@ const normalized = normalizeAiGeneratedPage({
   playlists,
   hostedMediaMap: new Map([['https://old.org/pic.jpg', 'https://firebasestorage.googleapis.com/hosted.webp']]),
   existingSlugs: ['/', '/visit'],
-  preferredWidgets: ALL_23_WIDGETS,
+  preferredWidgets: ALL_WIDGETS,
 });
 
 assert.equal(normalized.page.slug, '/visit-2');
@@ -146,11 +148,12 @@ assert.equal(byType.get('tool_youtube_playlists')?.data.playlistId, 'PLreal12345
 assert.equal(byType.get('tool_giving')?.data.givingUrl, 'https://mychurch.churchcenter.com/giving');
 assert.deepEqual(byType.get('split_feature')?.data.images, ['https://firebasestorage.googleapis.com/hosted.webp']);
 
-// Every one of the 23 preferred widgets must be present
-for (const wt of ALL_23_WIDGETS) {
+// Every one of the 24 preferred widgets must be present
+for (const wt of ALL_WIDGETS) {
   assert.ok(byType.has(wt), `Expected normalized AI page to include preferred widget ${wt}`);
 }
-assert.equal(normalized.toolsBound.length, 23);
+assert.equal(normalized.toolsBound.length, 24);
+assert.equal(byType.get('tool_youtube_live')?.data.offlineBehavior, 'hide');
 
 // 3. Deterministic fallback infers widgets cleanly from natural-language prompt
 const fallback = buildDeterministicFallbackPage({
@@ -170,5 +173,109 @@ assert.ok(fbTypes.has('tool_bulletin'));
 assert.ok(fbTypes.has('tool_sermon_notes'));
 assert.ok(fbTypes.has('tool_prayer_request'));
 assert.ok(fbTypes.has('tool_podcast'));
+
+// 4. Crawled image manifest preserves nearestHeading, flags repeated placeholders, and strips placeholders during normalization
+const mockOutreachCrawl: any = {
+  origin: 'https://vbcrowlett.com',
+  rootUrl: 'https://vbcrowlett.com/outreach',
+  pages: [
+    {
+      url: 'https://vbcrowlett.com/outreach',
+      path: '/outreach',
+      title: 'Community Outreach',
+      metaDescription: '',
+      headings: ['Community Outreach', 'Transportation / Van Ministry', 'Visitation', 'BetterMan'],
+      text: 'Community Outreach',
+      images: [
+        { url: 'https://vbcrowlett.com/logo.png', alt: 'Logo', context: 'logo', occurrences: 1 },
+        { url: 'https://vbcrowlett.com/van.jpg', alt: 'Church van', context: 'content', nearestHeading: 'Transportation / Van Ministry', occurrences: 1 },
+        { url: 'https://vbcrowlett.com/dunes.jpg', alt: '', context: 'content', nearestHeading: 'Visitation', occurrences: 2 },
+      ],
+      links: [],
+    },
+  ],
+  discoveredUrls: ['https://vbcrowlett.com/outreach'],
+  socialLinks: {},
+  givingUrls: [],
+  logoCandidates: ['https://vbcrowlett.com/logo.png'],
+  heroCandidates: [],
+  galleryCandidates: ['https://vbcrowlett.com/van.jpg', 'https://vbcrowlett.com/dunes.jpg'],
+  combinedRawText: '',
+};
+
+const hostedMap = new Map([
+  ['https://vbcrowlett.com/van.jpg', 'https://storage.googleapis.com/hosted/van.webp'],
+]);
+
+const { manifest, placeholderUrls } = buildCrawledImageManifest(mockOutreachCrawl, hostedMap);
+assert.equal(manifest.length, 2); // Logo excluded
+assert.equal(manifest[0].url, 'https://storage.googleapis.com/hosted/van.webp');
+assert.equal(manifest[0].nearestHeading, 'Transportation / Van Ministry');
+assert.equal(manifest[0].isRepeatedPlaceholder, false);
+assert.equal(manifest[1].isRepeatedPlaceholder, true);
+assert.equal(placeholderUrls.has('https://vbcrowlett.com/dunes.jpg'), true);
+
+const outreachNormalized = normalizeAiGeneratedPage({
+  raw: {
+    title: 'Community Outreach',
+    slug: '/outreach',
+    blocks: [
+      {
+        type: 'ministries_grid',
+        heading: 'Community Outreach',
+        data: {
+          layout: 'alternating_rows',
+          columns: 'auto',
+          showImages: true,
+          items: [
+            {
+              name: 'Transportation / Van Ministry',
+              description: 'Rides to church in Rowlett and Garland.',
+              imageUrl: 'https://vbcrowlett.com/van.jpg',
+            },
+            {
+              name: 'Visitation / Soul Winning',
+              description: 'Door-to-door outreach in our community.',
+              imageUrl: 'https://vbcrowlett.com/dunes.jpg', // Repeated placeholder must be stripped
+            },
+          ],
+        },
+      },
+    ],
+  },
+  churchName: 'Victory Baptist Church',
+  tools: tenantTools,
+  crawled: mockOutreachCrawl,
+  hostedMediaMap: hostedMap,
+  existingSlugs: ['/'],
+});
+
+const minBlk = outreachNormalized.page.draftBlocks[0];
+assert.equal(minBlk.type, 'ministries_grid');
+assert.equal(minBlk.data.layout, 'alternating_rows');
+assert.equal(minBlk.data.items.length, 2);
+assert.equal(minBlk.data.items[0].imageUrl, 'https://storage.googleapis.com/hosted/van.webp');
+assert.equal(minBlk.data.items[1].imageUrl, undefined);
+
+// 5. HTML parser accurately pairs image-left / heading-right rows (like vbcrowlett.com/outreach) and counts repeated placeholders
+const outreachHtml = `<!doctype html><html><head><title>Community Outreach</title></head><body>
+  <header><img class="site-logo" src="https://vbcrowlett.com/logo.png" alt="Victory Logo" /></header>
+  <main>
+    <h1>Community Outreach</h1>
+    <div class="row"><img src="https://vbcrowlett.com/van.jpg" alt="" /><div><h2>Transportation / Van Ministry</h2><p>Rides to church.</p></div></div>
+    <div class="row"><img src="https://vbcrowlett.com/bibles.jpg" alt="" /><div><h2>Bible Distribution</h2><p>Free KJV Bibles.</p></div></div>
+    <div class="row"><img src="https://vbcrowlett.com/dunes.jpg" alt="" /><div><h2>Visitation / Soul Winning Ministry</h2><p>Door to door outreach.</p></div></div>
+    <div class="row"><img src="https://vbcrowlett.com/responders.jpg" alt="" /><div><h2>First Responders Ministry</h2><p>Honoring police and fire.</p></div></div>
+    <div class="row"><img src="https://vbcrowlett.com/dunes.jpg" alt="" /><div><h2>BetterMan Ministry</h2><p>Scripture studies for men.</p></div></div>
+    <div class="row"><img src="https://vbcrowlett.com/events.jpg" alt="" /><div><h2>Other Events</h2><p>Kids Blast and Christmas caroling.</p></div></div>
+  </main>
+</body></html>`;
+const parsedOutreach = parseHtmlPage(outreachHtml, 'https://vbcrowlett.com/outreach');
+const imgByName = new Map(parsedOutreach.page.images.map(i => [i.url, i]));
+assert.equal(imgByName.get('https://vbcrowlett.com/van.jpg')?.nearestHeading, 'Transportation / Van Ministry');
+assert.equal(imgByName.get('https://vbcrowlett.com/bibles.jpg')?.nearestHeading, 'Bible Distribution');
+assert.equal(imgByName.get('https://vbcrowlett.com/responders.jpg')?.nearestHeading, 'First Responders Ministry');
+assert.equal(imgByName.get('https://vbcrowlett.com/events.jpg')?.nearestHeading, 'Other Events');
+assert.equal(imgByName.get('https://vbcrowlett.com/dunes.jpg')?.occurrences, 2);
 
 console.log('✓ All sitePageBuilder tests passed!');

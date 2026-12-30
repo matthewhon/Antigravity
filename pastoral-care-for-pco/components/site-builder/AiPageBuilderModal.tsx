@@ -25,7 +25,7 @@ import {
   FilePlus2,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
-import { BARNABAS_TOOL_GROUPS, SITE_BLOCK_CATALOG } from '../../constants/siteThemes';
+import { BARNABAS_TOOL_GROUPS, MINISTRIES_LIST_LAYOUTS, SITE_BLOCK_CATALOG } from '../../constants/siteThemes';
 import type {
   AiPageBlueprintSuggestion,
   NativeToolBlockType,
@@ -93,6 +93,7 @@ function getWidgetReadyStatus(type: NativeToolBlockType, tools: StudioToolsInven
       return Boolean(tools.churchGivingUrl);
     case 'tool_prayer_request':
     case 'tool_assessment':
+    case 'tool_youtube_live':
     case 'tool_livestream_banner':
     case 'tool_custom_html':
       return true;
@@ -147,6 +148,10 @@ function describeBlockBinding(block: SiteBlock, tools: StudioToolsInventory): st
       return `Assessment: ${String(d.assessmentType || 'gifts').toUpperCase()}`;
     case 'tool_prayer_request':
       return d.showPrayerWall ? 'Prayer Intake + Live Prayer Wall' : 'Private Pastoral Prayer Form';
+    case 'tool_youtube_live':
+      return d.offlineBehavior === 'hide' || !d.offlineBehavior
+        ? 'YouTube Live Player (Auto-shows when live)'
+        : `YouTube Live Player (Offline: ${d.offlineBehavior})`;
     case 'tool_livestream_banner':
       return d.streamUrl ? 'Live Stream + Service Countdown' : 'YouTube Live + Service Countdown';
     case 'tool_podcast':
@@ -342,6 +347,21 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
   const selectedCount = result
     ? result.page.draftBlocks.filter(b => includedBlockIds[b.id] !== false).length
     : 0;
+
+  const updateGeneratedBlockData = (blockId: string, patch: Record<string, any>) => {
+    setResult(prev => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        page: {
+          ...prev.page,
+          draftBlocks: prev.page.draftBlocks.map(b =>
+            b.id === blockId ? { ...b, data: { ...(b.data || {}), ...patch } } : b
+          ),
+        },
+      };
+    });
+  };
 
   return (
     <div
@@ -561,7 +581,7 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                     onClick={() => setShowAllWidgets(v => !v)}
                     className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
                   >
-                    {showAllWidgets ? 'Hide widgets' : 'Choose from all 23 widgets'}
+                    {showAllWidgets ? 'Hide widgets' : 'Choose from all 24 widgets'}
                   </button>
                 </div>
 
@@ -767,10 +787,13 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                     const catalogItem = SITE_BLOCK_CATALOG.find(c => c.type === blk.type);
                     const bindingNote = describeBlockBinding(blk, tools);
                     const isTool = blk.type.startsWith('tool_');
+                    const isMinistriesList = blk.type === 'ministries_grid';
+                    const listItems: any[] = isMinistriesList && Array.isArray(blk.data?.items) ? blk.data.items : [];
+                    const activeListLayout = String(blk.data?.layout || 'theme_auto');
                     return (
-                      <label
+                      <div
                         key={blk.id}
-                        className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${
+                        className={`flex items-start gap-3 p-3.5 rounded-xl border transition ${
                           checked
                             ? 'border-indigo-300 dark:border-indigo-800 bg-white dark:bg-slate-900'
                             : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 opacity-55'
@@ -778,11 +801,12 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                       >
                         <input
                           type="checkbox"
+                          aria-label={`Include section ${blk.heading || catalogItem?.label || blk.type}`}
                           checked={checked}
                           onChange={e =>
                             setIncludedBlockIds(prev => ({ ...prev, [blk.id]: e.target.checked }))
                           }
-                          className="mt-1"
+                          className="mt-1 cursor-pointer"
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -797,6 +821,11 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                               {isTool ? '⚡ ' : ''}
                               {catalogItem?.label || blk.type}
                             </span>
+                            {isMinistriesList && listItems.length > 0 && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                                {listItems.length} item{listItems.length === 1 ? '' : 's'}
+                              </span>
+                            )}
                             {bindingNote && (
                               <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
                                 {bindingNote}
@@ -811,8 +840,38 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                               {blk.subheading}
                             </p>
                           )}
+                          {isMinistriesList && listItems.length > 0 && (
+                            <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">Items: </span>
+                                {listItems.map(it => it.name).filter(Boolean).join(' · ')}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-0.5">
+                                  Display as:
+                                </span>
+                                {MINISTRIES_LIST_LAYOUTS.map(opt => {
+                                  const selected = activeListLayout === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => updateGeneratedBlockData(blk.id, { layout: opt.id })}
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
+                                        selected
+                                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>

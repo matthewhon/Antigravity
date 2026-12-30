@@ -40,6 +40,7 @@ const ROLE_DESCRIPTIONS: Record<string, string> = {
     'Finance': 'financial oversight',
     'Pastoral Care': 'member care & prayer',
     'Metrics': 'ministry metrics',
+    'Website': 'church website & embeddable widgets',
     'System Administration': 'platform administration',
 };
 

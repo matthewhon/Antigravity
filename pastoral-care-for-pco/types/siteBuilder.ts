@@ -44,6 +44,7 @@ export type NativeToolBlockType =
   | 'tool_form'
   | 'tool_forms_directory'
   | 'tool_sermons'
+  | 'tool_youtube_live'
   | 'tool_youtube_featured'
   | 'tool_youtube_shorts'
   | 'tool_youtube_playlists'
@@ -71,6 +72,18 @@ export type ServiceTimesMapLayout =
   | 'editorial_rows'
   | 'bento_campus';
 
+export type MinistriesListLayout =
+  | 'theme_auto'
+  | 'alternating_rows'
+  | 'cards_grid'
+  | 'spotlight_grid'
+  | 'horizontal_cards'
+  | 'editorial_list'
+  | 'tabbed_showcase';
+
+export type MinistriesGridColumns = 'auto' | '2' | '3' | '4';
+export type MinistriesImageRatio = '16:9' | '4:3' | '1:1';
+
 export interface SiteCta {
   label: string;
   href: string;
@@ -87,6 +100,28 @@ export type PledgeCampaignGraphicStyle =
   | 'card_hero'
   | 'minimal';
 export type PledgeCampaignProgressBasis = 'auto' | 'both' | 'received' | 'pledged';
+
+export type YoutubeLiveLayout = 'cinema_player' | 'player_with_chat' | 'split_live';
+export type YoutubeLiveOfflineBehavior = 'hide' | 'latest_sermon' | 'countdown' | 'offline_message';
+
+export interface SiteYoutubeLiveStatus {
+  isLive: boolean;
+  isUpcoming?: boolean;
+  liveVideoId: string | null;
+  liveTitle: string | null;
+  liveThumbnailUrl?: string | null;
+  concurrentViewers?: number | null;
+  startedAt?: string | null;
+  upcomingVideoId?: string | null;
+  upcomingTitle?: string | null;
+  upcomingThumbnailUrl?: string | null;
+  scheduledStartTime?: string | null;
+  channelId?: string | null;
+  watchUrl: string | null;
+  embedUrl?: string | null;
+  source?: 'youtube_live_page' | 'youtube_api' | 'unconfigured' | 'fallback';
+  checkedAt: string;
+}
 
 export interface PledgeCampaignCustomButton {
   id: string;

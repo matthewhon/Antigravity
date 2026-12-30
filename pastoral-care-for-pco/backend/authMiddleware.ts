@@ -105,3 +105,59 @@ export async function requireChurchMember(req: Request, res: Response, next: Nex
         return res.status(500).json({ error: 'Failed to verify church membership' });
     }
 }
+
+/**
+ * Pure helper evaluating whether a user's roles satisfy any of `allowedRoles`
+ * (Church Admin and System Administration always pass).
+ */
+export function hasChurchRoleAccess(
+    roles: unknown,
+    allowedRoles: readonly string[]
+): boolean {
+    if (!Array.isArray(roles)) return false;
+    if (roles.includes('System Administration') || roles.includes('Church Admin')) {
+        return true;
+    }
+    return allowedRoles.some((role) => roles.includes(role));
+}
+
+/**
+ * Express middleware requiring a valid Firebase ID token, membership in the target `churchId`
+ * (or `System Administration`), AND at least one of `allowedRoles` (or `Church Admin` / `System Administration`).
+ * Reads `churchId` from `req.body.churchId`, `req.query.churchId`, or `req.params.churchId`.
+ */
+export function requireChurchRole(...allowedRoles: string[]) {
+    return async (req: Request, res: Response, next: NextFunction) => {
+        if (isValidInternalSyncRequest(req)) {
+            return next();
+        }
+        const user = await verifyBearerUser(req);
+        if (!user) {
+            return res.status(401).json({ error: 'Unauthorized: valid Firebase ID token required' });
+        }
+        const churchId = String(req.body?.churchId || req.query?.churchId || req.params?.churchId || '').trim();
+        if (!churchId) {
+            return res.status(400).json({ error: 'Missing churchId' });
+        }
+        try {
+            const userSnap = await getDb().collection('users').doc(user.uid).get();
+            const userData = userSnap.data();
+            const roles: string[] = Array.isArray(userData?.roles) ? userData!.roles : [];
+            const isSysAdmin = roles.includes('System Administration');
+            if (!isSysAdmin && userData?.churchId !== churchId) {
+                return res.status(403).json({ error: 'Forbidden: you do not have access to this church' });
+            }
+            if (!hasChurchRoleAccess(roles, allowedRoles)) {
+                return res.status(403).json({
+                    error: `Forbidden: ${allowedRoles.join(' or ')} role required`,
+                });
+            }
+            (req as any).authUser = user;
+            (req as any).authUserRoles = roles;
+            return next();
+        } catch (e: any) {
+            console.error('[authMiddleware] Failed to verify church role:', e?.message || e);
+            return res.status(500).json({ error: 'Failed to verify user permissions' });
+        }
+    };
+}

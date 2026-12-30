@@ -43,6 +43,7 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
 }) => {
   const [welcomeMatOpen, setWelcomeMatOpen] = useState(false);
   const [alertDismissed, setAlertDismissed] = useState(false);
+  const [hiddenBlockIds, setHiddenBlockIds] = useState<Record<string, boolean>>({});
 
   const alertActive = isAnnouncementBarActive(snapshot.announcementBar);
   const alertKey = snapshot.announcementBar?.message
@@ -208,9 +209,18 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                 : effectiveVariant === 'dark'
                 ? 'var(--site-footer-bg)'
                 : 'transparent';
+            const blockKey = block.id || String(idx);
+            const isAutoHideLive =
+              block.type === 'tool_youtube_live' &&
+              (block.data?.offlineBehavior ?? 'hide') === 'hide';
+            const isSectionHidden =
+              hiddenBlockIds[blockKey] !== undefined
+                ? hiddenBlockIds[blockKey]
+                : isAutoHideLive;
             return (
               <section
-                key={block.id || idx}
+                key={blockKey}
+                hidden={isSectionHidden}
                 className={`${hasSectionBg ? 'relative overflow-hidden isolate ' : ''}${
                   heroFullBleed
                     ? 'p-0'
@@ -248,6 +258,9 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                     youtubeSettings={snapshot.youtubeSettings}
                     apiBaseUrl={apiBaseUrl}
                     onNavigate={slug => handleNav(slug)}
+                    onSectionHiddenChange={hidden =>
+                      setHiddenBlockIds(prev => (prev[blockKey] === hidden ? prev : { ...prev, [blockKey]: hidden }))
+                    }
                   />
                 </div>
               </section>

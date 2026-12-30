@@ -7,7 +7,7 @@
  * Bento, Meadow, Stillwater, Monolith, Northshore, Citylight, Foothills,
  * Parish, and Commons.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   MapPin,
   Clock,
@@ -60,6 +60,7 @@ import {
   NativePrayerRequestBlock,
   NativeSermonNotesBlock,
   NativeSermonsBlock,
+  NativeYoutubeLiveBlock,
   NativeYoutubeFeaturedBlock,
   NativeYoutubePlaylistsBlock,
   NativeYoutubeShortsBlock,
@@ -76,6 +77,7 @@ export interface SiteBlockRendererProps {
   apiBaseUrl?: string;
   onNavigate?: (href: string) => void;
   editable?: boolean;
+  onSectionHiddenChange?: (hidden: boolean) => void;
   onInlineTextChange?: (blockId: string, field: 'eyebrow' | 'heading' | 'subheading' | 'body', value: string) => void;
   onRequestImagePicker?: (blockId: string, targetPath: string) => void;
   onUpdateImageFocus?: (
@@ -135,6 +137,239 @@ function getInitials(name: string): string {
     .join('');
 }
 
+function getMinistriesGridColsClass(count: number, columnsPref: string): string {
+  if (columnsPref === '2') return 'grid sm:grid-cols-2 gap-6';
+  if (columnsPref === '3') return 'grid sm:grid-cols-2 lg:grid-cols-3 gap-6';
+  if (columnsPref === '4') return 'grid sm:grid-cols-2 lg:grid-cols-4 gap-6';
+  if (count <= 1) return 'grid grid-cols-1 max-w-2xl gap-6';
+  if (count === 2) return 'grid sm:grid-cols-2 gap-6';
+  if (count === 4) return 'grid sm:grid-cols-2 lg:grid-cols-4 gap-6';
+  return 'grid sm:grid-cols-2 lg:grid-cols-3 gap-6';
+}
+
+function getMinistriesRatioClass(ratio: string): string {
+  if (ratio === '16:9') return 'aspect-video';
+  if (ratio === '1:1') return 'aspect-square';
+  return 'aspect-[4/3]';
+}
+
+interface MinistriesTabbedShowcaseProps {
+  items: any[];
+  label: string;
+  showImages: boolean;
+  ratioClass: string;
+  headingStyle: React.CSSProperties;
+  cardStyle: React.CSSProperties;
+  primaryBtn: React.CSSProperties;
+  accentColor: string;
+  mutedColor: string;
+  isDarkCardSurface: boolean;
+  editable?: boolean;
+  renderMedia: (item: any, idx: number, ratioCls: string, keyPrefix: string) => React.ReactNode;
+  handleLinkClick: (e: React.MouseEvent, href?: string) => void;
+}
+
+const MinistriesTabbedShowcase: React.FC<MinistriesTabbedShowcaseProps> = ({
+  items,
+  label,
+  showImages,
+  ratioClass,
+  headingStyle,
+  cardStyle,
+  primaryBtn,
+  accentColor,
+  mutedColor,
+  isDarkCardSurface,
+  editable,
+  renderMedia,
+  handleLinkClick,
+}) => {
+  const baseId = useId();
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const panelRefs = useRef<Array<HTMLDivElement | null>>([]);
+
+  const safeIdx = items.length > 0 ? Math.min(selectedIdx, items.length - 1) : 0;
+
+  // Sync active tab when browser Find-in-Page reveals a hidden="until-found" panel
+  useEffect(() => {
+    const cleanups: Array<() => void> = [];
+    panelRefs.current.forEach((panel, idx) => {
+      if (!panel) return;
+      const onBeforeMatch = () => {
+        setSelectedIdx(idx);
+        tabRefs.current[idx]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      };
+      panel.addEventListener('beforematch', onBeforeMatch);
+      cleanups.push(() => panel.removeEventListener('beforematch', onBeforeMatch));
+    });
+    return () => cleanups.forEach(fn => fn());
+  }, [items.length]);
+
+  const selectTab = (nextIdx: number, moveFocus: boolean) => {
+    if (items.length === 0) return;
+    const bounded = ((nextIdx % items.length) + items.length) % items.length;
+    setSelectedIdx(bounded);
+    const btn = tabRefs.current[bounded];
+    if (btn) {
+      if (moveFocus) btn.focus();
+      btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  };
+
+  if (items.length === 0) return null;
+
+  return (
+    <div>
+      {/* Single-row scrollable accessible tablist with non-color underline indicator */}
+      <div
+        role="tablist"
+        aria-label={label}
+        className="flex flex-nowrap gap-1 overflow-x-auto border-b mb-6"
+        style={{
+          borderColor: 'var(--site-border)',
+          scrollSnapType: 'inline proximity',
+        }}
+      >
+        {items.map((item, idx) => {
+          const isSelected = idx === safeIdx;
+          return (
+            <button
+              key={item.id || idx}
+              ref={el => {
+                tabRefs.current[idx] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${baseId}-tab-${idx}`}
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => selectTab(idx, false)}
+              onKeyDown={e => {
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  selectTab(idx + 1, true);
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  selectTab(idx - 1, true);
+                } else if (e.key === 'Home') {
+                  e.preventDefault();
+                  selectTab(0, true);
+                } else if (e.key === 'End') {
+                  e.preventDefault();
+                  selectTab(items.length - 1, true);
+                }
+              }}
+              className="relative flex-none px-4 py-3 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+              style={{
+                color: isSelected ? accentColor : 'var(--site-section-muted, var(--site-muted))',
+                scrollSnapAlign: 'start',
+              }}
+            >
+              <span>{item.name || `Item ${idx + 1}`}</span>
+              {isSelected && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0"
+                  style={{ borderBottom: `3px solid ${accentColor}` }}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab panels: never style the hidden="until-found" element itself; pad/border an inner wrapper */}
+      <div>
+        {items.map((item, idx) => {
+          const isSelected = idx === safeIdx;
+          const hasMedia = showImages && (Boolean(item.imageUrl) || Boolean(editable));
+          const ctaHref = item.ctaHref;
+          const ctaLabel = item.ctaLabel || (ctaHref ? 'Learn More' : '');
+          const isExternal = Boolean(ctaHref && /^https?:\/\//i.test(ctaHref));
+          return (
+            <div
+              key={item.id || idx}
+              ref={el => {
+                panelRefs.current[idx] = el;
+              }}
+              role="tabpanel"
+              aria-labelledby={`${baseId}-tab-${idx}`}
+              tabIndex={isSelected ? 0 : undefined}
+              hidden={isSelected ? undefined : ('until-found' as any)}
+            >
+              <article
+                className="overflow-hidden border shadow-sm"
+                style={cardStyle}
+              >
+                <div className={hasMedia ? 'grid lg:grid-cols-12 items-stretch' : 'p-6 sm:p-10'}>
+                  {hasMedia && (
+                    <div className="lg:col-span-6">
+                      {renderMedia(item, idx, `${ratioClass} lg:h-full lg:aspect-auto lg:min-h-[320px]`, 'tab')}
+                    </div>
+                  )}
+                  <div className={`${hasMedia ? 'lg:col-span-6 p-6 sm:p-10' : ''} flex flex-col justify-center`}>
+                    <div className="flex flex-wrap items-center gap-2 mb-3">
+                      <span
+                        className="text-[11px] font-bold uppercase tracking-widest tabular-nums opacity-70"
+                        style={{ color: accentColor }}
+                      >
+                        {String(idx + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
+                      </span>
+                      {item.ageGroup && (
+                        <span
+                          className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                          style={{
+                            background: isDarkCardSurface ? 'rgba(255,255,255,0.1)' : 'var(--site-surface-alt)',
+                            color: accentColor,
+                          }}
+                        >
+                          {item.ageGroup}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-2xl sm:text-3xl font-bold mb-2" style={headingStyle}>
+                      {item.name}
+                    </h3>
+                    {item.schedule && (
+                      <p className="text-xs font-semibold mb-3 inline-flex items-center gap-1.5" style={{ color: accentColor }}>
+                        <Clock size={13} /> {item.schedule}
+                      </p>
+                    )}
+                    <p className="text-base leading-relaxed whitespace-pre-line" style={{ color: mutedColor }}>
+                      {item.description}
+                    </p>
+                    {ctaHref && ctaLabel && (
+                      <div className="mt-6">
+                        <a
+                          href={ctaHref}
+                          target={isExternal ? '_blank' : undefined}
+                          rel={isExternal ? 'noopener noreferrer' : undefined}
+                          onClick={e => {
+                            if (isExternal) {
+                              if (editable) e.preventDefault();
+                            } else {
+                              handleLinkClick(e, ctaHref);
+                            }
+                          }}
+                          className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-bold shadow-xs hover:opacity-90 transition"
+                          style={primaryBtn}
+                        >
+                          {ctaLabel} {isExternal ? <ExternalLink size={14} /> : <ArrowRight size={14} />}
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </article>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   churchId,
   block,
@@ -146,6 +381,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   apiBaseUrl = '',
   onNavigate,
   editable,
+  onSectionHiddenChange,
   onInlineTextChange,
   onRequestImagePicker,
   onUpdateImageFocus,
@@ -214,6 +450,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       apiBaseUrl,
       onNavigate,
       editable,
+      onSectionHiddenChange,
       onRequestImagePicker,
       onUpdateImageFocus,
     };
@@ -227,6 +464,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         return <NativeGroupsBlock {...toolProps} />;
       case 'tool_sermons':
         return <NativeSermonsBlock {...toolProps} />;
+      case 'tool_youtube_live':
+        return <NativeYoutubeLiveBlock {...toolProps} />;
       case 'tool_youtube_featured':
         return <NativeYoutubeFeaturedBlock {...toolProps} />;
       case 'tool_youtube_shorts':
@@ -3062,20 +3301,534 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
     case 'ministries_grid': {
       const items: any[] = Array.isArray(block.data?.items) ? block.data.items : [];
+      const layout = String(block.data?.layout || 'theme_auto');
+      const columnsPref = String(block.data?.columns || 'auto');
+      const showImages = block.data?.showImages !== false;
+      const imageRatio = String(block.data?.imageRatio || '4:3');
+      const alternateSides = block.data?.alternateSides !== false;
+      const ratioClass = getMinistriesRatioClass(imageRatio);
+      const itemAccentColor = isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)';
+
       const header = (
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-          <div>
-            <EditableText editable={editable} value={block.eyebrow} placeholder="MINISTRIES" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Find Out More" as="h2" className="text-3xl sm:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+          <div className="max-w-2xl">
+            <EditableText
+              editable={editable}
+              value={block.eyebrow}
+              placeholder="MINISTRIES"
+              as="p"
+              className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
+              style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+            />
+            <EditableText
+              editable={editable}
+              value={block.heading}
+              placeholder="Find Out More"
+              as="h2"
+              className="text-3xl sm:text-4xl font-bold"
+              style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+            />
+            <EditableText
+              editable={editable}
+              value={block.subheading}
+              placeholder="Explore ways to connect, grow, and serve."
+              as="p"
+              className="text-base mt-2 leading-relaxed"
+              style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+            />
           </div>
           {block.data?.viewAllHref && (
-            <a href={block.data.viewAllHref} onClick={e => handleLinkClick(e, block.data.viewAllHref)} className="inline-flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}>
+            <a
+              href={block.data.viewAllHref}
+              onClick={e => handleLinkClick(e, block.data.viewAllHref)}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold shrink-0"
+              style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+            >
               All ministries <ArrowRight size={15} />
             </a>
           )}
         </div>
       );
 
+      const renderItemCta = (item: any, styleMode: 'link' | 'button' = 'link') => {
+        const href = typeof item.ctaHref === 'string' ? item.ctaHref.trim() : '';
+        const label = typeof item.ctaLabel === 'string' ? item.ctaLabel.trim() : href ? 'Learn More' : '';
+        if (!href || !label) return null;
+        const isExternal = /^https?:\/\//i.test(href);
+        if (styleMode === 'button') {
+          return (
+            <div className="pt-4">
+              <a
+                href={href}
+                target={isExternal ? '_blank' : undefined}
+                rel={isExternal ? 'noopener noreferrer' : undefined}
+                onClick={e => {
+                  if (isExternal) {
+                    if (editable) e.preventDefault();
+                  } else {
+                    handleLinkClick(e, href);
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold shadow-xs hover:opacity-90 transition"
+                style={primaryBtn}
+              >
+                {label} {isExternal ? <ExternalLink size={14} /> : <ArrowRight size={14} />}
+              </a>
+            </div>
+          );
+        }
+        return (
+          <div className="pt-3 mt-auto">
+            <a
+              href={href}
+              target={isExternal ? '_blank' : undefined}
+              rel={isExternal ? 'noopener noreferrer' : undefined}
+              onClick={e => {
+                if (isExternal) {
+                  if (editable) e.preventDefault();
+                } else {
+                  handleLinkClick(e, href);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 text-sm font-bold hover:opacity-80 transition"
+              style={{ color: itemAccentColor }}
+            >
+              {label} {isExternal ? <ExternalLink size={14} /> : <ArrowRight size={14} />}
+            </a>
+          </div>
+        );
+      };
+
+      const renderItemMedia = (
+        item: any,
+        idx: number,
+        sizeClass: string,
+        keyPrefix = 'min',
+        roundedStyle?: React.CSSProperties
+      ) => {
+        const moveKey = `${keyPrefix}_${idx}`;
+        const isMoving = editable && repositioningKey === moveKey;
+        return (
+          <div
+            className={`relative overflow-hidden group ${sizeClass}`}
+            style={{
+              background: 'linear-gradient(135deg, var(--site-primary), #1e293b)',
+              ...roundedStyle,
+            }}
+          >
+            {item.imageUrl ? (
+              <img
+                src={item.imageUrl}
+                alt={item.name || 'Ministry photo'}
+                loading="lazy"
+                className="w-full h-full object-cover"
+                style={getImageFocusCssStyle(item.imageFocus)}
+              />
+            ) : (
+              <div
+                className="w-full h-full flex items-center justify-center p-4 text-center text-white/90 font-bold text-lg"
+                style={headingStyle}
+              >
+                {editable ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider px-3 py-1.5 rounded-full bg-black/30">
+                    <ImageIcon size={13} /> Add Photo
+                  </span>
+                ) : (
+                  item.name
+                )}
+              </div>
+            )}
+            {editable && !isMoving && (onRequestImagePicker || onUpdateImageFocus) && (
+              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+                {item.imageUrl && onUpdateImageFocus && (
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      setRepositioningKey(moveKey);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow"
+                  >
+                    <Move size={13} /> Move
+                  </button>
+                )}
+                {onRequestImagePicker && (
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      onRequestImagePicker(block.id, `items.${idx}.imageUrl`);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-bold"
+                  >
+                    <ImageIcon size={13} /> {item.imageUrl ? 'Swap' : 'Add'}
+                  </button>
+                )}
+              </div>
+            )}
+            {isMoving && item.imageUrl && onUpdateImageFocus && (
+              <CanvasPhotoDragOverlay
+                focus={item.imageFocus}
+                compact
+                onChange={next =>
+                  onUpdateImageFocus(block.id, { kind: 'item', key: item.imageUrl, index: idx }, next)
+                }
+                onDone={() => setRepositioningKey(null)}
+              />
+            )}
+          </div>
+        );
+      };
+
+      const renderStandardCard = (item: any, idx: number, keyPrefix = 'card') => {
+        const showCardMedia = showImages && (Boolean(item.imageUrl) || Boolean(editable));
+        return (
+          <article key={item.id || idx} className="overflow-hidden border flex flex-col shadow-sm" style={cardStyle}>
+            {showCardMedia && renderItemMedia(item, idx, ratioClass, keyPrefix)}
+            <div className="p-5 sm:p-6 flex-1 flex flex-col">
+              {item.ageGroup && (
+                <span
+                  className="self-start text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-2"
+                  style={{
+                    background: isDarkCardSurface ? 'rgba(255,255,255,0.1)' : 'var(--site-surface-alt)',
+                    color: itemAccentColor,
+                  }}
+                >
+                  {item.ageGroup}
+                </span>
+              )}
+              <h3 className="font-bold text-lg mb-1.5" style={headingStyle}>
+                {item.name}
+              </h3>
+              {item.schedule && (
+                <p className="text-xs font-semibold mb-2 inline-flex items-center gap-1" style={{ color: itemAccentColor }}>
+                  <Clock size={12} /> {item.schedule}
+                </p>
+              )}
+              <p className="text-sm leading-relaxed whitespace-pre-line" style={{ color: cardMutedColor }}>
+                {item.description}
+              </p>
+              {renderItemCta(item, 'link')}
+            </div>
+          </article>
+        );
+      };
+
+      // 1. ALTERNATING FEATURE ROWS — Editorial photo + full story rows (zigzag or aligned)
+      if (layout === 'alternating_rows') {
+        return (
+          <div>
+            {header}
+            <div className="space-y-8 sm:space-y-12">
+              {items.map((item, idx) => {
+                const hasMedia = showImages && (Boolean(item.imageUrl) || Boolean(editable));
+                const flipDesktop = alternateSides && idx % 2 === 1;
+                if (!hasMedia) {
+                  return (
+                    <article
+                      key={item.id || idx}
+                      className="p-6 sm:p-8 border shadow-xs"
+                      style={cardStyle}
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5 mb-2">
+                        <span className="text-xs font-bold tabular-nums opacity-70" style={{ color: itemAccentColor }}>
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        {item.ageGroup && (
+                          <span
+                            className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                            style={{
+                              background: isDarkCardSurface ? 'rgba(255,255,255,0.1)' : 'var(--site-surface-alt)',
+                              color: itemAccentColor,
+                            }}
+                          >
+                            {item.ageGroup}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-2xl sm:text-3xl font-bold mb-2" style={headingStyle}>
+                        {item.name}
+                      </h3>
+                      {item.schedule && (
+                        <p className="text-xs font-semibold mb-3 inline-flex items-center gap-1.5" style={{ color: itemAccentColor }}>
+                          <Clock size={13} /> {item.schedule}
+                        </p>
+                      )}
+                      <p className="text-base leading-relaxed whitespace-pre-line max-w-3xl" style={{ color: cardMutedColor }}>
+                        {item.description}
+                      </p>
+                      {renderItemCta(item, 'button')}
+                    </article>
+                  );
+                }
+                return (
+                  <article
+                    key={item.id || idx}
+                    className="grid lg:grid-cols-12 gap-6 lg:gap-10 items-center"
+                  >
+                    <div className={`lg:col-span-6 ${flipDesktop ? 'lg:order-2' : ''}`}>
+                      {renderItemMedia(item, idx, `${ratioClass} shadow-md`, 'altrow', {
+                        borderRadius: 'var(--site-radius-card)',
+                      })}
+                    </div>
+                    <div className={`lg:col-span-6 space-y-3 ${flipDesktop ? 'lg:order-1' : ''}`}>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {item.ageGroup && (
+                          <span
+                            className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                            style={{
+                              background: isDarkCardSurface ? 'rgba(255,255,255,0.1)' : 'var(--site-surface-alt)',
+                              color: 'var(--site-section-eyebrow, var(--site-primary))',
+                            }}
+                          >
+                            {item.ageGroup}
+                          </span>
+                        )}
+                        {item.schedule && (
+                          <span
+                            className="text-xs font-semibold inline-flex items-center gap-1"
+                            style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                          >
+                            <Clock size={12} /> {item.schedule}
+                          </span>
+                        )}
+                      </div>
+                      <h3
+                        className="text-2xl sm:text-3xl font-bold leading-tight"
+                        style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+                      >
+                        {item.name}
+                      </h3>
+                      <p
+                        className="text-base leading-relaxed whitespace-pre-line"
+                        style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                      >
+                        {item.description}
+                      </p>
+                      {renderItemCta(item, 'button')}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      // 2. LEAD SPOTLIGHT + GRID — Item #1 spans wide above a balanced grid
+      if (layout === 'spotlight_grid') {
+        const [lead, ...rest] = items;
+        const leadHasMedia = lead && showImages && (Boolean(lead.imageUrl) || Boolean(editable));
+        return (
+          <div>
+            {header}
+            {lead && (
+              <article
+                className="overflow-hidden border shadow-sm mb-6"
+                style={cardStyle}
+              >
+                <div className={leadHasMedia ? 'grid lg:grid-cols-12 items-stretch' : 'p-6 sm:p-10'}>
+                  {leadHasMedia && (
+                    <div className="lg:col-span-6">
+                      {renderItemMedia(lead, 0, `${ratioClass} lg:h-full lg:aspect-auto lg:min-h-[300px]`, 'spot')}
+                    </div>
+                  )}
+                  <div className={`${leadHasMedia ? 'lg:col-span-6 p-6 sm:p-10' : ''} flex flex-col justify-center`}>
+                    {lead.ageGroup && (
+                      <span
+                        className="self-start text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-3"
+                        style={{
+                          background: isDarkCardSurface ? 'rgba(255,255,255,0.1)' : 'var(--site-surface-alt)',
+                          color: itemAccentColor,
+                        }}
+                      >
+                        {lead.ageGroup}
+                      </span>
+                    )}
+                    <h3 className="text-2xl sm:text-3xl font-bold mb-2" style={headingStyle}>
+                      {lead.name}
+                    </h3>
+                    {lead.schedule && (
+                      <p className="text-xs font-semibold mb-3 inline-flex items-center gap-1.5" style={{ color: itemAccentColor }}>
+                        <Clock size={13} /> {lead.schedule}
+                      </p>
+                    )}
+                    <p className="text-base leading-relaxed whitespace-pre-line" style={{ color: cardMutedColor }}>
+                      {lead.description}
+                    </p>
+                    {renderItemCta(lead, 'button')}
+                  </div>
+                </div>
+              </article>
+            )}
+            {rest.length > 0 && (
+              <div className={getMinistriesGridColsClass(rest.length, columnsPref)}>
+                {rest.map((item, idx) => renderStandardCard(item, idx + 1, 'spotcard'))}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      // 3. SIDE-BY-SIDE COMPACT HORIZONTAL CARDS — 2-column directory cards
+      if (layout === 'horizontal_cards') {
+        return (
+          <div>
+            {header}
+            <div className="grid md:grid-cols-2 gap-5">
+              {items.map((item, idx) => {
+                const hasImg = showImages && Boolean(item.imageUrl);
+                return (
+                  <article
+                    key={item.id || idx}
+                    className="p-5 sm:p-6 border flex flex-col sm:flex-row items-start gap-5 shadow-xs"
+                    style={cardStyle}
+                  >
+                    {showImages && (
+                      hasImg || editable ? (
+                        <div className="w-full sm:w-28 md:w-32 shrink-0">
+                          {renderItemMedia(item, idx, 'aspect-[4/3] sm:aspect-square', 'hcard', {
+                            borderRadius: 'calc(var(--site-radius-card) * 0.65)',
+                          })}
+                        </div>
+                      ) : (
+                        <div
+                          className="w-14 h-14 rounded-full shrink-0 flex items-center justify-center font-bold text-base"
+                          style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
+                        >
+                          {getInitials(item.name || 'M')}
+                        </div>
+                      )
+                    )}
+                    <div className="min-w-0 flex-1 flex flex-col">
+                      {item.ageGroup && (
+                        <span className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: itemAccentColor }}>
+                          {item.ageGroup}
+                        </span>
+                      )}
+                      <h3 className="font-bold text-lg mb-1" style={headingStyle}>
+                        {item.name}
+                      </h3>
+                      {item.schedule && (
+                        <p className="text-xs font-semibold mb-1.5 inline-flex items-center gap-1" style={{ color: itemAccentColor }}>
+                          <Clock size={12} /> {item.schedule}
+                        </p>
+                      )}
+                      <p className="text-sm leading-relaxed whitespace-pre-line" style={{ color: cardMutedColor }}>
+                        {item.description}
+                      </p>
+                      {renderItemCta(item, 'link')}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      // 4. MINIMAL NUMBERED ROWS — Editorial hairline directory
+      if (layout === 'editorial_list') {
+        return (
+          <div>
+            {header}
+            <div className="divide-y border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
+              {items.map((item, idx) => (
+                <div
+                  key={item.id || idx}
+                  className="py-6 grid md:grid-cols-12 gap-4 items-start"
+                  style={{ borderColor: 'var(--site-border)' }}
+                >
+                  <div className="md:col-span-4 flex items-start gap-3">
+                    <span
+                      className="text-xs font-bold tabular-nums pt-1.5 shrink-0"
+                      style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                    >
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    {showImages && item.imageUrl && (
+                      <div className="w-16 h-12 shrink-0 overflow-hidden" style={{ borderRadius: 'calc(var(--site-radius-card) * 0.4)' }}>
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name || ''}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                          style={getImageFocusCssStyle(item.imageFocus)}
+                        />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-xl leading-snug" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}>
+                        {item.name}
+                      </h3>
+                      {item.ageGroup && (
+                        <span className="text-[11px] font-semibold uppercase tracking-wider opacity-80" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}>
+                          {item.ageGroup}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div
+                    className="md:col-span-5 text-sm leading-relaxed whitespace-pre-line"
+                    style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                  >
+                    {item.description}
+                  </div>
+                  <div className="md:col-span-3 md:text-right flex flex-col md:items-end gap-1.5">
+                    {item.schedule && (
+                      <span className="text-xs font-semibold" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}>
+                        {item.schedule}
+                      </span>
+                    )}
+                    {renderItemCta(item, 'link')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // 5. INTERACTIVE TABS — Accessible tab selector + detail showcase stage
+      if (layout === 'tabbed_showcase') {
+        return (
+          <div>
+            {header}
+            <MinistriesTabbedShowcase
+              items={items}
+              label={block.heading || 'Ministries'}
+              showImages={showImages}
+              ratioClass={ratioClass}
+              headingStyle={headingStyle}
+              cardStyle={cardStyle}
+              primaryBtn={primaryBtn}
+              accentColor={itemAccentColor}
+              mutedColor={cardMutedColor}
+              isDarkCardSurface={isDarkCardSurface}
+              editable={editable}
+              renderMedia={(it, i, rCls, prefix) => renderItemMedia(it, i, rCls, prefix)}
+              handleLinkClick={handleLinkClick}
+            />
+          </div>
+        );
+      }
+
+      // 6. PHOTO CARDS — Adaptive multi-column grid (explicit layout override)
+      if (layout === 'cards_grid') {
+        return (
+          <div>
+            {header}
+            <div className={getMinistriesGridColsClass(items.length, columnsPref)}>
+              {items.map((item, idx) => renderStandardCard(item, idx, 'min'))}
+            </div>
+          </div>
+        );
+      }
+
+      // 7. THEME DEFAULT (`theme_auto`) — Preserves signature theme treatments with smart column math
       // TABLE — Seamless Edge-to-Edge Color-Blocked Strip (no gaps)
       if (cv === 'color_blocks') {
         const blockBgs = [
@@ -3084,22 +3837,40 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           { bg: 'var(--site-surface)', fg: 'var(--site-text)', muted: 'var(--site-muted)' },
           { bg: 'var(--site-footer-bg)', fg: '#F5EDE6', muted: 'rgba(245,237,230,0.78)' },
         ];
+        const stripCols =
+          items.length === 2
+            ? 'sm:grid-cols-2'
+            : items.length === 3 || items.length === 5 || items.length === 6
+            ? 'sm:grid-cols-2 lg:grid-cols-3'
+            : 'sm:grid-cols-2 lg:grid-cols-4';
         return (
           <div>
             {header}
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 overflow-hidden" style={{ borderRadius: 'var(--site-radius-card)' }}>
+            <div className={`grid ${stripCols} overflow-hidden`} style={{ borderRadius: 'var(--site-radius-card)' }}>
               {items.map((item, idx) => {
                 const palette = blockBgs[idx % blockBgs.length];
                 return (
                   <article key={item.id || idx} className="p-7 flex flex-col justify-between min-h-[240px]" style={{ background: palette.bg, color: palette.fg }}>
                     <div>
                       <span className="text-[11px] font-bold uppercase tracking-widest opacity-80">
-                        {item.ageGroup || `0${idx + 1}`}
+                        {item.ageGroup || String(idx + 1).padStart(2, '0')}
                       </span>
                       <h3 className="text-2xl font-bold mt-2 mb-3" style={headingStyle}>{item.name}</h3>
                       <p className="text-sm leading-relaxed" style={{ color: palette.muted }}>{item.description}</p>
                     </div>
-                    {item.schedule && <div className="text-xs font-bold mt-5 opacity-85">{item.schedule}</div>}
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                      {item.schedule && <div className="text-xs font-bold opacity-85">{item.schedule}</div>}
+                      {item.ctaHref && (
+                        <a
+                          href={item.ctaHref}
+                          onClick={e => handleLinkClick(e, item.ctaHref)}
+                          className="inline-flex items-center gap-1 text-xs font-bold underline underline-offset-4"
+                          style={{ color: palette.fg }}
+                        >
+                          {item.ctaLabel || 'Learn More'} <ArrowRight size={12} />
+                        </a>
+                      )}
+                    </div>
                   </article>
                 );
               })}
@@ -3116,28 +3887,32 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             <div className="grid sm:grid-cols-2 gap-5">
               {items.map((item, idx) => (
                 <article key={item.id || idx} className="p-6 border flex items-start gap-5 shadow-xs" style={cardStyle}>
-                  <div className="relative w-18 h-18 rounded-full overflow-hidden shrink-0 group" style={{ background: 'var(--site-primary)' }}>
-                    {item.imageUrl ? (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                        style={getImageFocusCssStyle(item.imageFocus)}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-white font-bold text-lg">{getInitials(item.name)}</div>
-                    )}
-                    {editable && onRequestImagePicker && (
-                      <button type="button" onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)} className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
-                        <ImageIcon size={14} />
-                      </button>
-                    )}
-                  </div>
-                  <div className="min-w-0">
+                  {showImages && (
+                    <div className="relative w-18 h-18 rounded-full overflow-hidden shrink-0 group" style={{ background: 'var(--site-primary)' }}>
+                      {item.imageUrl ? (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                          style={getImageFocusCssStyle(item.imageFocus)}
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-white font-bold text-lg">{getInitials(item.name)}</div>
+                      )}
+                      {editable && onRequestImagePicker && (
+                        <button type="button" onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)} className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
+                          <ImageIcon size={14} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 flex flex-col">
                     {item.ageGroup && <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>{item.ageGroup}</span>}
                     <h3 className="font-bold text-lg mb-1">{item.name}</h3>
+                    {item.schedule && <p className="text-xs font-semibold mb-1" style={{ color: 'var(--site-primary)' }}>{item.schedule}</p>}
                     <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>{item.description}</p>
+                    {renderItemCta(item, 'link')}
                   </div>
                 </article>
               ))}
@@ -3155,14 +3930,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               {items.map((item, idx) => (
                 <div key={item.id || idx} className="py-6 grid md:grid-cols-12 gap-4 items-baseline" style={{ borderColor: 'var(--site-border)' }}>
                   <div className="md:col-span-4 flex items-baseline gap-3">
-                    <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--site-primary)' }}>0{idx + 1}</span>
+                    <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--site-primary)' }}>
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
                     <h3 className="font-bold text-xl" style={headingStyle}>{item.name}</h3>
                   </div>
                   <div className="md:col-span-5 text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
                     {item.description}
                   </div>
-                  <div className="md:col-span-3 md:text-right text-xs font-semibold" style={{ color: 'var(--site-primary)' }}>
-                    {[item.ageGroup, item.schedule].filter(Boolean).join(' · ') || 'Every Week'}
+                  <div className="md:col-span-3 md:text-right flex flex-col md:items-end gap-1 text-xs font-semibold" style={{ color: 'var(--site-primary)' }}>
+                    <span>{[item.ageGroup, item.schedule].filter(Boolean).join(' · ') || 'Every Week'}</span>
+                    {renderItemCta(item, 'link')}
                   </div>
                 </div>
               ))}
@@ -3171,81 +3949,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         );
       }
 
-      // DEFAULT (Beacon, Cornerstone, Revival, Editorial, Bento) — Responsive Grid Cards
+      // DEFAULT (Beacon, Cornerstone, Revival, Editorial, Bento, etc.) — Smart Adaptive Card Grid
       return (
         <div>
           {header}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {items.map((item, idx) => {
-              const isMoving = editable && repositioningKey === `min_${idx}`;
-              return (
-              <article key={item.id || idx} className="overflow-hidden border flex flex-col shadow-sm" style={cardStyle}>
-                <div className="relative h-44 overflow-hidden group" style={{ background: 'linear-gradient(135deg, var(--site-primary), #1e293b)' }}>
-                  {item.imageUrl ? (
-                    <img
-                      src={item.imageUrl}
-                      alt={item.name}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                      style={getImageFocusCssStyle(item.imageFocus)}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-end p-4 text-white/90 font-bold text-lg" style={headingStyle}>
-                      {item.name}
-                    </div>
-                  )}
-                  {editable && !isMoving && (onRequestImagePicker || onUpdateImageFocus) && (
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
-                      {item.imageUrl && onUpdateImageFocus && (
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            setRepositioningKey(`min_${idx}`);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow"
-                        >
-                          <Move size={13} /> Move
-                        </button>
-                      )}
-                      {onRequestImagePicker && (
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            onRequestImagePicker(block.id, `items.${idx}.imageUrl`);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white text-xs font-bold"
-                        >
-                          <ImageIcon size={13} /> Swap
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {isMoving && item.imageUrl && onUpdateImageFocus && (
-                    <CanvasPhotoDragOverlay
-                      focus={item.imageFocus}
-                      compact
-                      onChange={next =>
-                        onUpdateImageFocus(block.id, { kind: 'item', key: item.imageUrl, index: idx }, next)
-                      }
-                      onDone={() => setRepositioningKey(null)}
-                    />
-                  )}
-                </div>
-                <div className="p-5 flex-1 flex flex-col">
-                  {item.ageGroup && (
-                    <span className="self-start text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-2" style={{ background: isDarkCardSurface ? 'rgba(255,255,255,0.1)' : 'var(--site-surface-alt)', color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>
-                      {item.ageGroup}
-                    </span>
-                  )}
-                  <h3 className="font-bold text-lg mb-1.5">{item.name}</h3>
-                  {item.schedule && <p className="text-xs font-medium mb-2" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>{item.schedule}</p>}
-                  <p className="text-sm leading-relaxed" style={{ color: cardMutedColor }}>{item.description}</p>
-                </div>
-              </article>
-              );
-            })}
+          <div className={getMinistriesGridColsClass(items.length, columnsPref)}>
+            {items.map((item, idx) => renderStandardCard(item, idx, 'min'))}
           </div>
         </div>
       );

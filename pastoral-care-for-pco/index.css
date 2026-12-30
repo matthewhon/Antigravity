@@ -118,6 +118,10 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+dialog.sms-moderation-dialog::backdrop {
+  background: rgb(2 6 23 / 0.5);
+  backdrop-filter: blur(4px);
+}
 
 /* ─── Performance & Accessibility utilities ───────────────────────────────── */
 .cv-auto {

@@ -121,7 +121,13 @@ export async function publishChurchSite(
       ...(p.managedSource ? { managedSource: p.managedSource } : {}),
       showInNav: p.showInNav,
       navOrder: p.navOrder,
-      blocks: Array.isArray(p.draftBlocks) ? p.draftBlocks : [],
+      blocks: (Array.isArray(p.draftBlocks) ? p.draftBlocks : []).map(blk => {
+        if (blk.type === 'tool_youtube_live' && blk.data && 'previewForceLive' in blk.data) {
+          const { previewForceLive: _omit, ...restData } = blk.data;
+          return { ...blk, data: restData };
+        }
+        return blk;
+      }),
     })),
     sermons,
     youtubePlaylists,
