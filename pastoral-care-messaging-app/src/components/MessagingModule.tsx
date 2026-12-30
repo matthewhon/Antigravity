@@ -318,6 +318,64 @@ function timeAgo(ts: number): string {
     return `${days}d ago`;
 }
 
+// --- Inbox Read-State Persistence Helpers ------------------------------------
+
+const LAST_READ_CONV_PREFIX = 'sms_last_read_conv_';
+const LAST_READ_AT_PREFIX = 'sms_last_read_at_';
+const MAX_STORED_READ_TIMESTAMPS = 200;
+
+function getLastReadConvKey(churchId: string, userId: string, twilioNumberId?: string | null): string {
+    return `${LAST_READ_CONV_PREFIX}${churchId}_${userId}_${twilioNumberId || 'all'}`;
+}
+
+function getLastReadConvId(churchId: string, userId: string, twilioNumberId?: string | null): string | null {
+    try {
+        return localStorage.getItem(getLastReadConvKey(churchId, userId, twilioNumberId));
+    } catch {
+        return null;
+    }
+}
+
+function setLastReadConvId(churchId: string, userId: string, twilioNumberId: string | null | undefined, convId: string): void {
+    try {
+        localStorage.setItem(getLastReadConvKey(churchId, userId, twilioNumberId), convId);
+    } catch {
+        // ignore storage quota errors
+    }
+}
+
+function getConvLastReadAt(churchId: string, userId: string, convId: string): number | null {
+    try {
+        const raw = localStorage.getItem(`${LAST_READ_AT_PREFIX}${churchId}_${userId}`);
+        if (!raw) return null;
+        const map = JSON.parse(raw) as Record<string, number>;
+        const ts = map[convId];
+        return typeof ts === 'number' && Number.isFinite(ts) ? ts : null;
+    } catch {
+        return null;
+    }
+}
+
+function setConvLastReadAt(churchId: string, userId: string, convId: string, timestamp: number): void {
+    if (!Number.isFinite(timestamp)) return;
+    try {
+        const key = `${LAST_READ_AT_PREFIX}${churchId}_${userId}`;
+        const raw = localStorage.getItem(key);
+        const map: Record<string, number> = raw ? JSON.parse(raw) : {};
+        map[convId] = Math.max(map[convId] || 0, timestamp);
+        const entries = Object.entries(map);
+        if (entries.length > MAX_STORED_READ_TIMESTAMPS) {
+            entries.sort((a, b) => b[1] - a[1]);
+            const trimmed = Object.fromEntries(entries.slice(0, MAX_STORED_READ_TIMESTAMPS));
+            localStorage.setItem(key, JSON.stringify(trimmed));
+        } else {
+            localStorage.setItem(key, JSON.stringify(map));
+        }
+    } catch {
+        // ignore storage quota errors
+    }
+}
+
 // --- Sub-components ----------------------------------------------------------
 
 const Toast: React.FC<{ msg: string; type: 'success' | 'error'; onClose: () => void }> = ({ msg, type, onClose }) => (
@@ -2758,12 +2816,45 @@ const SmsInbox: React.FC<{
     onDeepLinkConversationOpened?: () => void;
 }> = ({ churchId, currentUser, church, activeNumber, twilioNumberId, isDefaultNumber, allowedNumberIds = [], defaultNumberId = null, deepLinkConversationId, onDeepLinkConversationOpened }) => {
     const [conversations, setConversations] = useState<SmsConversation[]>([]);
+    const [conversationsLoaded, setConversationsLoaded] = useState(false);
     const [activeConv, setActiveConv] = useState<SmsConversation | null>(null);
     // Mirror activeConv in a ref so the Firestore snapshot callback (closure) can
     // read its latest value without a stale closure — used to guard the deep-link
     // auto-open so it only fires once.
     const activeConvRef = useRef<SmsConversation | null>(null);
     useEffect(() => { activeConvRef.current = activeConv; }, [activeConv]);
+    const hasAutoOpenedRef = useRef(false);
+    const prevInboxScopeRef = useRef(`${churchId}::${twilioNumberId ?? ''}`);
+    const openedUnreadContextRef = useRef<{ convId: string; unreadCount: number; prevLastReadAt: number | null } | null>(null);
+    const [firstUnreadMsgId, setFirstUnreadMsgId] = useState<string | null>(null);
+    const firstUnreadRef = useRef<HTMLDivElement>(null);
+
+    const openConversation = useCallback((conv: SmsConversation) => {
+        hasAutoOpenedRef.current = true;
+        const prevLastReadAt = getConvLastReadAt(churchId, currentUser.id, conv.id);
+        openedUnreadContextRef.current = {
+            convId: conv.id,
+            unreadCount: conv.unreadCount || 0,
+            prevLastReadAt,
+        };
+        setFirstUnreadMsgId(null);
+        setLastReadConvId(churchId, currentUser.id, twilioNumberId, conv.id);
+        setActiveConv(conv);
+    }, [churchId, currentUser.id, twilioNumberId]);
+
+    // Reset auto-open state when switching church or phone number inbox
+    useEffect(() => {
+        const scopeKey = `${churchId}::${twilioNumberId ?? ''}`;
+        if (prevInboxScopeRef.current !== scopeKey) {
+            prevInboxScopeRef.current = scopeKey;
+            hasAutoOpenedRef.current = false;
+            setConversationsLoaded(false);
+            if (!deepLinkConversationId) {
+                setActiveConv(null);
+            }
+        }
+    }, [churchId, twilioNumberId, deepLinkConversationId]);
+
     const [messages, setMessages] = useState<SmsMessage[]>([]);
     const [replyBody, setReplyBody] = useState('');
     const [showReplyEmojis, setShowReplyEmojis] = useState(false);
@@ -2948,6 +3039,7 @@ const SmsInbox: React.FC<{
                 return true;
             });
             setConversations(filtered);
+            setConversationsLoaded(true);
 
             // Keep open thread's assignment, tags, and opt-out state synced with real-time updates
             if (activeConvRef.current) {
@@ -2979,7 +3071,7 @@ const SmsInbox: React.FC<{
             if (deepLinkConversationId) {
                 const target = filtered.find(c => c.id === deepLinkConversationId);
                 if (target) {
-                    setActiveConv(target);
+                    openConversation(target);
                     onDeepLinkConversationOpened?.();
                 }
             }
@@ -3105,28 +3197,59 @@ const SmsInbox: React.FC<{
     useEffect(() => {
         if (!activeConv) {
             setMessages([]);
+            setFirstUnreadMsgId(null);
             return;
         }
         setMessages([]);
         setLoadingMsgs(true);
+        let resolvedInitialUnread = false;
+        const convId = activeConv.id;
+        const fallbackUnreadCount = activeConv.unreadCount || 0;
         const q = query(
-            collection(firebaseDb, 'smsConversations', activeConv.id, 'messages'),
+            collection(firebaseDb, 'smsConversations', convId, 'messages'),
             orderBy('createdAt', 'desc'),
             limit(100)
         );
         const unsub = onSnapshot(q, snap => {
-            setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() } as SmsMessage)).reverse());
+            const ordered = snap.docs.map(d => ({ id: d.id, ...d.data() } as SmsMessage)).reverse();
+            if (!resolvedInitialUnread) {
+                resolvedInitialUnread = true;
+                const ctx = openedUnreadContextRef.current?.convId === convId
+                    ? openedUnreadContextRef.current
+                    : { convId, unreadCount: fallbackUnreadCount, prevLastReadAt: getConvLastReadAt(churchId, currentUser.id, convId) };
+                if (ctx.unreadCount > 0 && ordered.length > 0) {
+                    let targetMsg: SmsMessage | undefined;
+                    if (ctx.prevLastReadAt != null) {
+                        targetMsg = ordered.find(m => m.direction === 'inbound' && m.createdAt > ctx.prevLastReadAt!);
+                    }
+                    if (!targetMsg) {
+                        const inbound = ordered.filter(m => m.direction === 'inbound');
+                        if (inbound.length > 0) {
+                            targetMsg = inbound[Math.max(0, inbound.length - ctx.unreadCount)];
+                        } else {
+                            targetMsg = ordered[Math.max(0, ordered.length - ctx.unreadCount)];
+                        }
+                    }
+                    setFirstUnreadMsgId(targetMsg?.id ?? null);
+                } else {
+                    setFirstUnreadMsgId(null);
+                }
+            }
+            if (ordered.length > 0) {
+                setConvLastReadAt(churchId, currentUser.id, convId, ordered[ordered.length - 1].createdAt);
+            }
+            setMessages(ordered);
             setLoadingMsgs(false);
         }, err => {
             console.error('[SmsInbox] messages listener error:', err);
             setLoadingMsgs(false);
         });
         // Mark as read
-        updateDoc(doc(firebaseDb, 'smsConversations', activeConv.id), { unreadCount: 0 }).catch(() => { });
+        updateDoc(doc(firebaseDb, 'smsConversations', convId), { unreadCount: 0 }).catch(() => { });
 
         // Load AI suggestions for this conversation (real-time)
         const sugQ = query(
-            collection(firebaseDb, 'smsConversations', activeConv.id, 'aiSuggestions'),
+            collection(firebaseDb, 'smsConversations', convId, 'aiSuggestions'),
             where('status', '==', 'pending'),
             orderBy('createdAt', 'desc'),
             limit(3)
@@ -3136,20 +3259,38 @@ const SmsInbox: React.FC<{
         }, () => setAiSuggestions([]));
 
         return () => { unsub(); unsubSug(); };
-    }, [activeConv?.id]);
+    }, [activeConv?.id, churchId, currentUser.id]);
 
-    // Auto-scroll to the newest message on conversation switch or when already near the bottom
+    // Auto-scroll to the first unread message (or latest read message) on conversation switch,
+    // and keep following new messages when already near the bottom.
     const lastScrolledConvIdRef = useRef<string | null>(null);
     useEffect(() => {
+        if (!activeConv) {
+            lastScrolledConvIdRef.current = null;
+            return;
+        }
+        if (loadingMsgs || messages.length === 0) return;
         const el = messagesContainerRef.current;
         if (!el) return;
-        const convChanged = lastScrolledConvIdRef.current !== (activeConv?.id ?? null);
-        const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-        if (convChanged || distanceFromBottom < 180) {
-            el.scrollTop = el.scrollHeight;
-            lastScrolledConvIdRef.current = activeConv?.id ?? null;
+        const convChanged = lastScrolledConvIdRef.current !== activeConv.id;
+        if (convChanged) {
+            lastScrolledConvIdRef.current = activeConv.id;
+            if (firstUnreadMsgId && firstUnreadRef.current) {
+                const targetRect = firstUnreadRef.current.getBoundingClientRect();
+                const containerRect = el.getBoundingClientRect();
+                const targetTop = targetRect.top - containerRect.top + el.scrollTop - 16;
+                el.scrollTop = Math.max(0, targetTop);
+            } else {
+                el.scrollTop = el.scrollHeight;
+            }
+            return;
         }
-    }, [messages, activeConv?.id]);
+        const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+        const newest = messages[messages.length - 1];
+        if (distanceFromBottom < 180 || newest?.direction === 'outbound') {
+            el.scrollTop = el.scrollHeight;
+        }
+    }, [messages, loadingMsgs, activeConv?.id, firstUnreadMsgId]);
 
     // On-demand AI suggestion ... called when staff click the ? button
     const handleAiSuggest = async () => {
@@ -3403,6 +3544,27 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
         return matchSearch && matchTag && matchUnread;
     });
 
+    // Auto-open the first unread conversation, or the last read conversation (falling back to the latest),
+    // once the inbox finishes its initial load. Runs once per inbox scope so backing out stays on the list.
+    useEffect(() => {
+        if (!conversationsLoaded || hasAutoOpenedRef.current) return;
+        if (deepLinkConversationId) return;
+        if (activeConvRef.current) {
+            hasAutoOpenedRef.current = true;
+            return;
+        }
+        hasAutoOpenedRef.current = true;
+        if (filtered.length === 0) return;
+        const firstUnread = filtered.find(c => (c.unreadCount || 0) > 0);
+        if (firstUnread) {
+            openConversation(firstUnread);
+            return;
+        }
+        const lastReadId = getLastReadConvId(churchId, currentUser.id, twilioNumberId);
+        const lastReadConv = lastReadId ? filtered.find(c => c.id === lastReadId) : undefined;
+        openConversation(lastReadConv || filtered[0]);
+    }, [conversationsLoaded, filtered, deepLinkConversationId, churchId, currentUser.id, twilioNumberId, openConversation]);
+
     // Clear the iOS app icon badge when all conversations have been read
     useEffect(() => {
         if (allTotalUnread === 0 && Capacitor.isNativePlatform()) {
@@ -3508,6 +3670,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
 
             setReplyBody('');
             setReplyMediaUrl('');
+            setFirstUnreadMsgId(null);
         } catch (e: any) {
             alert('Failed to send: ' + e.message);
         } finally {
@@ -3775,7 +3938,7 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                             }] : []),
                         ];
                         return (
-                            <SwipeRow key={conv.id} trailing={rowActions} onTap={() => setActiveConv(conv)}>
+                            <SwipeRow key={conv.id} trailing={rowActions} onTap={() => openConversation(conv)}>
                             <button
                                 type="button"
                                 className={`w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800 transition relative ${isActive && !isPhone ? 'bg-violet-50 dark:bg-violet-900/20' : 'bg-white dark:bg-slate-900'
@@ -4025,8 +4188,25 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                                     ? (msg as any).attachments
                                     : [];
 
+                                const isFirstUnread = msg.id === firstUnreadMsgId;
+
                                 return (
-                                    <div key={msg.id} className={`flex ${msg.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
+                                    <React.Fragment key={msg.id}>
+                                        {isFirstUnread && (
+                                            <div
+                                                ref={firstUnreadRef}
+                                                role="separator"
+                                                aria-label="Unread messages"
+                                                className="flex items-center gap-2.5 py-1.5"
+                                            >
+                                                <div className="flex-1 h-px bg-violet-300 dark:bg-violet-700/70" />
+                                                <span className="text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-300 bg-violet-50 dark:bg-violet-900/40 border border-violet-200 dark:border-violet-700/60 px-2.5 py-0.5 rounded-full">
+                                                    Unread messages
+                                                </span>
+                                                <div className="flex-1 h-px bg-violet-300 dark:bg-violet-700/70" />
+                                            </div>
+                                        )}
+                                        <div className={`flex ${msg.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
                                         <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${msg.direction === 'outbound' ? 'bg-violet-600 text-white rounded-br-sm' : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 rounded-bl-sm'}`}>
                                             <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                                             {attachmentUrls.length > 0 && (
@@ -4091,10 +4271,11 @@ CHURCH FACTS:\n${kbText || 'No facts provided.'}`;
                                                 return <span className="opacity-60">• {s}</span>;
                                             })()}
                                         </div>
+                                        </div>
                                     </div>
-                                </div>
-                            );
-                        })
+                                    </React.Fragment>
+                                );
+                            })
                         )}
                     </div>
 

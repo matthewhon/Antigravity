@@ -192,7 +192,7 @@ const App: React.FC = () => {
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
             const k = localStorage.key(i);
-            if (k && (k.startsWith('conversations_cache_') || k.startsWith('messages_cache_') || k.startsWith('pc_people_cache_'))) {
+            if (k && (k.startsWith('conversations_cache_') || k.startsWith('messages_cache_') || k.startsWith('pc_people_cache_') || k.startsWith('sms_last_read_conv_') || k.startsWith('sms_last_read_at_'))) {
               localStorage.removeItem(k);
             }
           }
