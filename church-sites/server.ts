@@ -13,6 +13,7 @@ import admin from 'firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 
 const PORT = Number(process.env.PORT) || 8080;
+const RENDERER_REVISION = process.env.K_REVISION || 'local';
 const BARNABAS_API_ORIGIN = (
   process.env.BARNABAS_API_ORIGIN || 'https://pastoralcare.barnabassoftware.com'
 ).replace(/\/$/, '');
@@ -238,6 +239,7 @@ const SSR_NO_BG_TYPES = new Set(['hero', 'tool_photo_gallery', 'tool_custom_html
 const SSR_NO_SECTION_CTA_TYPES = new Set([
   'hero',
   'cta_banner',
+  'button_links',
   'split_feature',
   'service_times_map',
   'tool_giving',
@@ -505,17 +507,16 @@ function renderSsrAmbientVideo(video: SsrBlockVideo, aboveFold = false, opacity 
   if (video.provider === 'direct' && video.directUrl) {
     const w = aboveFold ? 1280 : 800;
     const h = aboveFold ? 720 : 450;
-    const lazyAttr = aboveFold ? '' : ' loading="lazy"';
-    const preload = aboveFold ? 'auto' : 'metadata';
+    const preload = aboveFold ? 'metadata' : 'none';
     const posterAttr = video.posterUrl ? ` poster="${escapeHtml(video.posterUrl)}"` : '';
     return `
-      <video class="s-vid-bg" autoplay muted loop playsinline width="${w}" height="${h}" preload="${preload}"${lazyAttr}${posterAttr} aria-hidden="true" style="${opStyle}" src="${escapeHtml(video.directUrl)}"></video>
+      <video class="s-vid-bg" data-ambient-video="1" autoplay muted loop playsinline width="${w}" height="${h}" preload="${preload}"${posterAttr} aria-hidden="true" style="${opStyle}" src="${escapeHtml(video.directUrl)}"></video>
       ${video.mode === 'ambient' ? '<button type="button" class="s-vid-pause" data-vid-toggle aria-label="Pause background video" title="Pause background video">&#10074;&#10074;</button>' : ''}`;
   }
   if (video.embedAmbientUrl) {
     return `
-      ${video.posterUrl ? `<img class="s-bg-img" alt="" aria-hidden="true"${aboveFold ? '' : ' loading="lazy"'} src="${escapeHtml(video.posterUrl)}" style="${opStyle}" />` : ''}
-      <iframe class="s-vid-frame-cover" title="Background video" tabindex="-1" aria-hidden="true"${aboveFold ? '' : ' loading="lazy"'} src="${escapeHtml(video.embedAmbientUrl)}" allow="autoplay; fullscreen; picture-in-picture" style="${opStyle}"></iframe>`;
+      ${video.posterUrl ? `<img class="s-bg-img" alt="" aria-hidden="true"${aboveFold ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async" src="${escapeHtml(video.posterUrl)}" style="${opStyle}" />` : ''}
+      <iframe class="s-vid-frame-cover" data-ambient-frame="1" title="Background video" tabindex="-1" aria-hidden="true"${aboveFold ? '' : ' loading="lazy"'} src="${escapeHtml(video.embedAmbientUrl)}" allow="autoplay; fullscreen; picture-in-picture" style="${opStyle}"></iframe>`;
   }
   return '';
 }
@@ -524,15 +525,14 @@ function renderSsrPlayableVideo(video: SsrBlockVideo, title: string, aboveFold =
   if (video.provider === 'direct' && video.directUrl) {
     const w = aboveFold ? 1280 : 800;
     const h = aboveFold ? 720 : 450;
-    const lazyAttr = aboveFold ? '' : ' loading="lazy"';
     const posterAttr = video.posterUrl ? ` poster="${escapeHtml(video.posterUrl)}"` : '';
-    return `<div class="s-vid-box"><video controls playsinline width="${w}" height="${h}" preload="metadata"${lazyAttr}${posterAttr} src="${escapeHtml(video.directUrl)}"></video></div>`;
+    return `<div class="s-vid-box"><video controls playsinline width="${w}" height="${h}" preload="metadata"${posterAttr} src="${escapeHtml(video.directUrl)}"></video></div>`;
   }
   if (video.embedPlayableUrl) {
     return `
       <div class="s-vid-box" data-embed-inline-box>
         <button type="button" class="s-yt-thumb-btn" data-embed-inline-src="${escapeHtml(video.embedPlayableUrl)}" data-embed-inline-title="${escapeHtml(title)}" aria-label="Play ${escapeHtml(title)}">
-          ${video.posterUrl ? `<img class="s-yt-thumb-img"${aboveFold ? '' : ' loading="lazy"'} src="${escapeHtml(video.posterUrl)}" alt="${escapeHtml(title)}" />` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,var(--primary),#0f172a);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:.82rem;letter-spacing:.14em;text-transform:uppercase">${video.provider === 'vimeo' ? 'Vimeo Video' : 'Watch Video'}</div>`}
+          ${video.posterUrl ? `<img class="s-yt-thumb-img"${aboveFold ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async" src="${escapeHtml(video.posterUrl)}" alt="${escapeHtml(title)}" />` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,var(--primary),#0f172a);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:.82rem;letter-spacing:.14em;text-transform:uppercase">${video.provider === 'vimeo' ? 'Vimeo Video' : 'Watch Video'}</div>`}
           <span class="s-yt-play-overlay"><span class="s-yt-play-circle s-yt-play-lg">&#9654;</span></span>
         </button>
       </div>`;
@@ -1001,7 +1001,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         const stageHtml =
           heroVideo && heroVideo.mode === 'playable'
             ? `<div style="border-radius:26px;overflow:hidden;border:1px solid var(--border);box-shadow:0 20px 50px rgba(27,42,56,.14)">${renderSsrPlayableVideo(heroVideo, block.heading || 'Hero Video', true)}</div>`
-            : `<div class="s-hero s-bg-host" style="border-radius:26px;min-height:420px;text-align:left;align-items:flex-end;justify-content:space-between;padding:28px 32px;box-shadow:0 20px 50px rgba(0,0,0,.16);${
+            : `<div class="s-hero s-hero-pad-stage s-bg-host" style="border-radius:26px;text-align:left;align-items:flex-end;justify-content:space-between;box-shadow:0 20px 50px rgba(0,0,0,.16);${
                 heroVideo || heroImg
                   ? 'background:var(--footer-bg)'
                   : 'background:linear-gradient(135deg,var(--footer-bg),color-mix(in srgb,var(--footer-bg) 75%,#ffffff))'
@@ -1082,7 +1082,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             <div class="s-wrap s-cl-grid">
               <div>
                 <p style="font-size:.74rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:color-mix(in srgb,var(--accent) 72%,var(--text));margin:0 0 14px">${escapeHtml(block.eyebrow || cityState || 'JOIN US THIS WEEKEND')}</p>
-                <h1 class="s-h1" style="font-weight:800;letter-spacing:-.02em;font-size:clamp(2.5rem,5vw,3.9rem)">
+                <h1 class="s-h1" style="font-weight:800;letter-spacing:-.02em;font-size:clamp(2rem,1.15rem + 3.5vw,3.8rem)">
                   ${leadW ? `${escapeHtml(leadW)} ` : ''}<span style="position:relative;display:inline-block"><span style="font-family:var(--font-accent);font-style:italic;font-weight:400;font-size:1.12em">${escapeHtml(accW)}</span><svg viewBox="0 0 200 14" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;left:0;bottom:-6px;width:100%;height:12px;pointer-events:none"><path d="M3 10.5C52 3.5 142 2.5 197 8.5" fill="none" stroke="var(--accent)" stroke-width="4.5" stroke-linecap="round" /></svg></span>
                 </h1>
                 ${block.subheading ? `<p class="s-muted" style="font-size:1.08rem;max-width:540px;margin:16px 0 26px">${escapeHtml(block.subheading)}</p>` : ''}
@@ -1123,7 +1123,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             .join(' · ') || 'SUNDAYS AT 10:00 AM';
         const fhScrim = 'linear-gradient(to bottom,color-mix(in srgb,var(--footer-bg) 72%,transparent),color-mix(in srgb,var(--footer-bg) 48%,transparent),color-mix(in srgb,var(--footer-bg) 78%,transparent))';
         return `
-          <div class="s-hero s-bg-host" style="border-radius:0;min-height:620px;padding:128px 24px 80px;background:var(--footer-bg)">
+          <div class="s-hero s-hero-pad-fullbleed s-bg-host" style="border-radius:0;background:var(--footer-bg)">
             ${
               heroVideo
                 ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${fhScrim}"></div>`
@@ -1135,7 +1135,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 <span style="font-size:.72rem">&#9670;</span>
                 <span style="height:1px;width:54px;background:rgba(255,255,255,.55)"></span>
               </div>
-              <h1 class="s-h1" style="font-size:clamp(2.9rem,6.5vw,4.7rem);font-weight:600;line-height:1.04">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+              <h1 class="s-h1" style="font-size:clamp(2.1rem,1.2rem + 4vw,4.4rem);font-weight:600;line-height:1.04">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
               ${block.subheading ? `<p style="font-family:var(--font-h);font-style:italic;font-size:clamp(1.2rem,2.2vw,1.55rem);opacity:.92;margin:0 auto 24px;max-width:640px">${escapeHtml(block.subheading)}</p>` : ''}
               <div style="margin-bottom:26px">
                 <span style="display:inline-block;padding:8px 20px;border:1px solid rgba(255,255,255,.6);background:rgba(0,0,0,.22);font-size:.7rem;font-weight:700;letter-spacing:.22em;text-transform:uppercase">${escapeHtml(block.eyebrow || sundayLine)}</span>
@@ -1157,7 +1157,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             .join(' · ') || 'Sundays at 9:00 & 11:00 AM';
         const stScrim = 'linear-gradient(to right,color-mix(in srgb,var(--footer-bg) 90%,transparent),color-mix(in srgb,var(--footer-bg) 60%,transparent),color-mix(in srgb,var(--footer-bg) 22%,transparent))';
         return `
-          <div class="s-hero s-bg-host" style="border-radius:0;min-height:560px;text-align:left;justify-content:flex-start;padding:84px 0;background:var(--footer-bg)">
+          <div class="s-hero s-hero-pad-steeple s-bg-host" style="border-radius:0;text-align:left;justify-content:flex-start;background:var(--footer-bg)">
             ${
               heroVideo
                 ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${stScrim}"></div>`
@@ -1185,7 +1185,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       if (hv === 'fullbleed_community') {
         const cmScrim = 'linear-gradient(to bottom,color-mix(in srgb,var(--footer-bg) 68%,transparent),color-mix(in srgb,var(--footer-bg) 45%,transparent),color-mix(in srgb,var(--footer-bg) 76%,transparent))';
         return `
-          <div class="s-hero s-bg-host" style="border-radius:0;min-height:600px;padding:128px 24px 80px;background:var(--footer-bg)">
+          <div class="s-hero s-hero-pad-fullbleed s-bg-host" style="border-radius:0;background:var(--footer-bg)">
             ${
               heroVideo
                 ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${cmScrim}"></div>`
@@ -1268,7 +1268,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         const bentoScrim = 'linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.22))';
         return `
           <div class="s-bento-hero">
-            <div class="s-hero s-bg-host" style="min-height:430px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:36px;background:${heroVideo || heroImg ? '#0f172a' : 'linear-gradient(135deg,var(--primary),#0f172a)'}">
+            <div class="s-hero s-hero-pad-bento s-bg-host" style="text-align:left;align-items:flex-end;justify-content:flex-start;background:${heroVideo || heroImg ? '#0f172a' : 'linear-gradient(135deg,var(--primary),#0f172a)'}">
               ${
                 heroVideo
                   ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${bentoScrim}"></div>`
@@ -1276,7 +1276,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
               }
               <div class="s-bg-inner" style="max-width:540px">
                 ${block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
-                <h1 class="s-h1" style="font-size:clamp(2rem,4vw,3.1rem)">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+                <h1 class="s-h1" style="font-size:clamp(1.75rem,1.1rem + 2.8vw,3.1rem)">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
                 ${block.subheading ? `<p class="s-hero-sub" style="font-size:1rem">${escapeHtml(block.subheading)}</p>` : ''}
                 <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}${watchBtn}</div>
               </div>
@@ -1318,7 +1318,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         return `
           <div style="padding:24px 0 16px">
             <div class="s-eyebrow">&#9670; ${escapeHtml(block.eyebrow || cityState || 'JOIN US')}</div>
-            <h1 class="s-h1" style="font-size:clamp(2.8rem,6.5vw,4.8rem);line-height:.98;max-width:860px">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+            <h1 class="s-h1" style="font-size:clamp(2.1rem,1.15rem + 4vw,4.4rem);line-height:.98;max-width:860px">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
             ${block.subheading ? `<p class="s-muted" style="font-size:1.1rem;max-width:580px;margin:0 0 24px">${escapeHtml(block.subheading)}</p>` : ''}
             <div class="s-cta-row" style="justify-content:flex-start;margin-bottom:32px">
               ${block.data?.primaryCta?.label ? `<a class="s-btn" style="background:#111;color:#fff;text-transform:uppercase;letter-spacing:.1em" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
@@ -1339,7 +1339,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       if (hv === 'panoramic_below_cta') {
         const panScrim = 'linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,.15))';
         return `
-          <div class="s-hero s-bg-host" style="min-height:420px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:42px;background:${heroVideo || heroImg ? '#254457' : 'var(--primary)'}">
+          <div class="s-hero s-hero-pad-pan s-bg-host" style="text-align:left;align-items:flex-end;justify-content:flex-start;background:${heroVideo || heroImg ? '#254457' : 'var(--primary)'}">
             ${
               heroVideo
                 ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${panScrim}"></div>`
@@ -1359,13 +1359,13 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       if (hv === 'floating_corner_rails') {
         const fcScrim = 'linear-gradient(to right,rgba(0,0,0,.78),rgba(0,0,0,.28))';
         return `
-          <div class="s-hero s-bg-host" style="min-height:520px;text-align:left;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap;padding:44px;background:#111">
+          <div class="s-hero s-hero-pad-lg s-bg-host" style="text-align:left;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;background:#111">
             ${
               heroVideo
                 ? `${renderSsrAmbientVideo(heroVideo, true, 0.8)}<div class="s-bg-scrim" aria-hidden="true" style="background:${fcScrim}"></div>`
                 : renderSsrHeroImgBackdrop(heroImg, heroFocus, fcScrim, 0.8)
             }
-            <div class="s-bg-inner" style="max-width:580px">
+            <div class="s-bg-inner" style="max-width:580px;min-width:0">
               ${block.eyebrow ? `<p style="font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;opacity:.8">${escapeHtml(block.eyebrow)}</p>` : ''}
               <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
               ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
@@ -1374,7 +1374,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 ${watchBtn}
               </div>
             </div>
-            <div class="s-bg-inner" style="background:var(--bg);color:var(--text);padding:24px;min-width:250px;box-shadow:0 20px 50px rgba(0,0,0,.35)">
+            <div class="s-bg-inner" style="background:var(--bg);color:var(--text);padding:20px;width:min(100%,280px);min-width:0;box-shadow:0 20px 50px rgba(0,0,0,.35)">
               <div style="font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.2em;opacity:.6;margin-bottom:8px">Join Us</div>
               ${times.slice(0, 2).map(t => `<div style="font-weight:700;font-size:.9rem">${escapeHtml(t.day)} &middot; ${escapeHtml(t.time)}</div>`).join('')}
               ${cityState ? `<div style="font-size:.75rem;text-transform:uppercase;opacity:.7;margin-top:8px">${escapeHtml(cityState)}</div>` : ''}
@@ -1387,7 +1387,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         const dcScrim = 'linear-gradient(to right,rgba(17,18,22,.92),rgba(17,18,22,.45))';
         return `
           <div style="overflow:hidden;border-radius:var(--r-card)">
-            <div class="s-hero s-bg-host" style="border-radius:0;min-height:500px;text-align:left;justify-content:flex-start;padding:56px 44px;background:#111216">
+            <div class="s-hero s-hero-pad-lg s-bg-host" style="border-radius:0;text-align:left;justify-content:flex-start;background:#111216">
               ${
                 heroVideo
                   ? `${renderSsrAmbientVideo(heroVideo, true, 0.55)}<div class="s-bg-scrim" aria-hidden="true" style="background:${dcScrim}"></div>`
@@ -1395,12 +1395,12 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
               }
               <div class="s-bg-inner" style="max-width:640px">
                 ${block.eyebrow ? `<span class="s-pill" style="background:var(--accent);color:#111;font-weight:800">${escapeHtml(block.eyebrow)}</span>` : ''}
-                <h1 class="s-h1" style="font-size:clamp(2.8rem,6vw,4.5rem);line-height:.98">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+                <h1 class="s-h1" style="font-size:clamp(2.1rem,1.15rem + 3.8vw,4.2rem);line-height:.98">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
                 ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
                 <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}${watchBtn}</div>
               </div>
             </div>
-            <div style="background:var(--ann-bg);color:var(--ann-fg);padding:14px 28px;font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <div class="s-hero-bar" style="background:var(--ann-bg);color:var(--ann-fg);font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
               <span>${escapeHtml(times.slice(0, 2).map(t => `${t.day} ${t.time}`).join(' · ') || 'JOIN US THIS SUNDAY')}</span>
               <span>${escapeHtml(fullAddr)}</span>
             </div>
@@ -1411,7 +1411,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         const llScrim = 'linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.2))';
         return `
           <div style="overflow:hidden;border-radius:var(--r-card);background:#1F2A1E">
-            <div class="s-hero s-bg-host" style="border-radius:0;min-height:460px;text-align:left;align-items:flex-end;justify-content:flex-start;padding:44px;background:#1F2A1E">
+            <div class="s-hero s-hero-pad-lg s-bg-host" style="border-radius:0;text-align:left;align-items:flex-end;justify-content:flex-start;background:#1F2A1E">
               ${
                 heroVideo
                   ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${llScrim}"></div>`
@@ -1424,7 +1424,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 <div class="s-cta-row" style="justify-content:flex-start">${pCta}${watchBtn}</div>
               </div>
             </div>
-            <div style="background:rgba(0,0,0,.45);color:#fff;padding:14px 36px;font-size:.82rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <div class="s-hero-bar" style="background:rgba(0,0,0,.45);color:#fff;font-size:.82rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
               <strong>${escapeHtml(times.slice(0, 2).map(t => `${t.day} ${t.time}`).join(' · ') || 'Sundays')}</strong>
               <span>${escapeHtml(fullAddr)}</span>
             </div>
@@ -1922,7 +1922,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                   ${
                     showImages
                       ? m.imageUrl
-                        ? `<div class="s-min-hcard-thumb"${minPhotoSize ? ` style="width:${Math.round(minPhotoSize * 0.65)}px;height:${Math.round(minPhotoSize * 0.65)}px;flex:0 0 ${Math.round(minPhotoSize * 0.65)}px"` : ''}><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>`
+                        ? `<div class="s-min-hcard-thumb"${minPhotoSize ? ` style="--min-thumb-size:${Math.round(minPhotoSize * 0.65)}px"` : ''}><img loading="lazy" decoding="async" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>`
                         : `<div class="s-avatar s-avatar-init">${escapeHtml(initials || 'M')}</div>`
                       : ''
                   }
@@ -2628,10 +2628,483 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
     }
 
     case 'tool_giving': {
-      const url = safeUrl(block.data?.givingUrl || snapshot.churchInfo?.givingUrl);
+      const d = block.data || {};
+      const layout = String(d.layout || 'accent_banner');
+      const rawGivingUrl = String(d.givingUrl || snapshot.churchInfo?.givingUrl || '').trim();
+      const url = safeUrl(rawGivingUrl, basePrefix);
+      const isExternalGiving = /^https?:\/\//i.test(rawGivingUrl);
+      const useModal = Boolean(d.openInModal && /churchcenter\.com/i.test(rawGivingUrl));
+      const ctaLabel = String(d.ctaLabel || 'Give Online').trim() || 'Give Online';
+      const secondaryNote = String(d.secondaryNote || '').trim();
+      const secCtaLabel = String(d.secondaryCtaLabel || '').trim();
+      const rawSecHref = String(d.secondaryCtaHref || '').trim();
+      const secCtaHref = rawSecHref ? safeUrl(rawSecHref, basePrefix) : '';
+      const isExternalSec = /^https?:\/\//i.test(rawSecHref);
+      const showTrust = d.showTrustBadges !== false;
+      const reverse = Boolean(d.reverseColumns);
+
       const bg = getSsrBlockBg(block);
       const hasCardBg = Boolean(bg && bg.placement === 'card');
       const hasSectionBg = Boolean(bg && bg.placement === 'section');
+      const useLightCardText = bg ? !bg.isLight : true;
+      const isDarkSection = Boolean(
+        (hasSectionBg && bg && !bg.isLight) || (!hasSectionBg && block.variant === 'dark')
+      );
+
+      const addr = snapshot.churchInfo?.address || {};
+      const formattedAddr = [
+        addr.street,
+        [[addr.city, addr.state].filter(Boolean).join(', '), addr.zip].filter(Boolean).join(' '),
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const effectiveMailAddr = String(d.mailAddress || '').trim() || formattedAddr;
+      const mailPayableTo = String(d.mailPayableTo || '').trim();
+      const svcTimes: any[] = Array.isArray(snapshot.churchInfo?.serviceTimes)
+        ? snapshot.churchInfo.serviceTimes
+        : [];
+      const serviceSummary = svcTimes
+        .slice(0, 2)
+        .map((t: any) => `${t.day} · ${t.time}`)
+        .join(' | ');
+      const inPersonTitle = String(d.inPersonTitle || '').trim() || 'In Person';
+      const inPersonNote =
+        String(d.inPersonNote || '').trim() ||
+        (serviceSummary
+          ? `Give during any weekly worship service (${serviceSummary}) using offering baskets or lobby kiosks.`
+          : 'Drop your gift in the offering baskets or giving boxes during any weekend worship gathering.');
+      const textToGive = String(d.textToGive || '').trim();
+      const textToGiveNote =
+        String(d.textToGiveNote || '').trim() ||
+        'Fast, secure mobile giving right from your phone in seconds.';
+      const showInPerson = d.showInPerson !== false;
+      const showMail = d.showMail !== false && Boolean(effectiveMailAddr);
+
+      const defaultScriptureQuote =
+        'Each of you should give what you have decided in your heart to give, not reluctantly or under compulsion, for God loves a cheerful giver.';
+      const defaultScriptureRef = '2 Corinthians 9:7';
+      const customQuote = String(d.scriptureQuote || '').trim();
+      const customRef = String(d.scriptureRef || '').trim();
+      const showScripture =
+        typeof d.showScripture === 'boolean'
+          ? d.showScripture
+          : layout === 'editorial_scripture' || Boolean(customQuote);
+      const activeQuote = customQuote || (showScripture ? defaultScriptureQuote : '');
+      const activeRef = customQuote ? customRef : showScripture ? defaultScriptureRef : '';
+
+      const defaultHighlights = [
+        {
+          title: 'Local Community Care',
+          description: 'Supporting families in need, benevolence care, and local outreach partners.',
+        },
+        {
+          title: 'Next Generation',
+          description: 'Investing in kids, students, and young adults growing in faith each week.',
+        },
+        {
+          title: 'Global Mission',
+          description: 'Partnering with missionaries, church planters, and relief efforts worldwide.',
+        },
+      ];
+      const rawHighlights = Array.isArray(d.highlights)
+        ? d.highlights.filter(
+            (h: any) => h && (String(h.title || '').trim() || String(h.description || '').trim())
+          )
+        : [];
+      const highlights = rawHighlights.length > 0 ? rawHighlights.slice(0, 4) : defaultHighlights;
+      const impactHeading = String(d.impactHeading || '').trim() || 'Where Your Generosity Goes';
+
+      const giveBtnHtml = (opts?: { inverted?: boolean; full?: boolean }) => {
+        const inv = Boolean(opts?.inverted);
+        const full = Boolean(opts?.full);
+        const st = `${inv ? 'background:#fff;color:#0f172a' : 'background:var(--primary);color:var(--primary-fg)'}${full ? ';width:100%;justify-content:center' : ''}`;
+        const attrs = useModal
+          ? 'data-open-in-church-center-modal="true"'
+          : isExternalGiving
+          ? 'target="_blank" rel="noopener noreferrer"'
+          : '';
+        const arrow = !useModal && isExternalGiving ? ' &#8599;' : ' &rarr;';
+        return `<a class="s-btn" style="${st}" href="${escapeHtml(url)}" ${attrs}>&#9829; ${escapeHtml(ctaLabel)}${arrow}</a>`;
+      };
+
+      const secBtnHtml = (opts?: { onDark?: boolean; full?: boolean; asLink?: boolean }) => {
+        if (!secCtaLabel || !secCtaHref) return '';
+        const extAttr = isExternalSec ? 'target="_blank" rel="noopener noreferrer"' : '';
+        const arrow = isExternalSec ? ' &#8599;' : ' &rarr;';
+        if (opts?.asLink) {
+          const col = opts.onDark ? '#fff' : 'var(--primary)';
+          return `<a href="${escapeHtml(secCtaHref)}" ${extAttr} style="display:inline-flex;align-items:center;gap:6px;font-size:.86rem;font-weight:700;color:${col};text-decoration:underline;text-underline-offset:4px">${escapeHtml(secCtaLabel)}${arrow}</a>`;
+        }
+        const st = opts?.onDark
+          ? `border:1px solid rgba(255,255,255,.45);color:#fff;background:rgba(255,255,255,.08)${opts?.full ? ';width:100%;justify-content:center' : ''}`
+          : `border:1px solid var(--border);color:var(--text);background:transparent${opts?.full ? ';width:100%;justify-content:center' : ''}`;
+        return `<a class="s-btn" style="${st}" href="${escapeHtml(secCtaHref)}" ${extAttr}>${escapeHtml(secCtaLabel)}${arrow}</a>`;
+      };
+
+      // 2. Split Story & Elevated Give Card
+      if (layout === 'split_story') {
+        const storyCol = `
+          <div>
+            ${
+              block.eyebrow
+                ? `<div style="display:inline-flex;align-items:center;gap:10px;margin-bottom:10px"><span style="display:inline-block;width:28px;height:2px;border-radius:99px;background:var(--sec-eyebrow,var(--primary))"></span><span class="s-eyebrow" style="margin:0">${escapeHtml(block.eyebrow)}</span></div>`
+                : ''
+            }
+            <h2 class="s-h2" style="margin-top:0">${escapeHtml(block.heading || 'Generosity Changes Things')}</h2>
+            ${block.subheading ? `<p class="s-sub" style="margin:12px 0 0">${escapeHtml(block.subheading)}</p>` : ''}
+            ${
+              activeQuote
+                ? `<blockquote style="margin:22px 0 0;padding:4px 0 4px 16px;border-left:2px solid ${isDarkSection ? 'var(--accent)' : 'var(--primary)'};max-width:560px">
+                    <p style="margin:0;font-style:italic;font-size:.96rem;color:var(--sec-fg,var(--text));opacity:.92">&ldquo;${escapeHtml(activeQuote)}&rdquo;</p>
+                    ${activeRef ? `<cite style="display:block;font-style:normal;margin-top:6px;font-size:.7rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--sec-eyebrow,var(--primary))">&mdash; ${escapeHtml(activeRef)}</cite>` : ''}
+                  </blockquote>`
+                : ''
+            }
+            ${
+              showTrust
+                ? `<div class="s-give-trust" style="margin-top:22px;color:var(--sec-muted,var(--muted))">
+                    <span>&#128274; 256-bit Encrypted</span>
+                    <span>&#8635; One-Time or Recurring</span>
+                    <span>&#10003; Tax-Deductible Receipts</span>
+                  </div>`
+                : ''
+            }
+          </div>`;
+
+        const cardLight = Boolean(hasCardBg && useLightCardText);
+        const cardStyle = hasCardBg
+          ? `padding:0;overflow:hidden;border-color:transparent;background:transparent;color:${cardLight ? '#fff' : '#0f172a'}`
+          : 'padding:0;overflow:hidden;box-shadow:0 14px 36px rgba(0,0,0,.08)';
+        const giveCard = `
+          <div class="s-card${hasCardBg ? ' s-bg-host' : ''}" style="${cardStyle}">
+            ${hasCardBg && bg ? renderSsrBgLayers(bg) : '<div style="height:5px;background:var(--primary)"></div>'}
+            <div class="s-bg-inner" style="padding:32px;display:flex;flex-direction:column;gap:18px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <span class="s-give-icon" style="${cardLight ? 'background:rgba(255,255,255,.16);color:#fff' : 'background:color-mix(in srgb,var(--primary) 13%,transparent);color:var(--primary)'};font-size:1.15rem">&#9829;</span>
+                <div>
+                  <div style="font-size:.68rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;opacity:.75">Online Giving Portal</div>
+                  <div style="font-family:var(--font-h);font-size:1.15rem;font-weight:700">Give Quickly &amp; Securely</div>
+                </div>
+              </div>
+              <p style="margin:0;font-size:.9rem;opacity:.86">${escapeHtml(secondaryNote || 'Make a one-time gift or set up automatic recurring generosity in under a minute.')}</p>
+              <div style="display:flex;flex-direction:column;gap:10px">
+                ${giveBtnHtml({ inverted: cardLight, full: true })}
+                ${secBtnHtml({ onDark: cardLight, full: true })}
+              </div>
+              ${
+                textToGive || showMail
+                  ? `<div style="padding-top:14px;border-top:1px solid ${cardLight ? 'rgba(255,255,255,.2)' : 'var(--border)'};display:flex;flex-direction:column;gap:6px;font-size:.78rem">
+                      ${textToGive ? `<div style="font-weight:700">&#128241; ${escapeHtml(textToGive)}</div>` : ''}
+                      ${showMail && effectiveMailAddr ? `<div style="opacity:.82">&#9993; Mail: ${escapeHtml(effectiveMailAddr)}</div>` : ''}
+                    </div>`
+                  : ''
+              }
+              <div style="font-size:.72rem;opacity:.72">&#128274; Encrypted checkout &middot; Instant email receipt</div>
+            </div>
+          </div>`;
+
+        return `
+          <div class="s-give-split${reverse ? ' is-rev' : ''}">
+            ${reverse ? `${giveCard}${storyCol}` : `${storyCol}${giveCard}`}
+          </div>`;
+      }
+
+      // 3. Ways to Give Multi-Card Grid
+      if (layout === 'ways_to_give') {
+        const wayCount =
+          1 + (showInPerson ? 1 : 0) + (textToGive ? 1 : 0) + (showMail ? 1 : 0);
+        const onlineLight = hasCardBg ? useLightCardText : true;
+        const onlineCardStyle = hasCardBg
+          ? `background:transparent;color:${onlineLight ? '#fff' : '#0f172a'};border-radius:var(--r-card);padding:28px;display:flex;flex-direction:column;justify-content:space-between;gap:22px;box-shadow:0 14px 36px rgba(0,0,0,.12)`
+          : `background:var(--primary);color:var(--primary-fg);border-radius:var(--r-card);padding:28px;display:flex;flex-direction:column;justify-content:space-between;gap:22px;box-shadow:0 14px 36px rgba(0,0,0,.12)`;
+
+        const onlineCard = `
+          <div class="${hasCardBg ? 's-bg-host' : ''}" style="${onlineCardStyle}">
+            ${hasCardBg && bg ? renderSsrBgLayers(bg) : ''}
+            <div class="s-bg-inner" style="display:flex;flex-direction:column;gap:14px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <span class="s-give-icon" style="${onlineLight ? 'background:rgba(255,255,255,.18);color:#fff' : 'background:rgba(15,23,42,.08);color:var(--primary)'};font-size:1.1rem">&#9829;</span>
+                <span style="padding:4px 10px;border-radius:999px;font-size:.66rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;${onlineLight ? 'background:rgba(255,255,255,.18);color:#fff' : 'background:rgba(15,23,42,.08);color:#0f172a'}">Fastest</span>
+              </div>
+              <h3 class="s-h3" style="margin:0;color:inherit">Online Giving</h3>
+              <p style="margin:0;font-size:.9rem;opacity:.92">${escapeHtml(secondaryNote || 'Give a single gift or schedule recurring generosity quickly and securely online.')}</p>
+            </div>
+            <div class="s-bg-inner" style="display:flex;flex-direction:column;gap:10px;align-items:center">
+              ${giveBtnHtml({ inverted: onlineLight, full: true })}
+              ${secBtnHtml({ onDark: onlineLight, asLink: true })}
+            </div>
+          </div>`;
+
+        const inPersonCard = showInPerson
+          ? `<div class="s-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:18px">
+              <div style="display:flex;flex-direction:column;gap:12px">
+                <span class="s-give-icon" style="background:color-mix(in srgb,var(--primary) 12%,transparent);color:var(--primary);font-size:1.1rem">&#9962;</span>
+                <h3 class="s-h3" style="margin:0">${escapeHtml(inPersonTitle)}</h3>
+                <p class="s-muted" style="margin:0;font-size:.9rem">${escapeHtml(inPersonNote)}</p>
+              </div>
+              ${serviceSummary ? `<div style="padding-top:12px;border-top:1px solid var(--border);font-size:.78rem;font-weight:700">&#128339; ${escapeHtml(serviceSummary)}</div>` : ''}
+            </div>`
+          : '';
+
+        const textCard = textToGive
+          ? `<div class="s-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:18px">
+              <div style="display:flex;flex-direction:column;gap:12px">
+                <span class="s-give-icon" style="background:color-mix(in srgb,var(--primary) 12%,transparent);color:var(--primary);font-size:1.1rem">&#128241;</span>
+                <h3 class="s-h3" style="margin:0">Text to Give</h3>
+                <p class="s-muted" style="margin:0;font-size:.9rem">${escapeHtml(textToGiveNote)}</p>
+              </div>
+              <div style="padding:10px 14px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;font-weight:700;text-align:center">${escapeHtml(textToGive)}</div>
+            </div>`
+          : '';
+
+        const mailCard = showMail
+          ? `<div class="s-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:18px">
+              <div style="display:flex;flex-direction:column;gap:12px">
+                <span class="s-give-icon" style="background:color-mix(in srgb,var(--primary) 12%,transparent);color:var(--primary);font-size:1.1rem">&#9993;</span>
+                <h3 class="s-h3" style="margin:0">By Mail</h3>
+                <p class="s-muted" style="margin:0;font-size:.9rem">${escapeHtml(mailPayableTo ? `Make checks payable to ${mailPayableTo} and send to our church office:` : 'Checks may be mailed directly to our church office at the address below:')}</p>
+              </div>
+              <div style="padding-top:12px;border-top:1px solid var(--border);font-size:.78rem;font-weight:700;line-height:1.45">&#128205; ${escapeHtml(effectiveMailAddr)}</div>
+            </div>`
+          : '';
+
+        return `
+          <div style="display:flex;flex-direction:column;gap:32px">
+            <div style="max-width:680px;margin:0 auto;text-align:center">
+              ${block.eyebrow ? `<p class="s-eyebrow">${escapeHtml(block.eyebrow)}</p>` : ''}
+              <h2 class="s-h2">${escapeHtml(block.heading || 'Ways to Give')}</h2>
+              ${block.subheading ? `<p class="s-sub" style="margin:12px auto 0">${escapeHtml(block.subheading)}</p>` : ''}
+              ${activeQuote ? `<p class="s-muted" style="font-style:italic;font-size:.9rem;margin:12px auto 0">&ldquo;${escapeHtml(activeQuote)}&rdquo;${activeRef ? ` &mdash; ${escapeHtml(activeRef)}` : ''}</p>` : ''}
+            </div>
+            <div class="s-give-ways is-${wayCount}">
+              ${onlineCard}${inPersonCard}${textCard}${mailCard}
+            </div>
+            ${
+              showTrust
+                ? `<div class="s-give-trust" style="justify-content:center;color:var(--sec-muted,var(--muted))">
+                    <span>&#128274; Bank-level SSL encryption</span>
+                    <span>&#8635; Flexible recurring schedules</span>
+                    <span>&#10003; Annual tax-deductible statements</span>
+                  </div>`
+                : ''
+            }
+          </div>`;
+      }
+
+      // 4. Dark Spotlight Showcase
+      if (layout === 'dark_spotlight') {
+        const spotLight = bg ? !bg.isLight : true;
+        const spotFg = spotLight ? 'var(--footer-fg,#fff)' : '#0f172a';
+        const copyCol = `
+          <div>
+            ${
+              block.eyebrow
+                ? `<span style="display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;font-size:.7rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;margin-bottom:16px;${spotLight ? 'background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.2);color:#fff' : 'background:rgba(15,23,42,.06);border:1px solid rgba(15,23,42,.15);color:var(--primary)'}">&#9829; ${escapeHtml(block.eyebrow)}</span>`
+                : ''
+            }
+            <h2 class="s-h2" style="color:${spotFg};margin-top:0">${escapeHtml(block.heading || 'Generosity Changes Things')}</h2>
+            ${block.subheading ? `<p style="margin:14px 0 0;font-size:1.05rem;opacity:.86;max-width:560px;color:${spotFg}">${escapeHtml(block.subheading)}</p>` : ''}
+            ${
+              activeQuote
+                ? `<blockquote style="margin:22px 0 0;padding:2px 0 2px 16px;border-left:2px solid ${spotLight ? 'var(--accent,rgba(255,255,255,.6))' : 'var(--primary)'};max-width:540px">
+                    <p style="margin:0;font-style:italic;font-size:.92rem;opacity:.92;color:${spotFg}">&ldquo;${escapeHtml(activeQuote)}&rdquo;</p>
+                    ${activeRef ? `<cite style="display:block;font-style:normal;margin-top:5px;font-size:.68rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;opacity:.76;color:${spotFg}">&mdash; ${escapeHtml(activeRef)}</cite>` : ''}
+                  </blockquote>`
+                : ''
+            }
+            ${
+              textToGive || showMail
+                ? `<div style="display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:20px;font-size:.78rem;opacity:.82;color:${spotFg}">
+                    ${textToGive ? `<span style="font-weight:700">&#128241; ${escapeHtml(textToGive)}</span>` : ''}
+                    ${showMail && effectiveMailAddr ? `<span>&#9993; ${escapeHtml(effectiveMailAddr)}</span>` : ''}
+                  </div>`
+                : ''
+            }
+          </div>`;
+
+        const glassStyle = spotLight
+          ? ''
+          : 'background:rgba(255,255,255,.88);border-color:rgba(15,23,42,.12)';
+        const actionCol = `
+          <div class="s-give-glass" style="${glassStyle}">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px">
+              <div>
+                <div style="font-size:.68rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;opacity:.75">Partner With Us</div>
+                <div style="font-family:var(--font-h);font-size:1.2rem;font-weight:700;margin-top:2px">Online Giving</div>
+              </div>
+              <span style="width:40px;height:40px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;${spotLight ? 'background:rgba(255,255,255,.14);color:#fff' : 'background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary)'}">&#128274;</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px">
+              ${giveBtnHtml({ inverted: spotLight, full: true })}
+              ${secBtnHtml({ onDark: spotLight, full: true })}
+            </div>
+            ${
+              showTrust
+                ? `<ul style="list-style:none;padding:16px 0 0;margin:18px 0 0;border-top:1px solid ${spotLight ? 'rgba(255,255,255,.14)' : 'rgba(15,23,42,.12)'};display:flex;flex-direction:column;gap:8px;font-size:.8rem;opacity:.86">
+                    <li>&#10003; Safe, 256-bit encrypted online portal</li>
+                    <li>&#8635; Give once or set up recurring gifts</li>
+                    <li>&#128196; Instant tax-deductible giving receipt</li>
+                  </ul>`
+                : ''
+            }
+            ${secondaryNote ? `<p style="margin:14px 0 0;font-size:.74rem;opacity:.76">${escapeHtml(secondaryNote)}</p>` : ''}
+          </div>`;
+
+        const boxCls = hasSectionBg ? '' : `s-give-dark${hasCardBg ? ' s-bg-host' : ''}`;
+        const boxStyle = hasSectionBg
+          ? `color:${spotFg};padding:12px 0`
+          : hasCardBg
+          ? `background:transparent;color:${spotFg}`
+          : '';
+        return `
+          <div class="${boxCls}" style="${boxStyle}">
+            ${hasCardBg && bg ? renderSsrBgLayers(bg) : !hasSectionBg ? '<div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 12% 16%,color-mix(in srgb,var(--primary) 34%,transparent),transparent 56%)"></div>' : ''}
+            <div class="s-bg-inner s-give-dark-grid${reverse ? ' is-rev' : ''}">
+              ${reverse ? `${actionCol}${copyCol}` : `${copyCol}${actionCol}`}
+            </div>
+          </div>`;
+      }
+
+      // 5. Editorial & Scripture
+      if (layout === 'editorial_scripture') {
+        const edLight = hasCardBg ? useLightCardText : isDarkSection;
+        const ruleCol = edLight ? 'rgba(255,255,255,.22)' : 'var(--border)';
+        const edFg = hasCardBg ? (edLight ? '#fff' : '#0f172a') : 'var(--sec-fg,var(--text))';
+        const edMuted = hasCardBg ? (edLight ? 'rgba(255,255,255,.84)' : '#334155') : 'var(--sec-muted,var(--muted))';
+        const edEye = hasCardBg ? (edLight ? 'rgba(255,255,255,.9)' : 'var(--primary)') : 'var(--sec-eyebrow,var(--primary))';
+
+        const mainCol = `
+          <div>
+            ${block.eyebrow ? `<p style="font-size:.74rem;font-weight:800;letter-spacing:.22em;text-transform:uppercase;color:${edEye};margin:0 0 10px">${escapeHtml(block.eyebrow)}</p>` : ''}
+            <h2 class="s-h2" style="color:${edFg};margin-top:0">${escapeHtml(block.heading || 'Generosity Changes Things')}</h2>
+            ${block.subheading ? `<p style="margin:14px 0 0;font-size:1.05rem;color:${edMuted};max-width:600px">${escapeHtml(block.subheading)}</p>` : ''}
+            ${
+              activeQuote
+                ? `<figure style="margin:26px 0 0;max-width:600px">
+                    <div style="width:40px;height:1px;background:${edEye};margin-bottom:14px"></div>
+                    <blockquote style="margin:0;font-family:var(--font-accent,var(--font-h));font-style:italic;font-size:1.2rem;line-height:1.6;color:${edFg}">&ldquo;${escapeHtml(activeQuote)}&rdquo;</blockquote>
+                    ${activeRef ? `<figcaption style="margin-top:10px;font-size:.7rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:${edEye}">&mdash; ${escapeHtml(activeRef)}</figcaption>` : ''}
+                  </figure>`
+                : ''
+            }
+          </div>`;
+
+        const rows = [
+          showTrust
+            ? `<div class="s-give-ed-row"><span style="font-size:.7rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:${edEye}">Online</span><span style="font-size:.86rem;color:${edMuted};text-align:right">Encrypted &middot; One-time or recurring</span></div>`
+            : '',
+          textToGive
+            ? `<div class="s-give-ed-row"><span style="font-size:.7rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:${edEye}">Text</span><span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;font-weight:700;color:${edFg};text-align:right">${escapeHtml(textToGive)}</span></div>`
+            : '',
+          showInPerson && serviceSummary
+            ? `<div class="s-give-ed-row"><span style="font-size:.7rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:${edEye}">In Person</span><span style="font-size:.86rem;color:${edMuted};text-align:right">${escapeHtml(serviceSummary)}</span></div>`
+            : '',
+          showMail && effectiveMailAddr
+            ? `<div class="s-give-ed-row"><span style="font-size:.7rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:${edEye}">By Mail</span><span style="font-size:.86rem;color:${edMuted};text-align:right">${escapeHtml(effectiveMailAddr)}</span></div>`
+            : '',
+        ].join('');
+
+        const sideCol = `
+          <div class="s-give-ed-side${reverse ? ' is-rev' : ''}">
+            <div style="display:flex;flex-direction:column;gap:14px">
+              <div style="display:flex;flex-wrap:wrap;gap:10px">
+                ${giveBtnHtml({ inverted: edLight })}
+                ${secBtnHtml({ onDark: edLight })}
+              </div>
+              ${secondaryNote ? `<p style="margin:0;font-size:.8rem;color:${edMuted}">${escapeHtml(secondaryNote)}</p>` : ''}
+            </div>
+            ${rows ? `<div style="border-bottom:1px solid ${ruleCol}">${rows}</div>` : ''}
+          </div>`;
+
+        if (hasCardBg && bg) {
+          return `
+            <div class="s-bg-host" style="border-radius:var(--r-card);padding:44px 36px;color:${edFg};--give-rule:${ruleCol}">
+              ${renderSsrBgLayers(bg)}
+              <div class="s-bg-inner s-give-ed${reverse ? ' is-rev' : ''}">
+                ${reverse ? `${sideCol}${mainCol}` : `${mainCol}${sideCol}`}
+              </div>
+            </div>`;
+        }
+        return `
+          <div style="padding:42px 0;border-top:1px solid ${ruleCol};border-bottom:1px solid ${ruleCol};--give-rule:${ruleCol}">
+            <div class="s-give-ed${reverse ? ' is-rev' : ''}">
+              ${reverse ? `${sideCol}${mainCol}` : `${mainCol}${sideCol}`}
+            </div>
+          </div>`;
+      }
+
+      // 6. Bento Generosity Hub
+      if (layout === 'bento_impact') {
+        const heroLight = hasCardBg ? useLightCardText : true;
+        const heroStyle = hasCardBg
+          ? `border-radius:var(--r-card);padding:38px;color:${heroLight ? '#fff' : '#0f172a'};display:flex;flex-direction:column;justify-content:space-between;gap:28px`
+          : `border-radius:var(--r-card);padding:38px;background:var(--primary);color:var(--primary-fg);display:flex;flex-direction:column;justify-content:space-between;gap:28px;position:relative;overflow:hidden`;
+
+        const heroTile = `
+          <div class="${hasCardBg ? 's-bg-host' : ''}" style="${heroStyle}">
+            ${hasCardBg && bg ? renderSsrBgLayers(bg) : '<div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 88% 12%,rgba(255,255,255,.18),transparent 52%)"></div>'}
+            <div class="s-bg-inner" style="display:flex;flex-direction:column;gap:14px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <span style="width:40px;height:40px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;${heroLight ? 'background:rgba(255,255,255,.18);color:#fff' : 'background:rgba(15,23,42,.08);color:var(--primary)'}">&#9829;</span>
+                ${block.eyebrow ? `<span style="font-size:.74rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;opacity:.92">${escapeHtml(block.eyebrow)}</span>` : ''}
+              </div>
+              <h2 class="s-h2" style="color:inherit;margin:0">${escapeHtml(block.heading || 'Generosity Changes Things')}</h2>
+              ${block.subheading ? `<p style="margin:0;font-size:1.02rem;opacity:.9;max-width:560px">${escapeHtml(block.subheading)}</p>` : ''}
+              ${activeQuote ? `<p style="margin:4px 0 0;font-style:italic;font-size:.88rem;opacity:.86;max-width:540px">&ldquo;${escapeHtml(activeQuote)}&rdquo;${activeRef ? ` &mdash; ${escapeHtml(activeRef)}` : ''}</p>` : ''}
+            </div>
+            <div class="s-bg-inner" style="display:flex;flex-direction:column;gap:12px">
+              <div style="display:flex;flex-wrap:wrap;gap:10px">
+                ${giveBtnHtml({ inverted: heroLight })}
+                ${secBtnHtml({ onDark: heroLight })}
+              </div>
+              ${secondaryNote ? `<p style="margin:0;font-size:.78rem;opacity:.82">${escapeHtml(secondaryNote)}</p>` : ''}
+            </div>
+          </div>`;
+
+        const companion = `
+          <div style="display:flex;flex-direction:column;gap:20px">
+            <div class="s-card" style="flex:1;display:flex;flex-direction:column;gap:16px">
+              <div style="font-size:.7rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--primary)">${escapeHtml(impactHeading)}</div>
+              <div style="display:flex;flex-direction:column;gap:14px">
+                ${highlights
+                  .map(
+                    (h: any, idx: number) => `
+                  <div style="display:flex;align-items:flex-start;gap:12px">
+                    <span style="width:26px;height:26px;border-radius:999px;background:color-mix(in srgb,var(--primary) 13%,transparent);color:var(--primary);font-size:.7rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px">${String(idx + 1).padStart(2, '0')}</span>
+                    <div>
+                      <div style="font-weight:700;font-size:.92rem">${escapeHtml(h.title || '')}</div>
+                      ${h.description ? `<div class="s-muted" style="font-size:.82rem;margin-top:2px">${escapeHtml(h.description)}</div>` : ''}
+                    </div>
+                  </div>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <div class="s-card" style="display:flex;flex-direction:column;gap:12px">
+              ${
+                showTrust
+                  ? `<div style="display:flex;flex-wrap:wrap;gap:8px">
+                      <span style="padding:4px 10px;border-radius:999px;font-size:.72rem;font-weight:700;background:var(--surface-alt);border:1px solid var(--border)">&#128274; Encrypted</span>
+                      <span style="padding:4px 10px;border-radius:999px;font-size:.72rem;font-weight:700;background:var(--surface-alt);border:1px solid var(--border)">&#8635; Recurring</span>
+                      <span style="padding:4px 10px;border-radius:999px;font-size:.72rem;font-weight:700;background:var(--surface-alt);border:1px solid var(--border)">&#10003; Tax-Deductible</span>
+                    </div>`
+                  : ''
+              }
+              <div class="s-muted" style="display:flex;flex-direction:column;gap:6px;font-size:.8rem">
+                ${textToGive ? `<div style="font-weight:700;color:var(--text)">&#128241; ${escapeHtml(textToGive)}</div>` : ''}
+                ${showInPerson && serviceSummary ? `<div>&#128339; In Person: ${escapeHtml(serviceSummary)}</div>` : ''}
+                ${showMail && effectiveMailAddr ? `<div>&#9993; Mail: ${escapeHtml(effectiveMailAddr)}</div>` : ''}
+              </div>
+            </div>
+          </div>`;
+
+        return `
+          <div class="s-give-bento${reverse ? ' is-rev' : ''}">
+            ${reverse ? `${companion}${heroTile}` : `${heroTile}${companion}`}
+          </div>`;
+      }
+
+      // 1. Default: Classic Centered Accent Banner
       const useLightText = bg ? !bg.isLight : true;
       const fg = useLightText ? '#fff' : '#0f172a';
       const boxCls = hasSectionBg ? '' : `s-banner${hasCardBg ? ' s-bg-host' : ''}`;
@@ -2639,17 +3112,22 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         ? `text-align:center;padding:36px 20px;color:${fg}`
         : hasCardBg
         ? `background:transparent;color:${fg}`
-        : '';
-      const btnStyle = useLightText ? 'background:#fff;color:#0f172a' : 'background:var(--primary);color:#fff';
+        : 'position:relative;overflow:hidden';
       return `
         <div class="${boxCls}" style="${boxStyle}">
-          ${hasCardBg && bg ? renderSsrBgLayers(bg) : ''}
+          ${hasCardBg && bg ? renderSsrBgLayers(bg) : !hasSectionBg ? '<div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 82% 16%,rgba(255,255,255,.16),transparent 54%)"></div>' : ''}
           <div class="s-bg-inner">
+            <div style="width:54px;height:54px;border-radius:999px;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;font-size:1.35rem;${useLightText ? 'background:rgba(255,255,255,.16);color:#fff' : 'background:color-mix(in srgb,var(--primary) 12%,transparent);color:var(--primary)'}">&#9829;</div>
             ${block.eyebrow ? `<p class="s-eyebrow" style="color:${fg};opacity:.85">${escapeHtml(block.eyebrow)}</p>` : ''}
             <h2 class="s-h2" style="color:${fg}">${escapeHtml(block.heading || 'Generosity Changes Things')}</h2>
-            ${block.subheading ? `<p style="opacity:.92;max-width:600px;margin:12px auto 28px;color:${fg}">${escapeHtml(block.subheading)}</p>` : ''}
-            <a class="s-btn" style="${btnStyle}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(block.data?.ctaLabel || 'Give Online')}</a>
-            ${block.data?.secondaryNote ? `<p style="margin:14px auto 0;font-size:.78rem;opacity:.82;color:${fg}">${escapeHtml(block.data.secondaryNote)}</p>` : ''}
+            ${block.subheading ? `<p style="opacity:.92;max-width:600px;margin:12px auto 26px;color:${fg}">${escapeHtml(block.subheading)}</p>` : ''}
+            ${activeQuote ? `<p style="opacity:.86;max-width:560px;margin:0 auto 24px;font-style:italic;font-size:.92rem;color:${fg}">&ldquo;${escapeHtml(activeQuote)}&rdquo;${activeRef ? ` &mdash; ${escapeHtml(activeRef)}` : ''}</p>` : ''}
+            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px">
+              ${giveBtnHtml({ inverted: useLightText })}
+              ${secBtnHtml({ onDark: useLightText })}
+            </div>
+            ${secondaryNote ? `<p style="margin:14px auto 0;font-size:.78rem;opacity:.82;color:${fg}">${escapeHtml(secondaryNote)}</p>` : ''}
+            ${textToGive ? `<div style="margin-top:16px"><span style="display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;font-size:.78rem;font-weight:700;${useLightText ? 'background:rgba(255,255,255,.14);color:#fff' : 'background:rgba(15,23,42,.08);color:#0f172a'}">&#128241; ${escapeHtml(textToGive)}</span></div>` : ''}
           </div>
         </div>`;
     }
@@ -2710,6 +3188,13 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       const steps: any[] = Array.isArray(block.data?.steps) ? block.data.steps : [];
       const isRowStyle = cv === 'hairline_editorial' || cv === 'swiss_rules';
       const isDarkCard = cv === 'contrast_dark';
+      const renderStepCta = (st: any): string => {
+        const label = typeof st.ctaLabel === 'string' ? st.ctaLabel.trim() : '';
+        if (!label) return '';
+        const href = safeUrl(st.ctaHref || '/visit', basePrefix);
+        const targetAttrs = st.openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : '';
+        return `<a class="s-link-more" href="${escapeHtml(href)}"${targetAttrs}>${escapeHtml(label)} &rarr;</a>`;
+      };
       if (isRowStyle) {
         return `
           ${eyebrow}${heading}${sub}
@@ -2724,16 +3209,25 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 </div>
                 <p class="s-muted" style="margin:0">${escapeHtml(st.description || '')}</p>
                 <div class="s-min-ed-meta">
-                  ${st.ctaLabel ? `<a class="s-link-more" href="${escapeHtml(safeUrl(st.ctaHref || '/visit', basePrefix))}">${escapeHtml(st.ctaLabel)} &rarr;</a>` : ''}
+                  ${renderStepCta(st)}
                 </div>
               </div>`
               )
               .join('')}
           </div>`;
       }
+      const gridCls =
+        steps.length === 1
+          ? ''
+          : steps.length === 2
+          ? 's-cols-2'
+          : steps.length === 4
+          ? 's-cols-4'
+          : 's-grid-3';
+      const gridStyle = steps.length === 1 ? 'margin-top:24px;max-width:440px' : 'margin-top:24px';
       return `
         ${eyebrow}${heading}${sub}
-        <div class="s-grid-3" style="margin-top:24px">
+        <div${gridCls ? ` class="${gridCls}"` : ''} style="${gridStyle}">
           ${steps
             .map(
               (st: any, idx: number) => `
@@ -2745,7 +3239,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
               }
               <h3 class="s-h3" style="margin-top:0;font-size:1.2rem">${escapeHtml(st.title || '')}</h3>
               <p class="s-muted" style="flex:1;margin:6px 0 18px">${escapeHtml(st.description || '')}</p>
-              ${st.ctaLabel ? `<a class="s-link-more" href="${escapeHtml(safeUrl(st.ctaHref || '/visit', basePrefix))}">${escapeHtml(st.ctaLabel)} &rarr;</a>` : ''}
+              ${renderStepCta(st)}
             </article>`
             )
             .join('')}
@@ -2788,6 +3282,157 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             ${cta?.label ? `<a class="s-btn ${useLightText ? '' : 's-btn-primary'}" style="${useLightText ? 'background:#fff;color:#0f172a' : ''}" href="${escapeHtml(safeUrl(cta.href || '/contact', basePrefix))}">${escapeHtml(cta.label)} &rarr;</a>` : ''}
           </div>
         </div>`;
+    }
+
+    case 'button_links': {
+      const d = block.data && typeof block.data === 'object' ? block.data : {};
+      const bg = getSsrBlockBg(block);
+      const hasSectionBg = Boolean(bg && bg.placement === 'section');
+      const isDarkSurface = Boolean(
+        (hasSectionBg && bg && !bg.isLight) ||
+          block.variant === 'dark' ||
+          (!hasSectionBg && block.variant === 'accent')
+      );
+      const layout = d.layout === 'grid_2' || d.layout === 'inline' ? d.layout : 'stack';
+      const buttonSize =
+        d.buttonSize === 'compact' || d.buttonSize === 'large' ? d.buttonSize : 'comfortable';
+      const align = d.align === 'left' || d.align === 'right' ? d.align : 'center';
+      const containerWidth =
+        d.containerWidth === 'medium' || d.containerWidth === 'wide' ? d.containerWidth : 'mobile';
+      const textPosition = d.textPosition === 'below' ? 'below' : 'above';
+      const showArrows = d.showArrows !== false;
+      const bodyRaw = typeof d.body === 'string' ? d.body.slice(0, 4000).trim() : '';
+
+      const rawButtons: any[] = Array.isArray(d.buttons) ? d.buttons : [];
+      const buttons = rawButtons
+        .filter(it => it && typeof it === 'object')
+        .slice(0, 24)
+        .map(it => {
+          const label = typeof it.label === 'string' ? it.label.trim().slice(0, 80) : '';
+          const subtitle = typeof it.subtitle === 'string' ? it.subtitle.trim().slice(0, 140) : '';
+          const icon = typeof it.icon === 'string' ? it.icon.trim().slice(0, 16) : '';
+          let href = typeof it.href === 'string' ? it.href.trim().slice(0, 500) : '';
+          if (href && /^(javascript|data|vbscript):/i.test(href)) href = '';
+          if (href && !/^(https?:\/\/|\/|#|mailto:|tel:)/i.test(href)) {
+            if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(href)) href = `https://${href}`;
+            else if (/^[a-z0-9/_-]+$/i.test(href)) href = `/${href.replace(/^\/+/, '')}`;
+            else href = '';
+          }
+          const styleKey =
+            it.style === 'secondary' ||
+            it.style === 'outline' ||
+            it.style === 'card' ||
+            it.style === 'link'
+              ? it.style
+              : 'primary';
+          const openInNewTab =
+            typeof it.openInNewTab === 'boolean' ? it.openInNewTab : /^https?:\/\//i.test(href);
+          return { label, subtitle, icon, href, styleKey, openInNewTab };
+        })
+        .filter(b => b.label && b.href);
+
+      const hasHeaderText = Boolean(
+        String(block.eyebrow || '').trim() ||
+          String(block.heading || '').trim() ||
+          String(block.subheading || '').trim()
+      );
+      const hasAnyText = hasHeaderText || Boolean(bodyRaw);
+      if (!hasAnyText && buttons.length === 0) return '';
+
+      const maxWidthCss =
+        containerWidth === 'wide' ? '1024px' : containerWidth === 'medium' ? '672px' : '448px';
+      const justifyCss =
+        align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+      const sizeCls =
+        buttonSize === 'compact'
+          ? 'is-sm'
+          : buttonSize === 'large'
+          ? 'is-lg'
+          : 'is-md';
+
+      const bodyParagraphsHtml = bodyRaw
+        ? `<div class="s-blinks-body">${bodyRaw
+            .split(/\n{2,}/)
+            .map(p => p.trim())
+            .filter(Boolean)
+            .map(p => `<p>${escapeHtml(p)}</p>`)
+            .join('')}</div>`
+        : '';
+
+      const textHtml = hasAnyText
+        ? `<div class="s-blinks-text" style="text-align:${align}">
+            ${String(block.eyebrow || '').trim() ? `<p class="s-eyebrow" style="margin-bottom:6px">${escapeHtml(block.eyebrow)}</p>` : ''}
+            ${String(block.heading || '').trim() ? `<h2 class="s-h2" style="font-size:clamp(1.5rem,3vw,2rem);text-wrap:balance;margin-bottom:6px">${escapeHtml(block.heading)}</h2>` : ''}
+            ${String(block.subheading || '').trim() ? `<p class="s-sub" style="margin:0;text-wrap:pretty">${escapeHtml(block.subheading)}</p>` : ''}
+            ${bodyParagraphsHtml}
+          </div>`
+        : '';
+
+      const getSsrButtonStyle = (styleKey: string): string => {
+        if (styleKey === 'link') {
+          return `background:transparent;border:1px solid transparent;color:${isDarkSurface ? '#ffffff' : 'var(--sec-eyebrow,var(--primary))'}`;
+        }
+        if (styleKey === 'outline') {
+          return isDarkSurface
+            ? 'background:transparent;border:2px solid rgba(255,255,255,.82);color:#ffffff'
+            : 'background:transparent;border:2px solid var(--primary);color:var(--primary)';
+        }
+        if (styleKey === 'secondary') {
+          return isDarkSurface
+            ? 'background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.24);color:#ffffff'
+            : 'background:var(--accent);border:1px solid transparent;color:var(--accent-fg)';
+        }
+        if (styleKey === 'card') {
+          return isDarkSurface
+            ? 'background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.24);color:#ffffff'
+            : 'background:var(--surface);border:1px solid var(--border);color:var(--text);box-shadow:0 1px 3px rgba(15,23,42,.06)';
+        }
+        return isDarkSurface
+          ? 'background:#ffffff;border:1px solid transparent;color:#0f172a;box-shadow:0 1px 3px rgba(15,23,42,.12)'
+          : 'background:var(--primary);border:1px solid transparent;color:var(--primary-fg);box-shadow:0 1px 3px rgba(15,23,42,.08)';
+      };
+
+      const isInline = layout === 'inline';
+      const isGrid = layout === 'grid_2';
+      const listCls = isInline
+        ? 's-blinks-inline'
+        : isGrid
+        ? 's-blinks-grid2'
+        : 's-blinks-stack';
+      const listStyle = isInline ? ` style="justify-content:${justifyCss}"` : '';
+
+      const buttonsHtml =
+        buttons.length > 0
+          ? `<div class="${listCls}"${listStyle}>${buttons
+              .map(btn => {
+                const resolvedHref = safeUrl(btn.href, basePrefix);
+                const isExternalHref = /^https?:\/\//i.test(btn.href);
+                const targetAttr = btn.openInNewTab
+                  ? ' target="_blank" rel="noopener noreferrer"'
+                  : '';
+                const isSplitRow =
+                  !isInline && !isGrid && (Boolean(btn.subtitle) || Boolean(btn.icon) || align === 'left');
+                const btnJustify = isSplitRow
+                  ? 'justify-content:space-between;text-align:left;'
+                  : `justify-content:${justifyCss};text-align:${align};`;
+                const innerCls =
+                  isGrid && align === 'center'
+                    ? 's-blinks-btn-in is-grid-center'
+                    : isSplitRow
+                    ? 's-blinks-btn-in is-split'
+                    : 's-blinks-btn-in';
+                const arrowHtml =
+                  showArrows && !isGrid
+                    ? `<span class="s-blinks-arrow" aria-hidden="true">${btn.openInNewTab || isExternalHref ? '&#8599;' : '&rarr;'}</span>`
+                    : '';
+                return `<a class="s-blinks-btn ${sizeCls}${isInline ? ' is-inline' : ''}" style="${btnJustify}${getSsrButtonStyle(btn.styleKey)}" href="${escapeHtml(resolvedHref)}"${targetAttr}><span class="${innerCls}">${btn.icon ? `<span class="s-blinks-ico" aria-hidden="true">${escapeHtml(btn.icon)}</span>` : ''}<span class="s-blinks-lbl-wrap"><span class="s-blinks-lbl">${escapeHtml(btn.label)}</span>${btn.subtitle ? `<span class="s-blinks-sub">${escapeHtml(btn.subtitle)}</span>` : ''}</span></span>${arrowHtml}</a>`;
+              })
+              .join('')}</div>`
+          : '';
+
+      return `<div class="s-blinks-wrap" style="max-width:${maxWidthCss}">${
+        textPosition === 'below' ? `${buttonsHtml}${textHtml}` : `${textHtml}${buttonsHtml}`
+      }</div>`;
     }
 
     case 'rich_text': {
@@ -2845,7 +3490,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
               <strong>${escapeHtml(meta.title)}</strong>
               <a class="s-link-more" href="${escapeHtml(fullUrl)}" target="_blank" rel="noopener noreferrer">Open Full Screen &#8599;</a>
             </div>
-            <iframe title="${escapeHtml(meta.title)}" src="${escapeHtml(embedUrl)}" loading="lazy" style="width:100%;height:${height}px;border:0;display:block;background:#fff"></iframe>
+            <iframe class="s-embed-iframe" title="${escapeHtml(meta.title)}" src="${escapeHtml(embedUrl)}" loading="lazy" style="width:100%;height:${height}px;border:0;display:block;background:#fff"></iframe>
           </div>`;
       }
 
@@ -3066,36 +3711,45 @@ function renderSsrHeaderHtml(
   );
 
   const drawerHtml = `
-    <div id="s-mobile-drawer" class="s-mobile-drawer${hv === 'transparent_overlay' ? ' is-forest' : hv === 'floating_pill' || hv === 'frosted_overlay_pill' ? ' is-light' : ''}" hidden>
+    <nav id="s-mobile-drawer" aria-label="Mobile navigation" class="s-mobile-drawer${hv === 'transparent_overlay' ? ' is-forest' : hv === 'floating_pill' || hv === 'frosted_overlay_pill' ? ' is-light' : ''}" hidden>
       ${!hasHomeNavItem ? `<a href="${escapeHtml(safeUrl('/', basePrefix))}"${page.slug === '/' ? ' aria-current="page"' : ''}>Home</a>` : ''}
       ${regularLinks
-        .map(n => {
+        .map((n, nIdx) => {
           const hasChildren = Array.isArray(n.children) && n.children.length > 0;
           if (hasChildren) {
+            const subId = `mobsub_${String(n.id || nIdx).replace(/[^a-zA-Z0-9_-]/g, '')}`;
             const hasOwnLanding = hasSsrDropdownOwnLandingHref(n);
-            const headingHtml = hasOwnLanding
-              ? `<a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${!n.isExternal && page.slug === n.href ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''} style="padding:8px 8px 2px;font-size:.78rem;text-transform:uppercase;letter-spacing:.12em;opacity:.85;font-weight:700">${escapeHtml(n.label)}</a>`
-              : `<div style="padding:8px 8px 2px;font-size:.75rem;text-transform:uppercase;letter-spacing:.12em;opacity:.7;font-weight:700">${escapeHtml(n.label)}</div>`;
+            const isChildActive = n.children.some((c: any) => !c.isExternal && page.slug === c.href);
+            const isSelfActive = hasOwnLanding && !n.isExternal && page.slug === n.href;
+            const expanded = isChildActive || isSelfActive;
+            const triggerRow = hasOwnLanding
+              ? `<div class="s-mobile-group-row">
+                  <a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${isSelfActive ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''} style="flex:1">${escapeHtml(n.label)}</a>
+                  <button type="button" class="s-mobile-sub-toggle" aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="${escapeHtml(subId)}" aria-label="Toggle ${escapeHtml(n.label)} submenu" data-mobile-sub-btn="${escapeHtml(subId)}"><span class="s-mobile-chev" aria-hidden="true">&#9662;</span></button>
+                </div>`
+              : `<button type="button" class="s-mobile-sub-toggle is-full" aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="${escapeHtml(subId)}" data-mobile-sub-btn="${escapeHtml(subId)}"><span>${escapeHtml(n.label)}</span><span class="s-mobile-chev" aria-hidden="true">&#9662;</span></button>`;
             return `
-              ${headingHtml}
-              <div class="s-mobile-sub">
-                ${n.children
-                  .map(
-                    (c: any) =>
-                      `<a href="${escapeHtml(safeUrl(c.href, basePrefix))}"${!c.isExternal && page.slug === c.href ? ' aria-current="page"' : ''}${c.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}><span style="display:block">${escapeHtml(c.label)}</span>${c.description ? `<span class="s-mobile-desc">${escapeHtml(c.description)}</span>` : ''}</a>`
-                  )
-                  .join('')}
+              <div class="s-mobile-group">
+                ${triggerRow}
+                <div id="${escapeHtml(subId)}" class="s-mobile-sub"${expanded ? '' : ' hidden'}>
+                  ${n.children
+                    .map(
+                      (c: any) =>
+                        `<a href="${escapeHtml(safeUrl(c.href, basePrefix))}"${!c.isExternal && page.slug === c.href ? ' aria-current="page"' : ''}${c.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}><span style="display:block">${escapeHtml(c.label)}</span>${c.description ? `<span class="s-mobile-desc">${escapeHtml(c.description)}</span>` : ''}</a>`
+                    )
+                    .join('')}
+                </div>
               </div>`;
           }
           return `<a href="${escapeHtml(safeUrl(n.href, basePrefix))}"${!n.isExternal && page.slug === n.href ? ' aria-current="page"' : ''}${n.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(n.label)}</a>`;
         })
         .join('')}
-      ${giveLink ? `<a href="${escapeHtml(safeUrl(giveLink.href, basePrefix))}"${giveLink.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''} style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:10px 16px;background:var(--primary);color:var(--primary-fg);border-radius:var(--r-btn);font-weight:700">${escapeHtml(giveLink.label)}</a>` : ''}
-    </div>`;
+      ${giveLink ? `<a href="${escapeHtml(safeUrl(giveLink.href, basePrefix))}"${giveLink.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''} class="s-mobile-cta">${showCtaHeart ? '&#9829; ' : ''}${escapeHtml(giveLink.label)}</a>` : ''}
+    </nav>`;
 
   const brandMark = snapshot.brand?.logoUrl
     ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" />`
-    : `<span class="s-mono" style="${hv === 'solid_brand' ? 'background:rgba(255,255,255,.2);color:var(--header-fg)' : hv === 'cream_editorial' ? 'background:var(--accent);color:var(--accent-fg)' : ''}">${escapeHtml(monogram)}</span><span>${escapeHtml(churchName)}</span>`;
+    : `<span class="s-mono" style="${hv === 'solid_brand' ? 'background:rgba(255,255,255,.2);color:var(--header-fg)' : hv === 'cream_editorial' ? 'background:var(--accent);color:var(--accent-fg)' : ''}">${escapeHtml(monogram)}</span><span class="s-logo-name">${escapeHtml(churchName)}</span>`;
 
   const giveBtnAttr = giveLink
     ? `href="${escapeHtml(safeUrl(giveLink.href, basePrefix))}"${giveLink.isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}`
@@ -3106,15 +3760,15 @@ function renderSsrHeaderHtml(
     const overCls = hasHeroFirst ? ' is-overlay-transparent' : ' is-solid-forest';
     const logoHtml = snapshot.brand?.logoUrl
       ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" />`
-      : `<span style="font-family:var(--font-h);font-size:1.4rem;font-weight:600;letter-spacing:.03em;color:#fff">${escapeHtml(churchName)}</span>`;
+      : `<span class="s-logo-name" style="font-family:var(--font-h);font-size:1.35rem;font-weight:600;letter-spacing:.03em;color:#fff">${escapeHtml(churchName)}</span>`;
     return `
       <header class="s-header${overCls}">
-        <div class="s-wrap s-header-in" style="height:78px">
+        <div class="s-wrap s-header-in" style="min-height:74px">
           <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${logoHtml}</a>
           <nav class="s-nav s-nav-upper" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
           <div class="s-hdr-actions">
             ${giveLink ? `<a class="s-hdr-give-outline" ${giveBtnAttr}>${escapeHtml(giveLink.label)}</a>` : ''}
-            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn"><span aria-hidden="true">&#9776;</span> Menu</button>
           </div>
         </div>
         ${drawerHtml}
@@ -3131,7 +3785,7 @@ function renderSsrHeaderHtml(
           <nav class="s-nav s-nav-upper" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
           <div class="s-hdr-actions">
             ${giveLink ? `<a class="s-hdr-give" ${giveBtnAttr}>${showCtaHeart ? '&#9829; ' : ''}${escapeHtml(giveLink.label)}</a>` : ''}
-            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn"><span aria-hidden="true">&#9776;</span> Menu</button>
           </div>
         </div>
         ${drawerHtml}
@@ -3145,12 +3799,12 @@ function renderSsrHeaderHtml(
       : `<span class="s-mono-ring">${escapeHtml(monogram)}</span><span class="s-logo-stack"><strong style="font-family:var(--font-accent);font-weight:600;font-size:1.1rem">${escapeHtml(churchName)}</strong>${cityState ? `<small>${escapeHtml(cityState)}</small>` : ''}</span>`;
     return `
       <header class="s-header" style="border-bottom:1px solid var(--border)">
-        <div class="s-wrap s-header-in" style="height:76px">
+        <div class="s-wrap s-header-in" style="min-height:72px">
           <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${parishLogo}</a>
           <nav class="s-nav" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
           <div class="s-hdr-actions">
             ${giveLink ? `<a class="s-hdr-give" ${giveBtnAttr}>${showCtaHeart ? '&#9829; ' : ''}${escapeHtml(giveLink.label)}</a>` : ''}
-            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn"><span aria-hidden="true">&#9776;</span> Menu</button>
           </div>
         </div>
         ${drawerHtml}
@@ -3164,17 +3818,17 @@ function renderSsrHeaderHtml(
     const rightLinks = regularLinks.slice(mid);
     const centerMark = snapshot.brand?.logoUrl
       ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" style="height:36px" />`
-      : `<span class="s-mono-ring" style="width:40px;height:40px;font-family:var(--font-h)">${escapeHtml(monogram)}</span>`;
+      : `<span class="s-mono-ring" style="width:40px;height:40px;font-family:var(--font-h)">${escapeHtml(monogram)}</span><span class="s-cathedral-mob-name">${escapeHtml(churchName)}</span>`;
     return `
       <div class="s-ann-bar">${escapeHtml(annText)}</div>
       <header class="s-header" style="border-bottom:1px solid var(--border)">
         <div class="s-wrap s-cathedral-in">
           <nav class="s-nav" aria-label="Primary left">${renderSsrNavLinks(leftLinks, page.slug, basePrefix)}</nav>
-          <a class="s-logo" style="justify-content:center" href="${escapeHtml(safeUrl('/', basePrefix))}">${centerMark}</a>
+          <a class="s-logo s-cathedral-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${centerMark}</a>
           <div class="s-hdr-actions" style="justify-content:flex-end">
             <nav class="s-nav" aria-label="Primary right">${renderSsrNavLinks(rightLinks, page.slug, basePrefix)}</nav>
             ${giveLink ? `<a class="s-hdr-give" style="border-radius:2px" ${giveBtnAttr}>${escapeHtml(giveLink.label)}</a>` : ''}
-            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn"><span aria-hidden="true">&#9776;</span> Menu</button>
           </div>
         </div>
         ${drawerHtml}
@@ -3187,10 +3841,10 @@ function renderSsrHeaderHtml(
       <div class="s-ann-bar">${escapeHtml(annText)}</div>
       <header class="s-header" style="border-bottom:1px solid var(--border)">
         <div style="display:flex;align-items:stretch;justify-content:space-between">
-          <div class="s-wrap s-header-in" style="flex:1;height:66px">
+          <div class="s-wrap s-header-in" style="flex:1;min-height:66px">
             <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${brandMark}</a>
             <nav class="s-nav s-nav-upper" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
-            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn"><span aria-hidden="true">&#9776;</span> Menu</button>
           </div>
           ${giveLink ? `<a class="s-hdr-give-flush" ${giveBtnAttr}>${escapeHtml(giveLink.label)} &rarr;</a>` : ''}
         </div>
@@ -3221,7 +3875,7 @@ function renderSsrHeaderHtml(
               ? `<a class="s-hdr-give" style="${isSolidBrand ? 'background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.32)' : ''}" ${giveBtnAttr}>${!isCitylight && showCtaHeart ? '&#9829; ' : ''}${escapeHtml(giveLink.label)}</a>`
               : ''
           }
-          <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
+          <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn"><span aria-hidden="true">&#9776;</span> Menu</button>
         </div>
       </div>
       ${drawerHtml}
@@ -3264,6 +3918,12 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   const hasHomeNavItem = navItems.some(n => !n.isExternal && !n.isCta && n.href === '/');
   const blocks: any[] = Array.isArray(page.blocks) ? page.blocks.filter((b: any) => b.visible !== false) : [];
   const hasHeroFirst = blocks[0]?.type === 'hero';
+  const hasChurchCenterGivingModal = blocks.some(
+    (b: any) =>
+      b.type === 'tool_giving' &&
+      Boolean(b.data?.openInModal) &&
+      /churchcenter\.com/i.test(String(b.data?.givingUrl || snapshot.churchInfo?.givingUrl || ''))
+  );
   const isFullBleedHeroTheme = t.fullBleedHero === '1';
   const isDarkSermonBandTheme = t.darkSermonBand === '1';
 
@@ -3280,7 +3940,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <link rel="canonical" href="${escapeHtml(canonical)}" />
@@ -3304,27 +3964,33 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
       --footer-bg:${c.footerBg}; --footer-fg:${c.footerFg};
       --font-h:${resolvedHeadingFont}; --font-b:${resolvedBodyFont}; --font-accent:${resolvedAccentFont};
       --h-transform:${t.headingTransform}; --r-card:${c.rCard}; --r-btn:${c.rBtn};
+      --target-size:24px;
     }
+    @media (pointer:coarse){:root{--target-size:44px}}
+    html{scroll-padding-top:84px;scroll-padding-bottom:calc(5rem + env(safe-area-inset-bottom,0px))}
     .s-shell{position:relative}
     .s-ann-bar{background:var(--ann-bg);color:var(--ann-fg);padding:7px 20px;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;text-align:center}
     .s-header.is-floating{background:transparent;border-bottom:0;padding:12px 20px 4px}
-    .s-header.is-floating .s-header-in{background:var(--surface);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:999px;padding:0 24px;height:60px;box-shadow:0 8px 28px rgba(15,23,42,.08);color:var(--text)}
+    .s-header.is-floating .s-header-in{background:var(--surface);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:999px;padding:6px 24px;min-height:60px;box-shadow:0 8px 28px rgba(15,23,42,.08);color:var(--text)}
     .s-header.is-frosted-overlay{position:absolute;top:0;left:0;right:0;z-index:30;background:transparent;border-bottom:0;padding:16px 20px 4px}
-    .s-header.is-frosted-overlay .s-header-in{background:rgba(15,23,30,.38);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:0 24px;height:60px;box-shadow:0 12px 32px rgba(0,0,0,.22);color:#fff}
+    .s-header.is-frosted-overlay .s-header-in{background:rgba(15,23,30,.38);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:6px 24px;min-height:60px;box-shadow:0 12px 32px rgba(0,0,0,.22);color:#fff}
     .s-header.is-overlay-transparent{position:absolute;top:0;left:0;right:0;z-index:30;background:linear-gradient(to bottom,rgba(20,27,22,.72),rgba(20,27,22,0));border-bottom:0;color:#fff}
     .s-header.is-solid-forest{background:var(--footer-bg);color:var(--footer-fg);border-bottom:1px solid rgba(255,255,255,.12)}
     .s-mono{width:34px;height:34px;border-radius:999px;background:var(--primary);color:var(--primary-fg);display:inline-flex;align-items:center;justify-content:center;font-size:.76rem;font-weight:800;flex-shrink:0}
     .s-mono-ring{width:36px;height:36px;border-radius:999px;border:1.5px solid var(--primary);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:.76rem;font-weight:700;flex-shrink:0}
-    .s-logo-stack{display:flex;flex-direction:column;line-height:1.15}
+    .s-logo-stack{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+    .s-logo-stack strong,.s-logo-stack small,.s-logo-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .s-logo-stack small{font-size:.64rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;opacity:.62;font-family:var(--font-b)}
-    .s-hdr-actions{display:flex;align-items:center;gap:14px}
+    .s-cathedral-logo{justify-content:center}
+    .s-cathedral-mob-name{display:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-h);font-weight:700;font-size:1.05rem}
+    .s-hdr-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
     .s-hdr-give{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;border-radius:var(--r-btn);background:var(--primary);color:var(--primary-fg);font-size:.78rem;font-weight:700;text-decoration:none;white-space:nowrap}
     .s-hdr-give:hover{opacity:.9}
     .s-hdr-give-outline{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;border-radius:var(--r-btn);border:1px solid rgba(255,255,255,.8);color:#fff;font-size:.72rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
     .s-hdr-give-outline:hover{background:#fff;color:var(--footer-bg)}
     .s-hdr-give-flush{display:inline-flex;align-items:center;gap:8px;padding:0 26px;background:var(--primary);color:var(--primary-fg);font-size:.76rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
     .s-nav-upper a,.s-nav-upper .s-nav-drop-btn{font-size:.78rem;letter-spacing:.1em;text-transform:uppercase}
-    .s-cathedral-in{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;height:72px}
+    .s-cathedral-in{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;min-height:72px;padding-block:8px}
     .s-mobile-drawer.is-forest{background:var(--footer-bg);color:var(--footer-fg);border-top-color:rgba(255,255,255,.14)}
     .s-mobile-drawer.is-light{background:var(--surface);color:var(--text);border-top-color:var(--border);border-radius:16px;margin-top:8px;box-shadow:0 16px 40px rgba(0,0,0,.18)}
     .s-sec-fullbleed{padding:0}
@@ -3354,7 +4020,27 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-stm-ed-row{padding:16px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:1fr 1.2fr 1.6fr;gap:12px;align-items:baseline}
     .s-stm-bento{display:grid;grid-template-columns:1fr 1.4fr;gap:18px;align-items:stretch}
     .s-stm-bento.is-nomap{grid-template-columns:1fr 1fr}
-    @media (max-width:860px){.s-cl-grid,.s-cl-bar,.s-stm-dark,.s-stm-ed,.s-stm-ed.is-rev,.s-stm-bento,.s-stm-bento.is-nomap,.s-stm-ed-row{grid-template-columns:1fr}.s-stm-backdrop-map{position:relative;height:280px}.s-stm-backdrop-inner{padding:0;min-height:auto !important;display:block}.s-stm-float-card{max-width:none;border:0;border-radius:0;box-shadow:none}.s-cl-bar-div{border-left:0;padding-left:0;border-top:1px solid rgba(255,255,255,.15);padding-top:18px}.s-cathedral-in{grid-template-columns:1fr auto}.s-hdr-give-flush{display:none}}
+    .s-give-split{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:44px;align-items:center}
+    .s-give-split.is-rev{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+    .s-give-ways{display:grid;gap:22px}
+    .s-give-ways.is-1{max-width:580px;margin:0 auto;grid-template-columns:1fr}
+    .s-give-ways.is-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .s-give-ways.is-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .s-give-ways.is-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .s-give-dark{position:relative;overflow:hidden;border-radius:var(--r-card);background:var(--footer-bg);color:var(--footer-fg);padding:52px;box-shadow:0 20px 48px rgba(0,0,0,.18)}
+    .s-give-dark-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:40px;align-items:center}
+    .s-give-dark-grid.is-rev{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+    .s-give-glass{padding:30px;border-radius:calc(var(--r-card) * 0.85);border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);backdrop-filter:blur(10px)}
+    .s-give-ed{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:44px;align-items:start}
+    .s-give-ed.is-rev{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+    .s-give-ed-side{border-left:1px solid var(--give-rule,var(--border));padding-left:38px;display:flex;flex-direction:column;justify-content:space-between;gap:24px}
+    .s-give-ed-side.is-rev{border-left:0;padding-left:0;border-right:1px solid var(--give-rule,var(--border));padding-right:38px}
+    .s-give-ed-row{padding:12px 0;border-top:1px solid var(--give-rule,var(--border));display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+    .s-give-bento{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px;align-items:stretch}
+    .s-give-bento.is-rev{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+    .s-give-icon{width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+    .s-give-trust{display:flex;flex-wrap:wrap;gap:10px 20px;font-size:.78rem;font-weight:600}
+    @media (max-width:860px){.s-cl-grid,.s-cl-bar,.s-stm-dark,.s-stm-ed,.s-stm-ed.is-rev,.s-stm-bento,.s-stm-bento.is-nomap,.s-stm-ed-row,.s-give-split,.s-give-split.is-rev,.s-give-dark-grid,.s-give-dark-grid.is-rev,.s-give-ed,.s-give-ed.is-rev,.s-give-bento,.s-give-bento.is-rev,.s-give-ways.is-2,.s-give-ways.is-3{grid-template-columns:1fr}.s-give-ed-side,.s-give-ed-side.is-rev{border-left:0;border-right:0;padding-left:0;padding-right:0;border-top:1px solid var(--give-rule,var(--border));padding-top:24px}.s-stm-backdrop-map{position:relative;height:280px}.s-stm-backdrop-inner{padding:0;min-height:auto !important;display:block}.s-stm-float-card{max-width:none;border:0;border-radius:0;box-shadow:none}.s-cl-bar-div{border-left:0;padding-left:0;border-top:1px solid rgba(255,255,255,.15);padding-top:18px}.s-cathedral-in{grid-template-columns:minmax(0,1fr) auto}.s-cathedral-logo{justify-content:flex-start}.s-cathedral-mob-name{display:inline}.s-nav{display:none}.s-menu-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}.s-hdr-give-flush,.s-hdr-give-outline{display:none}}
     .s-hero-ed-grid{display:grid;grid-template-columns:1fr 2fr;gap:32px;padding:24px 0 32px;border-bottom:1px solid var(--border)}
     .s-hero-ed-side{border-right:1px solid var(--border);padding-right:24px}
     .s-hero-wide-img{width:100%;aspect-ratio:21/9;min-height:240px;object-fit:cover;display:block;margin-top:24px}
@@ -3368,25 +4054,60 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-swiss-split{display:grid;grid-template-columns:1fr 1.4fr;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
     @media (max-width:860px){.s-hero-ed-grid,.s-bento-hero,.s-swiss-split{grid-template-columns:1fr}.s-hero-ed-side{border-right:0;padding-right:0;border-bottom:1px solid var(--border);padding-bottom:18px}}
     *{box-sizing:border-box}
-    body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-b);line-height:1.6}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-b);line-height:1.6;overflow-wrap:break-word}
+    :where(a,code){overflow-wrap:anywhere}
+    h1,h2,h3,.s-h1,.s-h2,.s-h3{text-wrap:balance}
+    p,li{text-wrap:pretty}
+    img,video{max-inline-size:100%}
     .s-wrap{max-width:1160px;margin:0 auto;padding:0 20px}
     .s-wrap-full{width:100%;padding:0 20px}
     .s-custom-html img,.s-custom-html iframe,.s-custom-html video{max-width:100%}
     .s-header{position:sticky;top:0;z-index:30;background:var(--header-bg);color:var(--header-fg);border-bottom:1px solid rgba(255,255,255,.12)}
-    .s-header-in{display:flex;align-items:center;justify-content:space-between;height:70px;gap:16px}
-    .s-logo{color:inherit;text-decoration:none;font-family:var(--font-h);font-weight:700;font-size:1.25rem;display:flex;align-items:center;gap:10px}
-    .s-logo img{height:40px;max-width:160px;object-fit:contain}
+    .s-header-in{display:flex;align-items:center;justify-content:space-between;min-height:68px;padding-block:8px;gap:12px}
+    .s-logo{color:inherit;text-decoration:none;font-family:var(--font-h);font-weight:700;font-size:1.25rem;display:flex;align-items:center;gap:10px;min-width:0;overflow:hidden;overflow-wrap:normal}
+    .s-logo img{height:40px;max-width:160px;object-fit:contain;flex-shrink:0}
     .s-nav{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
-    .s-nav a{color:inherit;text-decoration:none;font-size:.9rem;font-weight:600;opacity:.92;white-space:nowrap}
+    .s-nav a{color:inherit;text-decoration:none;font-size:.9rem;font-weight:600;opacity:.92;white-space:nowrap;overflow-wrap:normal}
     .s-nav a:hover{opacity:1}
     .s-sec{padding:64px 0}
+    .s-sec-compact{padding:24px 0}
     .s-sec-alt{background:var(--surface-alt)}
     .s-sec-hero{padding:24px 0}
-    .s-hero{min-height:480px;border-radius:var(--r-card);background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:48px 24px}
+    .s-blinks-wrap{container:blinks / inline-size;margin:0 auto;width:100%;display:flex;flex-direction:column;gap:16px}
+    .s-blinks-body{margin-top:8px;display:flex;flex-direction:column;gap:10px;color:var(--sec-muted,var(--muted));font-size:.96rem;line-height:1.6;overflow-wrap:break-word;text-wrap:pretty}
+    .s-blinks-body p{margin:0;white-space:pre-line}
+    .s-blinks-stack{display:grid;grid-template-columns:1fr;gap:10px}
+    .s-blinks-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .s-blinks-inline{display:flex;flex-wrap:wrap;gap:10px}
+    .s-blinks-btn{display:flex;width:100%;align-items:center;gap:12px;border-radius:var(--r-btn);font-weight:700;text-decoration:none;transition:opacity .15s,transform .12s;min-width:0;overflow-wrap:break-word;box-sizing:border-box}
+    .s-blinks-btn.is-inline{display:inline-flex;width:auto}
+    .s-blinks-btn.is-sm{min-block-size:44px;padding:10px 16px;font-size:.88rem}
+    .s-blinks-btn.is-md{min-block-size:52px;padding:12px 20px;font-size:.92rem}
+    .s-blinks-btn.is-lg{min-block-size:60px;padding:16px 22px;font-size:1rem}
+    .s-blinks-btn:hover{opacity:.9}
+    .s-blinks-btn:active{transform:scale(.99)}
+    .s-blinks-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+    .s-blinks-btn-in{display:flex;align-items:center;gap:10px;min-width:0}
+    .s-blinks-btn-in.is-split{flex:1}
+    .s-blinks-btn-in.is-grid-center{flex-direction:column;gap:4px;text-align:center;width:100%}
+    .s-blinks-ico{flex-shrink:0;font-size:1.15rem;line-height:1}
+    .s-blinks-lbl-wrap{min-width:0}
+    .s-blinks-lbl{display:block;line-height:1.3}
+    .s-blinks-sub{display:block;font-size:.76rem;font-weight:400;opacity:.8;line-height:1.35;margin-top:2px}
+    .s-blinks-arrow{flex-shrink:0;opacity:.75;font-size:.95rem}
+    @container blinks (inline-size < 280px){.s-blinks-grid2{grid-template-columns:1fr}}
+    .s-hero{min-height:460px;border-radius:var(--r-card);background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:48px 24px}
+    .s-hero-pad-stage{min-height:420px;padding:28px 32px}
+    .s-hero-pad-fullbleed{min-height:600px;padding:128px 24px 80px}
+    .s-hero-pad-steeple{min-height:560px;padding:84px 0}
+    .s-hero-pad-bento{min-height:430px;padding:36px}
+    .s-hero-pad-pan{min-height:420px;padding:42px}
+    .s-hero-pad-lg{min-height:480px;padding:48px 44px}
+    .s-hero-bar{padding:14px 32px}
     .s-hero-inner{max-width:780px}
     .s-pill{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.18);font-size:.75rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-bottom:16px}
-    .s-h1{font-family:var(--font-h);text-transform:var(--h-transform);font-size:clamp(2.4rem,5vw,4rem);line-height:1.06;margin:0 0 18px}
-    .s-h2{font-family:var(--font-h);text-transform:var(--h-transform);font-size:clamp(1.8rem,3.2vw,2.6rem);line-height:1.12;margin:0 0 12px;color:var(--sec-fg,inherit)}
+    .s-h1{font-family:var(--font-h);text-transform:var(--h-transform);font-size:clamp(1.9rem,1.15rem + 3.4vw,3.8rem);line-height:1.06;margin:0 0 18px}
+    .s-h2{font-family:var(--font-h);text-transform:var(--h-transform);font-size:clamp(1.45rem,1.05rem + 1.8vw,2.5rem);line-height:1.12;margin:0 0 12px;color:var(--sec-fg,inherit)}
     .s-h3{font-size:1.1rem;font-weight:700;margin:10px 0 6px}
     .s-eyebrow{font-size:.75rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--sec-eyebrow,var(--primary));margin:0 0 8px}
     .s-sub,.s-muted,.s-body{color:var(--sec-muted,var(--muted))}
@@ -3396,7 +4117,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-bg-inner{position:relative;z-index:2}
     .s-vid-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0}
     .s-vid-frame-cover{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:max(100%,177.78vh);height:max(100%,56.25vw);min-width:100%;min-height:100%;border:0;pointer-events:none;z-index:0}
-    .s-vid-pause{position:absolute;right:14px;bottom:14px;z-index:4;width:34px;height:34px;border-radius:999px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+    .s-vid-pause{position:absolute;right:14px;bottom:14px;z-index:4;min-width:max(36px,var(--target-size));min-height:max(36px,var(--target-size));border-radius:999px;border:0;background:rgba(0,0,0,.58);color:#fff;font-size:12px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
     .s-vid-pause:hover{background:rgba(0,0,0,.8)}
     .s-vid-box{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
     .s-vid-box video,.s-vid-box iframe{width:100%;height:100%;border:0;display:block;object-fit:cover}
@@ -3415,7 +4136,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-cols-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
     .s-footer-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px}
     .s-split-ed{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:32px;padding-top:24px;border-top:1px solid var(--border)}
-    .s-social-pill{display:inline-flex;align-items:center;padding:5px 11px;border-radius:6px;background:rgba(255,255,255,.12);color:inherit;font-size:.76rem;font-weight:600;text-decoration:none}
+    .s-social-pill{display:inline-flex;align-items:center;min-block-size:var(--target-size);padding:6px 12px;border-radius:6px;background:rgba(255,255,255,.12);color:inherit;font-size:.78rem;font-weight:600;text-decoration:none}
     .s-social-pill:hover{background:rgba(255,255,255,.22)}
     .s-clamp-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
     .s-collage{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -3431,9 +4152,10 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-time-row{background:var(--surface-alt);padding:12px 16px;border-radius:12px;font-size:.9rem}
     .s-meta{font-size:.9rem;margin:6px 0}
     .s-banner{background:var(--primary);color:var(--primary-fg);border-radius:var(--r-card);padding:56px 28px;text-align:center}
-    .s-footer{background:var(--footer-bg);color:var(--footer-fg);padding:56px 0 36px;margin-top:48px}
-    .s-footer a{color:inherit;text-decoration:none;opacity:.85}
-    .s-float{position:fixed;bottom:22px;right:22px;z-index:40;background:var(--primary);color:var(--primary-fg);padding:12px 22px;border-radius:999px;font-weight:700;text-decoration:none;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .s-footer{background:var(--footer-bg);color:var(--footer-fg);padding:56px 0 calc(36px + env(safe-area-inset-bottom,0px));margin-top:48px}
+    .s-footer.has-float{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+    .s-footer a{color:inherit;text-decoration:none;opacity:.85;display:inline-flex;align-items:center;min-block-size:var(--target-size)}
+    .s-float{position:fixed;bottom:max(18px,calc(14px + env(safe-area-inset-bottom,0px)));right:max(18px,calc(14px + env(safe-area-inset-right,0px)));z-index:40;background:var(--primary);color:var(--primary-fg);min-block-size:44px;padding:11px 20px;border-radius:999px;font-weight:700;text-decoration:none;box-shadow:0 10px 30px rgba(0,0,0,.25)}
     .s-nav a[aria-current="page"]{text-decoration:underline;text-underline-offset:5px;opacity:1}
     .s-nav-drop{position:relative}
     .s-nav-drop-split{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
@@ -3447,12 +4169,20 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-nav-drop-desc{display:block;font-size:.74rem;font-weight:400;opacity:.68;margin-top:2px;line-height:1.35}
     .s-mobile-desc{display:block;font-size:.76rem;font-weight:400;opacity:.7;margin-top:2px;line-height:1.35}
     .s-nav-drop-list a:hover,.s-nav-drop-list a[aria-current="page"]{background:var(--surface-alt);color:var(--primary)}
-    .s-menu-btn{display:none;background:transparent;color:inherit;border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:10px;padding:7px 12px;font-weight:700;font-size:.85rem;cursor:pointer}
-    .s-mobile-drawer{border-top:1px solid rgba(255,255,255,.14);padding:14px 20px 18px;background:var(--header-bg);color:var(--header-fg)}
+    .s-menu-btn{display:none;background:transparent;color:inherit;border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:10px;min-block-size:max(38px,var(--target-size));min-inline-size:var(--target-size);padding:7px 13px;font-weight:700;font-size:.86rem;cursor:pointer;white-space:nowrap;flex-shrink:0}
+    .s-mobile-drawer{border-top:1px solid rgba(255,255,255,.14);padding:12px 16px calc(18px + env(safe-area-inset-bottom,0px));background:var(--header-bg);color:var(--header-fg);max-height:calc(100dvh - 76px);overflow-y:auto;overscroll-behavior:contain}
     .s-mobile-drawer[hidden]{display:none}
-    .s-mobile-drawer a{display:block;color:inherit;text-decoration:none;padding:9px 8px;font-weight:600;font-size:.95rem;border-radius:8px}
+    .s-mobile-drawer a{display:flex;flex-direction:column;justify-content:center;min-block-size:var(--target-size);color:inherit;text-decoration:none;padding:10px 10px;font-weight:600;font-size:.95rem;border-radius:8px;overflow-wrap:break-word}
     .s-mobile-drawer a:hover{background:rgba(255,255,255,.1)}
-    .s-mobile-sub{padding-left:14px;margin:2px 0 8px 10px;border-left:2px solid rgba(255,255,255,.2)}
+    .s-mobile-group-row{display:flex;align-items:center;gap:4px}
+    .s-mobile-sub-toggle{background:transparent;border:0;color:inherit;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-block-size:var(--target-size);min-inline-size:var(--target-size);padding:8px 10px;border-radius:8px;font-weight:600;font-size:.95rem}
+    .s-mobile-sub-toggle.is-full{width:100%;justify-content:space-between;text-align:left}
+    .s-mobile-sub-toggle:hover{background:rgba(255,255,255,.1)}
+    .s-mobile-chev{display:inline-block;transition:transform .18s ease}
+    .s-mobile-sub-toggle[aria-expanded="true"] .s-mobile-chev{transform:rotate(180deg)}
+    .s-mobile-sub{padding-left:12px;margin:2px 0 8px 10px;border-left:2px solid color-mix(in srgb,currentColor 22%,transparent)}
+    .s-mobile-sub[hidden]{display:none}
+    .s-mobile-cta{display:inline-flex !important;flex-direction:row !important;align-items:center;justify-content:center;gap:6px;margin-top:10px;padding:11px 18px !important;background:var(--primary);color:var(--primary-fg) !important;border-radius:var(--r-btn);font-weight:700 !important}
     .s-head-row{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
     .s-link-more{color:var(--sec-eyebrow,var(--primary));text-decoration:none;font-weight:700;font-size:.9rem;white-space:nowrap}
     .s-link-more:hover{opacity:.8}
@@ -3468,13 +4198,13 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-yt-inline-box{position:relative;width:100%;aspect-ratio:16/9;background:#000}
     .s-yt-inline-box iframe{width:100%;height:100%;border:0;display:block}
     .s-yt-archive-controls{display:flex;flex-direction:column;gap:12px;margin-bottom:22px}
-    .s-yt-search{max-width:440px;width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.9rem}
-    .s-yt-pills{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
-    .s-yt-pill{padding:7px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.78rem;font-weight:700;cursor:pointer;white-space:nowrap;flex:none}
+    .s-yt-search{max-width:440px;width:100%;min-block-size:44px;padding:11px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:1rem}
+    .s-yt-pills{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;overscroll-behavior-x:contain}
+    .s-yt-pill{min-block-size:max(34px,var(--target-size));padding:7px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.8rem;font-weight:700;cursor:pointer;white-space:nowrap;flex:none}
     .s-yt-pill.is-active{background:var(--primary);border-color:var(--primary);color:#fff}
     .s-rail{display:flex;gap:16px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity;overscroll-behavior-x:contain;touch-action:manipulation}
     @media (prefers-reduced-motion:no-preference){.s-rail{scroll-behavior:smooth}}
-    .s-rail-btn{width:36px;height:36px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:20px;line-height:1;cursor:pointer;touch-action:manipulation}
+    .s-rail-btn{width:max(38px,var(--target-size));height:max(38px,var(--target-size));border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:20px;line-height:1;cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center}
     .s-rail-video-item{flex:0 0 290px;scroll-snap-align:start}
     .s-shorts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px}
     .s-short-card{position:relative;aspect-ratio:9/16;border-radius:var(--r-card);overflow:hidden;border:1px solid var(--border);background:#0f172a;padding:0;cursor:pointer;text-align:left;width:100%;display:block}
@@ -3503,7 +4233,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-min-spot{display:grid;grid-template-columns:1fr 1fr;align-items:stretch}
     .s-min-spot.is-no-media{grid-template-columns:1fr}
     .s-min-hcard{display:flex;gap:18px;align-items:flex-start;padding:22px}
-    .s-min-hcard-thumb{width:116px;aspect-ratio:1/1;border-radius:calc(var(--r-card) * .65);overflow:hidden;flex-shrink:0}
+    .s-min-hcard-thumb{width:var(--min-thumb-size,116px);height:var(--min-thumb-size,auto);flex:0 0 var(--min-thumb-size,116px);aspect-ratio:1/1;border-radius:calc(var(--r-card) * .65);overflow:hidden}
     .s-min-ed-row{padding:24px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.8fr) minmax(0,.9fr);gap:20px;align-items:start}
     .s-min-ed-meta{text-align:right}
     .s-pl-theater{display:grid;grid-template-columns:1.8fr 1fr;gap:22px;align-items:start}
@@ -3519,7 +4249,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-dialog-box{width:min(94vw,920px);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--r-card);overflow:hidden;box-shadow:0 24px 64px rgba(0,0,0,.45)}
     .s-dialog-box.is-vertical{width:min(92vw,390px)}
     .s-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border)}
-    .s-dialog-btn{background:none;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 10px;cursor:pointer;font-weight:700}
+    .s-dialog-btn{background:none;border:1px solid var(--border);color:var(--text);border-radius:8px;min-block-size:max(34px,var(--target-size));min-inline-size:max(34px,var(--target-size));padding:6px 11px;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
     .s-dialog-stage{aspect-ratio:16/9;background:#000;width:100%}
     .s-dialog-box.is-vertical .s-dialog-stage{aspect-ratio:9/16;max-height:76dvh}
     .s-dialog-stage iframe{width:100%;height:100%;border:0;display:block}
@@ -3528,7 +4258,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-site-alert.is-warm{background:#b45309}
     .s-site-alert.is-urgent{background:#b91c1c}
     .s-site-alert a{color:#fff;font-weight:800;text-decoration:underline}
-    .s-site-alert-close{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:0;color:#fff;font-size:18px;cursor:pointer;padding:4px 8px;opacity:.85}
+    .s-site-alert-close{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:0;color:#fff;font-size:20px;cursor:pointer;min-block-size:var(--target-size);min-inline-size:var(--target-size);padding:4px 8px;opacity:.85;display:inline-flex;align-items:center;justify-content:center}
     .s-rich-text{line-height:1.75;color:var(--sec-muted,var(--muted))}
     .s-rich-text h1,.s-rich-text h2,.s-rich-text h3,.s-rich-text strong{color:var(--sec-fg,var(--text))}
     .s-rich-text a{color:var(--sec-eyebrow,var(--primary))}
@@ -3545,9 +4275,12 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--border);border-left:1px solid var(--border)}
     .s-ev-list-media{flex:0 0 var(--ev-media-size,320px);min-height:var(--ev-media-h,180px);background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden}
     @media (max-width:640px){.s-ev-list-media{flex:1 1 100%;min-height:0;height:var(--ev-media-mob-h,auto)}}
-    .s-cal-cell{min-height:84px;padding:6px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface);text-align:left;vertical-align:top;cursor:pointer;display:flex;flex-direction:column;gap:3px;font-family:inherit;color:var(--text)}
-    .s-cal-cell.is-sel{background:var(--surface-alt)}
+    .s-cal-cell{min-height:84px;padding:6px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface);text-align:left;vertical-align:top;cursor:pointer;display:flex;flex-direction:column;gap:3px;font-family:inherit;color:var(--text);min-width:0}
+    .s-cal-cell.is-sel{background:var(--surface-alt);box-shadow:inset 0 0 0 2px var(--primary)}
     .s-cal-pill{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.66rem;font-weight:700;padding:2px 5px;border-radius:4px;background:var(--primary);color:#fff}
+    .s-cal-dots{display:none;align-items:center;justify-content:center;gap:3px;flex-wrap:wrap;margin-top:2px}
+    .s-cal-dot{width:6px;height:6px;border-radius:999px;background:var(--primary);display:inline-block}
+    .s-cal-more{color:var(--primary);font-weight:700;font-size:.68rem}
     .s-countdown{display:grid;grid-template-columns:repeat(4,minmax(56px,1fr));gap:8px;max-width:300px}
     .s-cd-box{padding:8px 6px;border-radius:10px;background:rgba(0,0,0,.18);text-align:center}
     .s-cd-val{font-size:1.25rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
@@ -3570,12 +4303,17 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-ytlive-chat-toggle{display:none;background:none;border:0;color:var(--primary);font-weight:700;font-size:.76rem;cursor:pointer;text-decoration:underline;font-family:inherit}
     .s-ytlive-split{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);align-items:stretch}
     .s-ytlive-viewers{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface-alt);font-size:.76rem;font-weight:700;color:var(--text)}
-    .s-input{width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:.9rem}
-    @media (max-width:960px){.s-min-cols-4,.s-cols-4,.s-grid-4,.s-footer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.s-cols-3,.s-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}.s-split-ed{grid-template-columns:1fr}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
+    .s-input{width:100%;min-block-size:44px;padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:1rem}
+    .s-form-row-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .s-news-form{display:flex;gap:10px;flex-wrap:wrap;max-width:560px;margin:0 auto}
+    .s-news-name{flex:1 1 160px;min-width:0}
+    .s-news-email{flex:2 1 220px;min-width:0}
+    @media (max-width:960px){.s-min-cols-4,.s-cols-4,.s-grid-4,.s-footer-grid,.s-give-ways.is-4{grid-template-columns:repeat(2,minmax(0,1fr))}.s-cols-3,.s-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}.s-split-ed{grid-template-columns:1fr}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
     @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-grid-2{grid-template-columns:1fr}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
-    @media (max-width:720px){.s-nav{display:none}.s-menu-btn{display:inline-flex;align-items:center;gap:6px}.s-cal-cell{min-height:60px}.s-hdr-give-outline{display:none}}
-    @media (max-width:640px){.s-ns-stamp,.s-cl-sun{display:none}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;aspect-ratio:4/3}.s-cols-3,.s-cols-4,.s-grid-3,.s-grid-4,.s-footer-grid{grid-template-columns:1fr}}
+    @media (max-width:640px){.s-sec-compact{padding:18px 0}.s-wrap,.s-wrap-full{padding:0 16px}.s-sec{padding:44px 0}.s-card{padding:20px}.s-banner{padding:36px 20px}.s-give-dark{padding:28px 20px}.s-give-glass{padding:22px}.s-give-ways.is-4{grid-template-columns:1fr}.s-hero{min-height:360px;padding:32px 18px}.s-hero-pad-stage{min-height:300px;padding:20px 16px}.s-hero-pad-fullbleed{min-height:460px;padding:104px 18px 56px}.s-hero-pad-steeple{min-height:420px;padding:56px 0}.s-hero-pad-bento{min-height:340px;padding:24px 18px}.s-hero-pad-pan{min-height:300px;padding:24px 18px}.s-hero-pad-lg{min-height:360px;padding:28px 18px}.s-hero-bar{padding:12px 16px}.s-header.is-floating,.s-header.is-frosted-overlay{padding:10px 12px 4px}.s-header.is-floating .s-header-in,.s-header.is-frosted-overlay .s-header-in{padding:6px 14px;border-radius:28px;min-height:54px}.s-logo img{height:34px;max-width:136px}.s-ns-stamp,.s-cl-sun{display:none}.s-polaroid-stage{min-height:280px}.s-cl-stage{padding:0 0 24px 12px}.s-cl-pol{width:132px}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;height:auto;flex:none;aspect-ratio:4/3}.s-cols-3,.s-cols-4,.s-grid-3,.s-grid-4,.s-footer-grid{grid-template-columns:1fr}.s-cal-day-rest,.s-cal-pill,.s-cal-more{display:none}.s-cal-dots{display:flex}.s-cal-cell{min-height:48px;align-items:center;justify-content:flex-start;text-align:center;padding:6px 2px}.s-embed-iframe{max-height:70dvh !important}}
+    @media (max-width:540px){.s-hdr-give{display:none}.s-form-row-2{grid-template-columns:1fr}.s-news-name,.s-news-email,.s-news-form button{flex:1 1 100%;width:100%;justify-content:center}}
   </style>
+  ${hasChurchCenterGivingModal ? '<script src="https://js.churchcenter.com/modal/v1" async></script>' : ''}
   ${snapshot.customCode?.headHtml ? String(snapshot.customCode.headHtml).slice(0, 50000) : ''}
 </head>
 <body>
@@ -3609,11 +4347,25 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             (b.type === 'tool_sermons' || b.type === 'tool_youtube_featured') &&
             (!b.variant || b.variant === 'default');
           const effectiveVariant = isDarkSermonBand ? 'dark' : b.variant;
-          const secCls = `s-sec ${isHero ? 's-sec-hero' : !hasSectionBg && effectiveVariant === 'alt' ? 's-sec-alt' : ''}${hasSectionBg ? ' s-bg-host' : ''}`;
+          const isCompactButtonSection =
+            b.type === 'button_links' && b.data?.padding !== 'standard';
+          const isAccentButtonSection =
+            b.type === 'button_links' && !hasSectionBg && effectiveVariant === 'accent';
+          const secCls = `s-sec ${
+            isHero
+              ? 's-sec-hero'
+              : isCompactButtonSection
+              ? 's-sec-compact '
+              : ''
+          }${!isHero && !hasSectionBg && effectiveVariant === 'alt' ? 's-sec-alt' : ''}${
+            hasSectionBg ? ' s-bg-host' : ''
+          }`;
           const secStyle = hasSectionBg && bg
             ? bg.isLight
               ? 'color:#0f172a;--sec-fg:#0f172a;--sec-muted:#334155;--sec-eyebrow:var(--primary)'
               : 'color:#ffffff;--sec-fg:#ffffff;--sec-muted:rgba(255,255,255,.88);--sec-eyebrow:rgba(255,255,255,.92)'
+            : isAccentButtonSection
+            ? 'background:var(--primary);color:var(--primary-fg);--sec-fg:var(--primary-fg);--sec-muted:color-mix(in srgb,var(--primary-fg) 84%,transparent);--sec-eyebrow:var(--primary-fg)'
             : effectiveVariant === 'dark'
             ? 'background:var(--footer-bg);color:var(--footer-fg);--sec-fg:var(--footer-fg);--sec-muted:rgba(248,250,252,.78);--sec-eyebrow:var(--footer-fg)'
             : '';
@@ -3631,7 +4383,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     </main>
   </div>
 
-  <footer class="s-footer">
+  <footer class="s-footer${snapshot.floatingWidget?.enabled ? ' has-float' : ''}">
     <div class="s-wrap s-footer-grid">
       <div>
         ${
@@ -3691,7 +4443,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     snapshot.floatingWidget?.enabled
       ? (() => {
           const fw = snapshot.floatingWidget;
-          const posStyle = fw.position === 'left' ? 'left:22px;right:auto;' : '';
+          const posStyle = fw.position === 'left' ? 'left:max(18px,calc(14px + env(safe-area-inset-left,0px)));right:auto;' : '';
           const iconOnly = fw.mode === 'icon';
           const sizeStyle = iconOnly ? 'width:56px;height:56px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:24px;' : '';
           const inner = iconOnly ? escapeHtml(fw.icon || '👋') : `${escapeHtml(fw.icon || '👋')} ${escapeHtml(fw.label || 'Plan a Visit')}`;
@@ -3777,14 +4529,41 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         });
       }
 
-      // 1. Mobile drawer & header Watch dropdowns
+      // 1. Mobile drawer (collapsible submenus, Escape/outside/link/resize dismiss) & header dropdowns
       var menuBtn = document.getElementById('s-menu-btn');
       var drawer = document.getElementById('s-mobile-drawer');
+      function closeMobileDrawer(restoreFocus){
+        if (!drawer || drawer.hidden) return;
+        drawer.hidden = true;
+        if (menuBtn) {
+          menuBtn.setAttribute('aria-expanded', 'false');
+          if (restoreFocus) menuBtn.focus();
+        }
+      }
       if (menuBtn && drawer) {
-        menuBtn.addEventListener('click', function(){
+        menuBtn.addEventListener('click', function(e){
+          e.stopPropagation();
           var open = !drawer.hidden;
           drawer.hidden = open;
           menuBtn.setAttribute('aria-expanded', String(!open));
+        });
+        drawer.addEventListener('click', function(e){
+          var subBtn = e.target.closest('[data-mobile-sub-btn]');
+          if (subBtn) {
+            var panel = document.getElementById(subBtn.getAttribute('data-mobile-sub-btn'));
+            if (panel) {
+              var nextOpen = panel.hidden;
+              panel.hidden = !nextOpen;
+              subBtn.setAttribute('aria-expanded', String(nextOpen));
+            }
+            return;
+          }
+          if (e.target.closest('a')) {
+            closeMobileDrawer(false);
+          }
+        });
+        window.addEventListener('resize', function(){
+          if (window.innerWidth > 860) closeMobileDrawer(false);
         });
       }
       var dropBtns = document.querySelectorAll('[data-nav-drop-btn]');
@@ -3806,8 +4585,18 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           btn.setAttribute('aria-expanded', String(willOpen));
         });
       });
-      document.addEventListener('click', closeAllDrops);
-      document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeAllDrops(); });
+      document.addEventListener('click', function(e){
+        closeAllDrops();
+        if (drawer && !drawer.hidden && !e.target.closest('.s-header')) {
+          closeMobileDrawer(false);
+        }
+      });
+      document.addEventListener('keydown', function(e){
+        if (e.key === 'Escape') {
+          closeAllDrops();
+          closeMobileDrawer(true);
+        }
+      });
 
       // 2. Shared Video & Shorts Dialog Player
       var ytDlg = document.getElementById('s-yt-dialog');
@@ -4164,20 +4953,38 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         }
       });
 
-      // Respect prefers-reduced-motion for ambient autoplaying videos
-      if (window.matchMedia) {
-        var rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
-        function syncReducedMotion(reduced){
-          if (!reduced) return;
-          document.querySelectorAll('video[autoplay]').forEach(function(v){
-            v.removeAttribute('autoplay');
-            v.pause();
-          });
-          document.querySelectorAll('iframe.s-vid-frame-cover').forEach(function(f){ f.remove(); });
+      // Respect prefers-reduced-motion, Data Saver, slow cellular, & narrow touch screens for ambient background videos
+      (function(){
+        var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        var saveData = Boolean(conn && (conn.saveData || /^(slow-2g|2g|3g)$/.test(String(conn.effectiveType || ''))));
+        var isNarrowTouch = Boolean(window.matchMedia && window.matchMedia('(max-width: 640px) and (pointer: coarse)').matches);
+        function pauseAmbientMedia(pauseDirect, removeFrames){
+          if (pauseDirect) {
+            document.querySelectorAll('video[data-ambient-video], video[autoplay]').forEach(function(v){
+              v.removeAttribute('autoplay');
+              v.pause();
+            });
+          }
+          if (removeFrames) {
+            document.querySelectorAll('iframe.s-vid-frame-cover').forEach(function(f){ f.remove(); });
+          }
         }
-        syncReducedMotion(rmq.matches);
-        if (rmq.addEventListener) rmq.addEventListener('change', function(ev){ syncReducedMotion(ev.matches); });
-      }
+        if (saveData) {
+          pauseAmbientMedia(true, true);
+        } else if (isNarrowTouch) {
+          // Mobile browsers generally block/drain battery on YouTube/Vimeo background iframes; keep crisp poster image
+          pauseAmbientMedia(false, true);
+        }
+        if (window.matchMedia) {
+          var rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
+          function syncReducedMotion(reduced){
+            if (!reduced) return;
+            pauseAmbientMedia(true, true);
+          }
+          syncReducedMotion(rmq.matches);
+          if (rmq.addEventListener) rmq.addEventListener('change', function(ev){ syncReducedMotion(ev.matches); });
+        }
+      })();
 
       var customFrames = Array.from(document.querySelectorAll('iframe.s-custom-html-frame[data-embed-id]'));
       if (customFrames.length) {
@@ -4427,21 +5234,24 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   for(var d=1;d<=dim;d++){
                     var k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
                     var evs=byDay[k]||[];
-                    cells+='<button type="button" class="s-cal-cell'+(selCalDay===k?' is-sel':'')+'" data-cal-day="'+k+'"><strong style="font-size:.78rem">'+d+'</strong>'+
+                    var dotCount = Math.min(evs.length, 3);
+                    var dotsHtml = dotCount ? ('<span class="s-cal-dots" aria-hidden="true">' + Array.from({length:dotCount},function(){return '<span class="s-cal-dot"></span>';}).join('') + '</span>') : '';
+                    cells+='<button type="button" class="s-cal-cell'+(selCalDay===k?' is-sel':'')+'" data-cal-day="'+k+'" aria-label="'+esc(label+' '+d+(evs.length?', '+evs.length+' event'+(evs.length===1?'':'s'):''))+'"><strong style="font-size:.8rem">'+d+'</strong>'+
+                      dotsHtml+
                       evs.slice(0,2).map(function(e){return '<span class="s-cal-pill">'+esc(e.name||e.title)+'</span>';}).join('')+
-                      (evs.length>2?'<small style="color:var(--primary);font-weight:700">+'+(evs.length-2)+' more</small>':'')+
+                      (evs.length>2?'<small class="s-cal-more">+'+(evs.length-2)+' more</small>':'')+
                     '</button>';
                   }
                   var det='';
                   if(selCalDay){
                     var listDay=byDay[selCalDay]||[];
-                    det='<div class="s-card" style="margin-top:16px"><div class="s-eyebrow">Events on '+esc(selCalDay)+'</div>'+
+                    det='<div class="s-card s-cal-detail" style="margin-top:16px"><div class="s-eyebrow">Events on '+esc(selCalDay)+'</div>'+
                       (listDay.length ? listDay.map(function(ev){
                         var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev);
-                        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border)"><div><strong>'+esc(ev.name||ev.title)+'</strong><div class="s-muted" style="font-size:.82rem">'+esc(f.t)+(ev.location?' · '+esc(ev.location):'')+'</div></div>'+(lnk!=='#'?'<a class="s-btn s-btn-primary" style="padding:8px 14px;font-size:.8rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+'</a>':'')+'</div>';
+                        return '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border)"><div style="min-width:0;flex:1 1 180px"><strong>'+esc(ev.name||ev.title)+'</strong><div class="s-muted" style="font-size:.82rem">'+esc(f.t)+(ev.location?' · '+esc(ev.location):'')+'</div></div>'+(lnk!=='#'?'<a class="s-btn s-btn-primary" style="padding:8px 14px;font-size:.8rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+'</a>':'')+'</div>';
                       }).join('') : '<p class="s-muted" style="margin:0">No events scheduled on this date.</p>')+'</div>';
                   }
-                  html += '<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:14px 18px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center"><strong>'+esc(label)+'</strong><div style="display:flex;gap:6px"><button type="button" class="s-dialog-btn" data-cal-nav="-1">&lsaquo;</button><button type="button" class="s-dialog-btn" data-cal-today="1">Today</button><button type="button" class="s-dialog-btn" data-cal-nav="1">&rsaquo;</button></div></div><div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:.7rem;font-weight:700;padding:8px 0;color:var(--muted)"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div><div class="s-cal-grid">'+cells+'</div></div>'+det;
+                  html += '<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:14px 16px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(label)+'</strong><div style="display:flex;gap:6px"><button type="button" class="s-dialog-btn" data-cal-nav="-1" aria-label="Previous month">&lsaquo;</button><button type="button" class="s-dialog-btn" data-cal-today="1">Today</button><button type="button" class="s-dialog-btn" data-cal-nav="1" aria-label="Next month">&rsaquo;</button></div></div><div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:.7rem;font-weight:700;padding:8px 0;color:var(--muted)"><div>S<span class="s-cal-day-rest">un</span></div><div>M<span class="s-cal-day-rest">on</span></div><div>T<span class="s-cal-day-rest">ue</span></div><div>W<span class="s-cal-day-rest">ed</span></div><div>T<span class="s-cal-day-rest">hu</span></div><div>F<span class="s-cal-day-rest">ri</span></div><div>S<span class="s-cal-day-rest">at</span></div></div><div class="s-cal-grid">'+cells+'</div></div>'+det;
                 } else if (!items.length) {
                   html += '<div class="s-card">No upcoming '+(isRegs?'registrations':'events')+' match your criteria.</div>';
                 } else if (activeLayout === 'simplified_list') {
@@ -4454,7 +5264,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                     var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-wrap:wrap">' +
                       (img ? '<div class="s-ev-list-media"'+(evListMediaStyle ? ' style="'+evListMediaStyle+'"' : '')+'><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="'+evImgStyle+'" /></div>' : '') +
-                      '<div style="flex:1;min-width:240px;padding:20px;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div><h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title)+'</h3>' +
+                      '<div style="flex:1;min-width:min(100%,220px);padding:20px;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div><h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title)+'</h3>' +
                       (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:2px 0 8px">&#128205; '+esc(ev.location)+'</p>' : '') +
                       (ev.description ? '<p class="s-muted" style="font-size:.88rem;margin:0 0 12px">'+esc(String(ev.description).replace(/<[^>]+>/g,'').slice(0,180))+'</p>' : '') +
                       (lnk!=='#' ? '<div style="margin-top:auto"><a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+' &#8599;</a></div>' : '') +
@@ -4517,8 +5327,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 el.querySelectorAll('[data-ev-tag]').forEach(function(b){ b.onclick=function(){ selTag=b.getAttribute('data-ev-tag'); renderEvents(); }; });
                 el.querySelectorAll('[data-ev-loc]').forEach(function(b){ b.onclick=function(){ selLoc=b.getAttribute('data-ev-loc'); renderEvents(); }; });
                 el.querySelectorAll('[data-cal-nav]').forEach(function(b){ b.onclick=function(){ calCur=new Date(calCur.getFullYear(),calCur.getMonth()+Number(b.getAttribute('data-cal-nav')),1); renderEvents(); }; });
-                el.querySelectorAll('[data-cal-today]').forEach(function(b){ b.onclick=function(){ var t=new Date(); calCur=new Date(t.getFullYear(),t.getMonth(),1); selCalDay=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); renderEvents(); }; });
-                el.querySelectorAll('[data-cal-day]').forEach(function(b){ b.onclick=function(){ selCalDay=b.getAttribute('data-cal-day'); renderEvents(); }; });
+                el.querySelectorAll('[data-cal-today]').forEach(function(b){ b.onclick=function(){ var t=new Date(); calCur=new Date(t.getFullYear(),t.getMonth(),1); selCalDay=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); renderEvents(); var dEl=el.querySelector('.s-cal-detail'); if(dEl&&window.innerWidth<=640) dEl.scrollIntoView({behavior:'smooth',block:'nearest'}); }; });
+                el.querySelectorAll('[data-cal-day]').forEach(function(b){ b.onclick=function(){ selCalDay=b.getAttribute('data-cal-day'); renderEvents(); var dEl=el.querySelector('.s-cal-detail'); if(dEl&&window.innerWidth<=640) dEl.scrollIntoView({behavior:'smooth',block:'nearest'}); }; });
                 var qi = el.querySelector('.s-ev-q');
                 if (qi) {
                   qi.addEventListener('input', function(){ searchQ = qi.value.trim().toLowerCase(); renderEvents(); var nq=el.querySelector('.s-ev-q'); if(nq){nq.focus(); nq.setSelectionRange(nq.value.length,nq.value.length);} });
@@ -4645,7 +5455,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                     var loc = g.locationTypePreference === 'virtual' ? 'Online' : g.locationTypePreference === 'physical' ? 'In Person' : (g.locationTypePreference || '');
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-wrap:wrap">' +
                       (g.headerImage ? '<div class="s-ev-list-media" style="'+grpListMediaStyle+'"><img loading="lazy" src="'+esc(safeHref(g.headerImage))+'" alt="'+esc(g.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
-                      '<div style="flex:1;min-width:240px;padding:20px;display:flex;flex-direction:column">' +
+                      '<div style="flex:1;min-width:min(100%,220px);padding:20px;display:flex;flex-direction:column">' +
                         (showTags && (tLbl||loc) ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+(tLbl?'<span class="s-badge">'+esc(tLbl)+'</span>':'')+(loc?'<span class="s-badge" style="opacity:.75">'+esc(loc)+'</span>':'')+'</div>' : '') +
                         '<h3 class="s-h3" style="margin-top:0">'+esc(g.name||'Group')+'</h3>' +
                         (cfg.showSchedule!==false && g.schedule ? '<p class="s-role" style="margin:0 0 8px">'+esc(g.schedule)+'</p>' : '') +
@@ -4753,7 +5563,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 var hasFile = fieldList.some(function(f){ return f && f.type === 'file'; });
                 if (hasFile) {
                   var embedSrc = API + '/form/' + encodeURIComponent(churchId) + '/' + encodeURIComponent(cfg.formId) + '?embedded=true';
-                  el.innerHTML = '<div class="s-card" style="max-width:680px;margin:0 auto;padding:0;overflow:hidden"><iframe title="'+esc(form.name||'Church Form')+'" src="'+esc(embedSrc)+'" style="width:100%;min-height:680px;border:0;display:block"></iframe></div>';
+                  el.innerHTML = '<div class="s-card" style="max-width:680px;margin:0 auto;padding:0;overflow:hidden"><div style="padding:10px 16px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><strong>'+esc(form.name||'Church Form')+'</strong><a class="s-link-more" href="'+esc(embedSrc.replace('?embedded=true',''))+'" target="_blank" rel="noopener noreferrer">Open Full Screen &#8599;</a></div><iframe class="s-embed-iframe" title="'+esc(form.name||'Church Form')+'" src="'+esc(embedSrc)+'" style="width:100%;min-height:540px;height:680px;border:0;display:block"></iframe></div>';
                   return;
                 }
                 var fieldsHtml = fieldList.map(function(f, fi){
@@ -4889,9 +5699,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           function pledgeSafeHref(raw) {
             var s = String(raw || '').trim();
             if (!s) return '';
-            if (/^(https?:\/\/|#|mailto:|tel:)/i.test(s)) return s;
+            if (/^(https?:\\/\\/|#|mailto:|tel:)/i.test(s)) return s;
             if (s.charAt(0) === '/') return basePfx ? (basePfx + s) : s;
-            if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(\/|$)/i.test(s)) return 'https://' + s;
+            if (/^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(\\/|$)/i.test(s)) return 'https://' + s;
             return '';
           }
 
@@ -4906,7 +5716,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var hr = pledgeSafeHref(it.href);
               if (!lbl || !hr) continue;
               var st = validStyles[String(it.style || 'outline')] ? String(it.style) : 'outline';
-              var isExt = /^https?:\/\//i.test(hr);
+              var isExt = /^https?:\\/\\//i.test(hr);
               res.push({ label: lbl, href: hr, style: st, openInNewTab: typeof it.openInNewTab === 'boolean' ? it.openInNewTab : isExt });
             }
             return res;
@@ -5005,7 +5815,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var pBtnText = cfg.pledgeButtonText || c.pledgeButtonText || 'Make a Faith Pledge';
               var allowPledge = (typeof cfg.allowOnlinePledging === 'boolean' ? cfg.allowOnlinePledging : c.allowOnlinePledging !== false) && Boolean(c.id || cfg.campaignId);
               var rawGMode = (cfg.givingEmbedMode === 'modal' || cfg.givingEmbedMode === 'direct_link') ? cfg.givingEmbedMode : (c.givingEmbedMode || 'modal');
-              var gMode = (customGiveUrl && !/churchcenter\.com/i.test(customGiveUrl)) ? 'direct_link' : rawGMode;
+              var gMode = (customGiveUrl && !/churchcenter\\.com/i.test(customGiveUrl)) ? 'direct_link' : rawGMode;
               if (showGive && gMode === 'modal' && !document.querySelector('script[src="https://js.churchcenter.com/modal/v1"]')) {
                 var ccSc = document.createElement('script'); ccSc.src = 'https://js.churchcenter.com/modal/v1'; ccSc.async = true; document.head.appendChild(ccSc);
               }
@@ -5022,7 +5832,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var giveBtnHtml = showGive
                 ? (gMode === 'modal'
                   ? '<a class="s-btn" data-open-in-church-center-modal="true" style="background:' + (isDarkCard ? '#334155' : '#0f172a') + ';color:#fff" href="' + esc(giveHref) + '">' + esc(gBtnText) + '</a>'
-                  : '<a class="s-btn" style="background:' + (isDarkCard ? '#334155' : '#0f172a') + ';color:#fff" ' + (/^https?:\/\//i.test(giveHref) ? 'target="_blank" rel="noopener noreferrer" ' : '') + 'href="' + esc(giveHref) + '">' + esc(gBtnText) + (/^https?:\/\//i.test(giveHref) ? ' &#8599;' : ' &rarr;') + '</a>')
+                  : '<a class="s-btn" style="background:' + (isDarkCard ? '#334155' : '#0f172a') + ';color:#fff" ' + (/^https?:\\/\\//i.test(giveHref) ? 'target="_blank" rel="noopener noreferrer" ' : '') + 'href="' + esc(giveHref) + '">' + esc(gBtnText) + (/^https?:\\/\\//i.test(giveHref) ? ' &#8599;' : ' &rarr;') + '</a>')
                 : '';
               var extraBtnsHtml = btnItems.map(function(b){
                 var st = b.style === 'primary'
@@ -5041,7 +5851,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 ? '<div style="margin-top:16px">' + ((pledgeBtnHtml || giveBtnHtml || extraBtnsHtml) ? '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' + pledgeBtnHtml + giveBtnHtml + extraBtnsHtml + '</div>' : '') + extraLinksHtml + '</div>'
                 : '';
 
-              var descTxt = c.description ? String(c.description).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+              var descTxt = c.description ? String(c.description).replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim() : '';
               var campTitle = c.headline || c.title || c.name || 'Campaign';
               var showDates = cfg.showDates !== false;
               var showCountdown = cfg.showCountdown !== false;
@@ -5057,7 +5867,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   }).join('') + '</div></div>'
                 : '';
 
-              var fmtDate = function(v){ if(!v) return ''; var m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? (m[2]+'/'+m[3]+'/'+m[1].slice(-2)) : ''; };
+              var fmtDate = function(v){ if(!v) return ''; var m = String(v).match(/^(\\d{4})-(\\d{2})-(\\d{2})/); return m ? (m[2]+'/'+m[3]+'/'+m[1].slice(-2)) : ''; };
               var dateStr = (showDates && (c.startDate || c.endDate || c.startsAt || c.endsAt)) ? ((fmtDate(c.startDate || c.startsAt) || 'Open') + ' \u2192 ' + (fmtDate(c.endDate || c.endsAt) || 'Ongoing')) : '';
               var endRaw = c.endDate || c.endsAt || '';
               var cdHtml = (showCountdown && endRaw) ? '<span class="s-pledge-cd" data-end="' + esc(endRaw) + '" style="font-family:monospace;font-weight:800;font-size:.72rem;padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.38);color:#fcd34d;border:1px solid rgba(255,255,255,.15)"></span>' : '';
@@ -5074,7 +5884,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 graphicHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:28px"><div style="width:110px;height:240px;flex-shrink:0"><svg viewBox="0 0 100 240" style="width:100%;height:100%"><rect x="35" y="20" width="30" height="160" rx="15" fill="' + trkCol + '" /><circle cx="50" cy="195" r="30" fill="' + trkCol + '" /><circle cx="50" cy="195" r="24" fill="' + (basis==='pledged'?'#6366f1':'#10b981') + '" />' +
                   (showPldg && pPct > 0 ? '<rect x="40" y="' + pY + '" width="20" height="' + pH + '" rx="10" fill="#6366f1" opacity="' + (basis==='pledged'?'1':'0.55') + '" />' : '') +
                   (showRecv && rPct > 0 ? '<rect x="40" y="' + rY + '" width="20" height="' + rH + '" rx="10" fill="#10b981" />' : '') +
-                  '</svg></div><div style="flex:1;min-width:220px">' + (!isCampaignCard ? '<h3 class="s-h3" style="margin:0 0 6px;font-size:1.35rem;color:' + fgCol + '">' + esc(campTitle) + '</h3>' : '') +
+                  '</svg></div><div style="flex:1;min-width:min(100%,220px)">' + (!isCampaignCard ? '<h3 class="s-h3" style="margin:0 0 6px;font-size:1.35rem;color:' + fgCol + '">' + esc(campTitle) + '</h3>' : '') +
                   '<div style="font-size:.7rem;font-weight:800;text-transform:uppercase;color:' + accCol + '">' + (basis==='pledged'?'Total Pledged Toward Goal':'Total Given Toward Fund') + '</div>' +
                   '<div style="font-size:2.1rem;font-weight:900;color:' + fgCol + ';line-height:1.1;margin:4px 0 8px">$' + Math.round(priAmt).toLocaleString() + '</div>' +
                   '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:.78rem;font-weight:700;margin-bottom:12px">' + (showRecv ? '<span style="padding:3px 9px;border-radius:8px;background:rgba(16,185,129,.15);color:#10b981">' + rPctStr + '% Given</span>' : '') + (showPldg ? '<span style="padding:3px 9px;border-radius:8px;background:rgba(99,102,241,.15);color:#6366f1">' + pPctStr + '% Pledged</span>' : '') + (goal > 0 ? '<span style="color:' + mutCol + '">Target: $' + Math.round(goal).toLocaleString() + '</span>' : '') + '</div>' +
@@ -5085,7 +5895,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 graphicHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:28px"><div style="position:relative;width:150px;height:150px;flex-shrink:0"><svg viewBox="0 0 120 120" style="width:100%;height:100%;transform:rotate(-90deg)"><circle cx="60" cy="60" r="50" fill="none" stroke="' + trkCol + '" stroke-width="12" />' +
                   (showPldg ? '<circle cx="60" cy="60" r="50" fill="none" stroke="' + (basis==='pledged'?accP:plTrack) + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="314.159" stroke-dashoffset="' + pOff + '" />' : '') +
                   (showRecv ? '<circle cx="60" cy="60" r="50" fill="none" stroke="' + (hasCardBg && useLight ? '#fff' : '#10b981') + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="314.159" stroke-dashoffset="' + rOff + '" />' : '') +
-                  '</svg><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><strong style="font-size:1.45rem;color:' + fgCol + '">' + priPctStr + '%</strong><small style="color:' + accCol + ';font-size:.66rem;text-transform:uppercase;font-weight:800">' + priLbl + '</small></div></div><div style="flex:1;min-width:220px">' + (!isCampaignCard ? '<h3 class="s-h3" style="margin:0 0 6px;font-size:1.35rem;color:' + fgCol + '">' + esc(campTitle) + '</h3>' : '') +
+                  '</svg><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><strong style="font-size:1.45rem;color:' + fgCol + '">' + priPctStr + '%</strong><small style="color:' + accCol + ';font-size:.66rem;text-transform:uppercase;font-weight:800">' + priLbl + '</small></div></div><div style="flex:1;min-width:min(100%,220px)">' + (!isCampaignCard ? '<h3 class="s-h3" style="margin:0 0 6px;font-size:1.35rem;color:' + fgCol + '">' + esc(campTitle) + '</h3>' : '') +
                   '<div style="font-size:1.9rem;font-weight:900;color:' + accCol + '">$' + Math.round(priAmt).toLocaleString() + '</div>' +
                   '<div style="display:flex;flex-wrap:wrap;gap:18px;margin-top:8px;font-size:.86rem">' + (showPldg && basis !== 'pledged' ? '<div><small style="display:block;color:' + mutCol + ';font-weight:700">PLEDGED (' + pPctStr + '%)</small><strong>$' + Math.round(pldg).toLocaleString() + '</strong></div>' : '') + (goal > 0 ? '<div><small style="display:block;color:' + mutCol + ';font-weight:700">GOAL</small><strong>$' + Math.round(goal).toLocaleString() + '</strong></div>' : '') + '<div><small style="display:block;color:' + mutCol + ';font-weight:700">PLEDGES</small><strong>' + (c.pledgeCount || 0) + '</strong></div></div>' +
                   (!isCampaignCard && descTxt ? '<p style="color:' + mutCol + ';margin:10px 0 0">' + esc(descTxt) + '</p>' : '') + '</div></div>' + milestonesHtml + actionBar;
@@ -5103,11 +5913,11 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               }
 
               var pledgePanel = allowPledge
-                ? '<form class="s-card s-pledge-form" style="display:none;margin-top:16px;gap:10px;max-width:540px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label style="display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;font-size:.82rem;font-weight:700;cursor:pointer"><input type="radio" name="pledgeType" value="monthly" checked /> Monthly Pledge</label><label style="display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;font-size:.82rem;font-weight:700;cursor:pointer"><input type="radio" name="pledgeType" value="one_time" /> One-Time Gift</label></div>' +
-                  '<div class="s-pledge-monthly" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input type="number" min="1" step="1" name="monthlyAmount" value="100" placeholder="Monthly amount ($)" class="s-input" /><select name="durationMonths" class="s-input"><option value="6">6 months</option><option value="12" selected>12 months</option><option value="18">18 months</option><option value="24">24 months</option><option value="36">36 months</option></select></div>' +
+                ? '<form class="s-card s-pledge-form" style="display:none;margin-top:16px;gap:10px;max-width:540px"><div class="s-form-row-2"><label style="display:flex;align-items:center;gap:8px;min-block-size:var(--target-size);padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:.86rem;font-weight:700;cursor:pointer"><input type="radio" name="pledgeType" value="monthly" checked /> Monthly Pledge</label><label style="display:flex;align-items:center;gap:8px;min-block-size:var(--target-size);padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:.86rem;font-weight:700;cursor:pointer"><input type="radio" name="pledgeType" value="one_time" /> One-Time Gift</label></div>' +
+                  '<div class="s-pledge-monthly s-form-row-2"><input type="number" min="1" step="1" name="monthlyAmount" value="100" placeholder="Monthly amount ($)" class="s-input" /><select name="durationMonths" class="s-input"><option value="6">6 months</option><option value="12" selected>12 months</option><option value="18">18 months</option><option value="24">24 months</option><option value="36">36 months</option></select></div>' +
                   '<input type="number" min="1" step="1" name="amount" value="500" placeholder="Total pledge amount ($)" class="s-input s-pledge-onetime" style="display:none" />' +
-                  '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input required name="firstName" placeholder="First name *" class="s-input" /><input required name="lastName" placeholder="Last name *" class="s-input" /></div>' +
-                  '<input required type="email" name="email" placeholder="Email address *" class="s-input" />' +
+                  '<div class="s-form-row-2"><input required name="firstName" autocomplete="given-name" placeholder="First name *" class="s-input" /><input required name="lastName" autocomplete="family-name" placeholder="Last name *" class="s-input" /></div>' +
+                  '<input required type="email" name="email" autocomplete="email" autocorrect="off" autocapitalize="none" placeholder="Email address *" class="s-input" />' +
                   '<textarea rows="2" name="notes" placeholder="Notes (optional)" class="s-input"></textarea>' +
                   '<div class="s-pledge-msg" style="font-size:.84rem;font-weight:700"></div><button type="submit" class="s-btn" style="justify-self:start;background:' + accP + ';color:#fff">Confirm Pledge</button></form>'
                 : '';
@@ -5134,7 +5944,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var cdEl = el.querySelector('.s-pledge-cd');
               if (cdEl) {
                 var rawE = cdEl.getAttribute('data-end') || '';
-                var tDate = /^\d{4}-\d{2}-\d{2}$/.test(rawE) ? new Date(rawE + 'T23:59:59') : new Date(rawE);
+                var tDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(rawE) ? new Date(rawE + 'T23:59:59') : new Date(rawE);
                 if (!isNaN(tDate.getTime())) {
                   var tickCd = function(){
                     var diff = tDate.getTime() - Date.now();
@@ -5199,9 +6009,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           el.innerHTML = '<div class="'+nBoxCls+'" style="'+nBoxStyle+'">' + bgLayers(nBg, false) + '<div class="s-bg-inner">' +
             (cfg._heading ? '<h2 class="s-h2" style="color:'+nFg+';margin-bottom:8px">'+esc(cfg._heading)+'</h2>' : '') +
             (cfg._subheading ? '<p style="color:'+nMut+';max-width:520px;margin:0 auto 22px;font-size:.94rem">'+esc(cfg._subheading)+'</p>' : '') +
-            '<form style="display:flex;gap:10px;flex-wrap:wrap;max-width:560px;margin:0 auto">' +
-              '<input type="text" name="name" placeholder="First name" class="s-input" style="flex:0 1 150px;'+nInpStyle+'" />' +
-              '<input required type="email" name="email" placeholder="Your email address" class="s-input" style="flex:1;min-width:200px;'+nInpStyle+'" />' +
+            '<form class="s-news-form">' +
+              '<input type="text" name="name" autocomplete="given-name" placeholder="First name" class="s-input s-news-name" style="'+nInpStyle+'" />' +
+              '<input required type="email" name="email" autocomplete="email" autocorrect="off" autocapitalize="none" placeholder="Your email address" class="s-input s-news-email" style="'+nInpStyle+'" />' +
               '<button class="s-btn '+(nLight?'':'s-btn-primary')+'" style="'+(nLight?'background:#fff;color:#0f172a':'')+'" type="submit">'+esc(cfg.buttonLabel||'Subscribe')+'</button></form></div></div>';
           el.querySelector('form').addEventListener('submit', function(ev){
             ev.preventDefault();
@@ -5253,7 +6063,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 (info && info.title ? '<h3 class="s-h3" style="margin:0">'+esc(info.title)+'</h3>' : '') +
                 (info && (info.prompt||info.description) ? '<p class="s-muted" style="margin:0;font-size:.9rem">'+esc(info.prompt||info.description)+'</p>' : '') +
                 '<input type="file" accept="image/*" multiple required name="photos" class="s-input" />' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="guestName" placeholder="Your name (optional)" class="s-input" /><input name="caption" placeholder="Caption (optional)" class="s-input" /></div>' +
+                '<div class="s-form-row-2"><input name="guestName" autocomplete="name" placeholder="Your name (optional)" class="s-input" /><input name="caption" placeholder="Caption (optional)" class="s-input" /></div>' +
                 '<div class="s-up-status" style="font-size:.86rem;font-weight:700"></div>' +
                 '<button class="s-btn s-btn-primary" type="submit">Upload Photos</button></form>';
               el.querySelector('form').addEventListener('submit', function(ev){
@@ -5387,7 +6197,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 el.innerHTML = '<div class="s-card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px"><div><div class="s-eyebrow" style="margin-bottom:4px">Current Issue</div><h3 class="s-h3" style="margin:0">'+esc(b.title)+'</h3></div><a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(b.fullUrl))+'">Open Bulletin &#8599;</a></div>';
               } else {
                 var h = Math.max(360, Math.min(1800, Number(cfg.height || 760) || 760));
-                el.innerHTML = '<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:12px 18px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px"><strong>'+esc(b.title)+'</strong><a class="s-link-more" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(b.fullUrl))+'">Open Full Screen &#8599;</a></div><iframe title="'+esc(b.title)+'" src="'+esc(safeHref(b.publicUrl))+'" loading="lazy" style="width:100%;height:'+h+'px;border:0;display:block;background:#fff"></iframe></div>';
+                el.innerHTML = '<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:12px 18px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><strong>'+esc(b.title)+'</strong><a class="s-link-more" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(b.fullUrl))+'">Open Full Screen &#8599;</a></div><iframe class="s-embed-iframe" title="'+esc(b.title)+'" src="'+esc(safeHref(b.publicUrl))+'" loading="lazy" style="width:100%;height:'+h+'px;border:0;display:block;background:#fff"></iframe></div>';
               }
             }).catch(function(){ el.innerHTML = ''; });
         }
@@ -5787,9 +6597,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           var allowPub = cfg.allowPublicOption !== false;
           el.innerHTML = '<div class="'+(showWall?'s-grid-2':'')+'" style="'+(showWall?'align-items:start':'max-width:640px;margin:0 auto')+'">' +
             '<form class="s-card s-prayer-form" style="display:grid;gap:12px">' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="name" placeholder="Your name" class="s-input" /><input type="email" name="email" placeholder="Email (optional)" class="s-input" /></div>' +
+              '<div class="s-form-row-2"><input name="name" autocomplete="name" placeholder="Your name" class="s-input" /><input type="email" name="email" autocomplete="email" autocorrect="off" autocapitalize="none" placeholder="Email (optional)" class="s-input" /></div>' +
               '<textarea required name="request" rows="4" placeholder="How can we pray for you?" class="s-input"></textarea>' +
-              (allowPub ? '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:.86rem"><label><input type="radio" name="vis" value="private" checked /> Pastors Only (Confidential)</label><label><input type="radio" name="vis" value="public" /> Share on Church Prayer Wall</label></div><label style="font-size:.82rem"><input type="checkbox" name="anon" /> Post anonymously if shared on wall</label>' : '') +
+              (allowPub ? '<div style="display:flex;gap:12px;flex-wrap:wrap;font-size:.86rem"><label style="display:inline-flex;align-items:center;gap:6px;min-block-size:var(--target-size)"><input type="radio" name="vis" value="private" checked /> Pastors Only (Confidential)</label><label style="display:inline-flex;align-items:center;gap:6px;min-block-size:var(--target-size)"><input type="radio" name="vis" value="public" /> Share on Church Prayer Wall</label></div><label style="display:inline-flex;align-items:center;gap:6px;min-block-size:var(--target-size);font-size:.84rem"><input type="checkbox" name="anon" /> Post anonymously if shared on wall</label>' : '') +
               '<div class="s-prayer-msg" style="font-size:.84rem;font-weight:700"></div>' +
               '<button class="s-btn s-btn-primary" type="submit">'+esc(cfg.submitLabel||'Submit Prayer Request')+'</button>' +
             '</form>' +
@@ -5837,10 +6647,10 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         // 15. Sermon Podcast Audio Feed Player
         else if (type === 'tool_podcast') {
           var fbPod = String(cfg._fallbackRss || '').trim();
-          var fbIsDir = /podcasts\.apple\.com|open\.spotify\.com/i.test(fbPod);
+          var fbIsDir = /podcasts\\.apple\\.com|open\\.spotify\\.com/i.test(fbPod);
           var rss = String(cfg.rssFeedUrl || (!fbIsDir ? fbPod : '')).trim();
-          var appleHref = String(cfg.applePodcastsUrl || (/podcasts\.apple\.com/i.test(fbPod) ? fbPod : '')).trim();
-          var spotifyHref = String(cfg.spotifyUrl || (/open\.spotify\.com/i.test(fbPod) ? fbPod : '')).trim();
+          var appleHref = String(cfg.applePodcastsUrl || (/podcasts\\.apple\\.com/i.test(fbPod) ? fbPod : '')).trim();
+          var spotifyHref = String(cfg.spotifyUrl || (/open\\.spotify\\.com/i.test(fbPod) ? fbPod : '')).trim();
           var badges = [
             appleHref ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(appleHref))+'">Apple Podcasts &#8599;</a>' : '',
             spotifyHref ? '<a class="s-dialog-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="'+esc(safeHref(spotifyHref))+'">Spotify &#8599;</a>' : '',
@@ -5856,7 +6666,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 '<div class="s-card" style="padding:0;overflow:hidden">' +
                   '<div style="padding:22px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:18px;align-items:center">' +
                     (feed.imageUrl ? '<img src="'+esc(safeHref(feed.imageUrl))+'" alt="'+esc(feed.title)+'" style="width:88px;height:88px;border-radius:14px;object-fit:cover" />' : '') +
-                    '<div style="flex:1;min-width:220px"><div class="s-eyebrow" style="margin-bottom:4px">'+esc(feed.title)+'</div><strong class="s-pod-now" style="display:block;font-size:1.05rem;margin-bottom:10px">'+esc(first.title)+'</strong><audio controls preload="metadata" class="s-pod-audio" src="'+esc(safeHref(first.audioUrl))+'" style="width:100%"></audio></div>' +
+                    '<div style="flex:1;min-width:min(100%,220px)"><div class="s-eyebrow" style="margin-bottom:4px">'+esc(feed.title)+'</div><strong class="s-pod-now" style="display:block;font-size:1.05rem;margin-bottom:10px">'+esc(first.title)+'</strong><audio controls preload="metadata" class="s-pod-audio" src="'+esc(safeHref(first.audioUrl))+'" style="width:100%"></audio></div>' +
                   '</div>' +
                   '<div>' + feed.episodes.map(function(ep, idx){
                     return '<button type="button" data-pod-url="'+esc(safeHref(ep.audioUrl))+'" data-pod-title="'+esc(ep.title)+'" style="width:100%;text-align:left;padding:14px 20px;border:0;border-bottom:1px solid var(--border);background:'+(idx===0?'var(--surface-alt)':'transparent')+';color:var(--text);cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;font-family:inherit"><span><strong style="display:block;font-size:.92rem">'+esc(ep.title)+'</strong><small class="s-muted">'+esc(ep.publishedAt?new Date(ep.publishedAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'')+(ep.duration?' · '+esc(ep.duration):'')+'</small></span><span style="color:var(--primary);font-weight:700;font-size:.82rem">&#9654; Play</span></button>';
@@ -5974,10 +6784,12 @@ app.use(async (req: Request, res: Response) => {
         );
     }
 
-    // 3. Emit versioned ETag + fresh revalidation headers so published edits appear immediately
-    const etag = `W/"v${snapshot.version || 0}-${encodeURIComponent(String(snapshot.publishedAt || ''))}-${encodeURIComponent(page.slug || '/')}"`;
+    // 3. Emit versioned ETag (including Cloud Run revision) + fresh revalidation headers so both
+    //    published edits AND renderer deployments invalidate stale edge/browser caches immediately
+    const etag = `W/"r${encodeURIComponent(RENDERER_REVISION)}-v${snapshot.version || 0}-${encodeURIComponent(String(snapshot.publishedAt || ''))}-${encodeURIComponent(page.slug || '/')}"`;
     res.set('ETag', etag);
     res.set('X-Site-Version', String(snapshot.version || 0));
+    res.set('X-Renderer-Revision', RENDERER_REVISION);
     res.set('Cache-Control', 'public, max-age=0, s-maxage=15, must-revalidate, stale-if-error=86400');
     res.set('Cache-Tag', `site-${churchId}`);
     res.set('X-Content-Type-Options', 'nosniff');

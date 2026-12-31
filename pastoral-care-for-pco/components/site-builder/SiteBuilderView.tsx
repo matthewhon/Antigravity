@@ -191,13 +191,24 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
       (!block.variant || block.variant === 'default')
   );
   const effectiveVariant = isDarkSermonSection ? 'dark' : block.variant;
-  const contrastVars = getBlockSectionContrastVars(blockBg, effectiveVariant);
-  const sectionBg =
-    effectiveVariant === 'alt'
-      ? 'var(--site-surface-alt)'
-      : effectiveVariant === 'dark'
-      ? 'var(--site-footer-bg)'
-      : 'transparent';
+  const isCompactButtonSection =
+    block.type === 'button_links' && block.data?.padding !== 'standard';
+  const isAccentSection =
+    block.type === 'button_links' && !hasSectionBg && effectiveVariant === 'accent';
+  const contrastVars = isAccentSection
+    ? {
+        '--site-section-fg': 'var(--site-primary-fg)',
+        '--site-section-muted': 'color-mix(in srgb, var(--site-primary-fg) 84%, transparent)',
+        '--site-section-eyebrow': 'var(--site-primary-fg)',
+      }
+    : getBlockSectionContrastVars(blockBg, effectiveVariant);
+  const sectionBg = isAccentSection
+    ? 'var(--site-primary)'
+    : effectiveVariant === 'alt'
+    ? 'var(--site-surface-alt)'
+    : effectiveVariant === 'dark'
+    ? 'var(--site-footer-bg)'
+    : 'transparent';
 
   return (
     <div
@@ -210,13 +221,21 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
           ? blockBg!.isLightOverlay
             ? '#0f172a'
             : '#ffffff'
+          : isAccentSection
+          ? 'var(--site-primary-fg)'
           : effectiveVariant === 'dark'
           ? 'var(--site-footer-fg)'
           : undefined,
       }}
       onClick={onSelect}
       className={`relative group transition ${hasSectionBg ? 'overflow-hidden isolate' : ''} ${
-        heroFullBleed ? 'p-0' : isHero ? 'py-6 px-4 sm:px-6' : 'py-12 px-4 sm:px-6'
+        heroFullBleed
+          ? 'p-0'
+          : isHero
+          ? 'py-6 px-4 sm:px-6'
+          : isCompactButtonSection
+          ? 'py-5 sm:py-6 px-4 sm:px-6'
+          : 'py-12 px-4 sm:px-6'
       } ${
         selected
           ? 'ring-2 ring-indigo-500 ring-inset'
@@ -610,6 +629,15 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const handleUpdateBlock = (updated: SiteBlock) => {
     if (!activePage) return;
     commitPageBlocks(activePage.draftBlocks.map(b => (b.id === updated.id ? updated : b)));
+  };
+
+  const handleUpdateBlockData = (blockId: string, patch: Record<string, any>) => {
+    if (!activePage) return;
+    commitPageBlocks(
+      activePage.draftBlocks.map(b =>
+        b.id === blockId ? { ...b, data: { ...(b.data || {}), ...patch } } : b
+      )
+    );
   };
 
   const handleInlineTextChange = (
@@ -1335,9 +1363,9 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
         <div className="flex items-center gap-2">
           <div className="hidden md:flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
             {([
-              { id: 'desktop', icon: Monitor, label: 'Desktop' },
-              { id: 'tablet', icon: Tablet, label: 'Tablet' },
-              { id: 'mobile', icon: Smartphone, label: 'Mobile' },
+              { id: 'desktop', icon: Monitor, label: 'Desktop (Full)' },
+              { id: 'tablet', icon: Tablet, label: 'Tablet (780px)' },
+              { id: 'mobile', icon: Smartphone, label: 'Mobile (390px)' },
             ] as const).map(vp => {
               const Icon = vp.icon;
               return (
@@ -2925,7 +2953,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           </div>
 
           <div
-            className={`mx-auto transition-all duration-300 shadow-2xl rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-700 ${canvasWidth}`}
+            className={`@container/site mx-auto transition-all duration-300 shadow-2xl rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-700 ${canvasWidth}`}
             style={{
               ...(cssVars as React.CSSProperties),
               background: 'var(--site-bg)',
@@ -3021,6 +3049,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                           youtubeSettings={config.youtubeSettings}
                           editable
                           onInlineTextChange={handleInlineTextChange}
+                          onUpdateBlockData={handleUpdateBlockData}
                           onRequestImagePicker={handleOpenMediaPicker}
                           onUpdateImageFocus={handleUpdateImageFocus}
                         />

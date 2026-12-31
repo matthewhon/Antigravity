@@ -3,16 +3,20 @@
  * for the AI Website Scanner, Site Builder, and Multi-Tenant Domain Router.
  */
 import {
+  normalizeButtonLinksBlockData,
   normalizeImageFocus,
   sanitizePledgeActionHref,
   sanitizePledgeCustomButtons,
   sanitizeSectionCtaDraft,
+  sanitizeSectionCtaHref,
 } from './siteToolHelpers';
 import type {
   ExtractedCustomEmbed,
   ExtractedCustomPage,
   ExtractedPodcastInfo,
   ExtractedSitePayload,
+  GivingImpactItem,
+  GivingSectionLayout,
   MinistriesGridColumns,
   MinistriesImageRatio,
   MinistriesListLayout,
@@ -60,6 +64,7 @@ const VALID_BLOCK_TYPES = new Set<SiteBlockType>([
   'beliefs_accordion',
   'next_steps',
   'cta_banner',
+  'button_links',
   'rich_text',
   'tool_events',
   'tool_featured_event',
@@ -853,6 +858,95 @@ export const VALID_SERVICE_TIMES_MAP_LAYOUTS = new Set<ServiceTimesMapLayout>([
   'bento_campus',
 ]);
 
+export const VALID_GIVING_SECTION_LAYOUTS = new Set<GivingSectionLayout>([
+  'accent_banner',
+  'split_story',
+  'ways_to_give',
+  'dark_spotlight',
+  'editorial_scripture',
+  'bento_impact',
+]);
+
+export function normalizeGivingBlockData(raw: any): Record<string, any> {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const layout: GivingSectionLayout = VALID_GIVING_SECTION_LAYOUTS.has(obj.layout)
+    ? obj.layout
+    : 'accent_banner';
+
+  const next: Record<string, any> = {
+    ...obj,
+    layout,
+    openInModal: Boolean(obj.openInModal),
+    reverseColumns: Boolean(obj.reverseColumns),
+    showTrustBadges: obj.showTrustBadges !== false,
+    showInPerson: obj.showInPerson !== false,
+    showMail: obj.showMail !== false,
+  };
+
+  if (typeof obj.givingUrl === 'string') {
+    const cleanGivingUrl = sanitizeSectionCtaHref(obj.givingUrl);
+    next.givingUrl = cleanGivingUrl;
+  }
+  if (typeof obj.ctaLabel === 'string') {
+    next.ctaLabel = obj.ctaLabel.slice(0, 60);
+  }
+  if (typeof obj.secondaryNote === 'string') {
+    next.secondaryNote = obj.secondaryNote.slice(0, 240);
+  }
+  if (typeof obj.secondaryCtaLabel === 'string') {
+    next.secondaryCtaLabel = obj.secondaryCtaLabel.slice(0, 60);
+  }
+  if (typeof obj.secondaryCtaHref === 'string') {
+    next.secondaryCtaHref = sanitizeSectionCtaHref(obj.secondaryCtaHref);
+  }
+  if (typeof obj.scriptureQuote === 'string') {
+    next.scriptureQuote = obj.scriptureQuote.slice(0, 420);
+  }
+  if (typeof obj.scriptureRef === 'string') {
+    next.scriptureRef = obj.scriptureRef.slice(0, 80);
+  }
+  if (typeof obj.showScripture === 'boolean') {
+    next.showScripture = obj.showScripture;
+  }
+  if (typeof obj.inPersonTitle === 'string') {
+    next.inPersonTitle = obj.inPersonTitle.slice(0, 80);
+  }
+  if (typeof obj.inPersonNote === 'string') {
+    next.inPersonNote = obj.inPersonNote.slice(0, 260);
+  }
+  if (typeof obj.textToGive === 'string') {
+    next.textToGive = obj.textToGive.slice(0, 120);
+  }
+  if (typeof obj.textToGiveNote === 'string') {
+    next.textToGiveNote = obj.textToGiveNote.slice(0, 200);
+  }
+  if (typeof obj.mailAddress === 'string') {
+    next.mailAddress = obj.mailAddress.slice(0, 240);
+  }
+  if (typeof obj.mailPayableTo === 'string') {
+    next.mailPayableTo = obj.mailPayableTo.slice(0, 120);
+  }
+  if (typeof obj.impactHeading === 'string') {
+    next.impactHeading = obj.impactHeading.slice(0, 80);
+  }
+
+  if (Array.isArray(obj.highlights)) {
+    next.highlights = obj.highlights
+      .filter((it: any) => it && typeof it === 'object')
+      .slice(0, 4)
+      .map((it: any, idx: number): GivingImpactItem => ({
+        id:
+          typeof it.id === 'string' && it.id.trim()
+            ? it.id.trim().slice(0, 64)
+            : `impact_${idx + 1}`,
+        title: typeof it.title === 'string' ? it.title.slice(0, 80) : '',
+        description: typeof it.description === 'string' ? it.description.slice(0, 220) : '',
+      }));
+  }
+
+  return next;
+}
+
 export function normalizeServiceTimesMapData(raw: any): Record<string, any> {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const layout: ServiceTimesMapLayout = VALID_SERVICE_TIMES_MAP_LAYOUTS.has(obj.layout)
@@ -954,6 +1048,44 @@ export function normalizeMinistriesGridData(raw: any): Record<string, any> {
   return next;
 }
 
+export function normalizeNextStepsBlockData(raw: any): Record<string, any> {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const rawSteps = Array.isArray(obj.steps) ? obj.steps : [];
+  const steps = rawSteps
+    .filter((st: any) => st && typeof st === 'object')
+    .slice(0, 12)
+    .map((st: any, idx: number) => {
+      const id =
+        typeof st.id === 'string' && st.id.trim()
+          ? st.id.trim().slice(0, 64)
+          : `st_${idx + 1}`;
+      const stepNumber =
+        typeof st.stepNumber === 'string'
+          ? st.stepNumber.trim().slice(0, 16)
+          : String(idx + 1).padStart(2, '0');
+      const title = typeof st.title === 'string' ? st.title.slice(0, 140) : '';
+      const description = typeof st.description === 'string' ? st.description.slice(0, 1000) : '';
+      const ctaLabel = typeof st.ctaLabel === 'string' ? st.ctaLabel.slice(0, 60) : '';
+      const ctaHref = sanitizeSectionCtaHref(st.ctaHref);
+      const openInNewTab =
+        typeof st.openInNewTab === 'boolean' ? st.openInNewTab : /^https?:\/\//i.test(ctaHref);
+      return {
+        id,
+        stepNumber,
+        title,
+        description,
+        ctaLabel,
+        ctaHref,
+        ...(openInNewTab ? { openInNewTab: true } : {}),
+      };
+    });
+
+  return {
+    ...obj,
+    steps,
+  };
+}
+
 export function sanitizeImageFocusMap(raw: any): Record<string, SiteImageFocus> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const out: Record<string, SiteImageFocus> = {};
@@ -1025,6 +1157,12 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
           ? sanitizeBlockImageFraming(normalizeServiceTimesMapData(b.data))
           : b.type === 'ministries_grid'
           ? sanitizeBlockImageFraming(normalizeMinistriesGridData(b.data))
+          : b.type === 'next_steps'
+          ? sanitizeBlockImageFraming(normalizeNextStepsBlockData(b.data))
+          : b.type === 'button_links'
+          ? sanitizeBlockImageFraming(normalizeButtonLinksBlockData(b.data))
+          : b.type === 'tool_giving'
+          ? sanitizeBlockImageFraming(normalizeGivingBlockData(b.data))
           : b.type === 'tool_pledge_campaign' && b.data && typeof b.data === 'object'
           ? sanitizeBlockImageFraming({
               ...b.data,

@@ -12,6 +12,7 @@
  * - Sermon Podcast RSS Audio Player & Subscribe Links
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Calendar,
   Clock,
@@ -101,7 +102,7 @@ const SectionHeading: React.FC<{ block: SiteBlock; viewAllHref?: string; onNavig
 }) => {
   if (!block.eyebrow && !block.heading && !block.subheading && !viewAllHref) return null;
   return (
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+    <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-end justify-between gap-4 mb-8">
       <div className="max-w-2xl">
         {block.eyebrow && (
           <p className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}>
@@ -109,7 +110,7 @@ const SectionHeading: React.FC<{ block: SiteBlock; viewAllHref?: string; onNavig
           </p>
         )}
         {block.heading && (
-          <h2 className="text-3xl sm:text-4xl font-bold leading-tight" style={sectionTitleStyle}>
+          <h2 className="text-3xl @site-sm/site:text-4xl font-bold leading-tight" style={sectionTitleStyle}>
             {block.heading}
           </h2>
         )}
@@ -254,7 +255,7 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
         </div>
       ) : eventStyle === 'hero' ? (
         <article
-          className={`relative overflow-hidden ${photoSize ? '' : 'min-h-[360px]'} flex flex-col justify-end p-6 sm:p-10 text-white shadow-xl`}
+          className={`relative overflow-hidden ${photoSize ? '' : 'min-h-[360px]'} flex flex-col justify-end p-6 @site-sm/site:p-10 text-white shadow-xl`}
           style={{
             borderRadius: 'var(--site-radius-card)',
             background: '#0f172a',
@@ -280,7 +281,7 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
                 </span>
               )}
             </div>
-            <h3 className="text-3xl sm:text-4xl font-extrabold leading-tight" style={{ fontFamily: 'var(--site-font-heading)' }}>
+            <h3 className="text-3xl @site-sm/site:text-4xl font-extrabold leading-tight" style={{ fontFamily: 'var(--site-font-heading)' }}>
               {event.name || event.title}
             </h3>
             {showLocation && event.location && (
@@ -318,11 +319,11 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
           </div>
         </article>
       ) : eventStyle === 'compact' ? (
-        <article className="p-4 sm:p-5 border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4" style={cardStyle}>
+        <article className="p-4 @site-sm/site:p-5 border shadow-sm flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-4" style={cardStyle}>
           <div className="flex items-center gap-4 min-w-0">
             {imageUrl ? (
               <div
-                className={`${photoSize ? '' : 'w-24 sm:w-28'} aspect-video rounded-xl overflow-hidden shrink-0 flex items-center justify-center`}
+                className={`${photoSize ? '' : 'w-24 @site-sm/site:w-28'} aspect-video rounded-xl overflow-hidden shrink-0 flex items-center justify-center`}
                 style={{
                   background: 'var(--site-surface-alt)',
                   ...(photoSize ? { width: `${Math.round(photoSize * 0.55)}px` } : {}),
@@ -347,7 +348,7 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
                 <span className="uppercase tracking-wider text-[10px] px-2 py-0.5 rounded" style={{ background: 'var(--site-surface-alt)' }}>Featured</span>
                 {validStart && <span>{validStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · {validStart.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>}
               </div>
-              <h3 className="font-bold text-base sm:text-lg truncate mt-0.5">{event.name || event.title}</h3>
+              <h3 className="font-bold text-base @site-sm/site:text-lg truncate mt-0.5">{event.name || event.title}</h3>
               {showLocation && event.location && (
                 <p className="text-xs truncate flex items-center gap-1 mt-0.5" style={{ color: 'var(--site-muted)' }}>
                   <MapPin size={12} /> {event.location}
@@ -357,7 +358,7 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {countdown && (
-              <div className="hidden md:flex items-center gap-1.5 text-xs font-mono font-bold px-3 py-1.5 rounded-lg border" style={{ background: 'var(--site-surface-alt)', borderColor: 'var(--site-border)' }}>
+              <div className="hidden @site-md/site:flex items-center gap-1.5 text-xs font-mono font-bold px-3 py-1.5 rounded-lg border" style={{ background: 'var(--site-surface-alt)', borderColor: 'var(--site-border)' }}>
                 <span>{countdown.days}d</span>:<span>{String(countdown.hours).padStart(2, '0')}h</span>:<span>{String(countdown.mins).padStart(2, '0')}m</span>
               </div>
             )}
@@ -369,14 +370,14 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
           </div>
         </article>
       ) : (
-        <article className="overflow-hidden border shadow-sm grid md:grid-cols-12" style={cardStyle}>
+        <article className="overflow-hidden border shadow-sm grid @site-md/site:grid-cols-12" style={cardStyle}>
           <div
-            className={`md:col-span-5 relative overflow-hidden flex items-center justify-center ${
+            className={`@site-md/site:col-span-5 relative overflow-hidden flex items-center justify-center ${
               photoSize
                 ? ''
                 : ratioMode === 'auto'
                 ? 'min-h-[200px]'
-                : `min-h-[220px] ${ratioCls} md:aspect-auto`
+                : `min-h-[220px] ${ratioCls} @site-md/site:aspect-auto`
             }`}
             style={{
               background: 'var(--site-surface-alt)',
@@ -408,14 +409,14 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
               </div>
             )}
           </div>
-          <div className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-center">
+          <div className="@site-md/site:col-span-7 p-6 @site-sm/site:p-8 flex flex-col justify-center">
             <span
               className="self-start inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full mb-3"
               style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}
             >
               <Sparkles size={12} /> Featured Event
             </span>
-            <h3 className="text-2xl sm:text-3xl font-bold leading-tight mb-3" style={sectionTitleStyle}>
+            <h3 className="text-2xl @site-sm/site:text-3xl font-bold leading-tight mb-3" style={sectionTitleStyle}>
               {event.name || event.title}
             </h3>
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm mb-4" style={{ color: 'var(--site-muted)' }}>
@@ -531,7 +532,7 @@ export const NativeBulletinBlock: React.FC<ExtendedToolBlockProps> = ({
           </p>
         </div>
       ) : displayMode === 'card_link' ? (
-        <div className="p-6 sm:p-8 border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-5" style={cardStyle}>
+        <div className="p-6 @site-sm/site:p-8 border shadow-sm flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-5" style={cardStyle}>
           <div className="flex items-start gap-4">
             <div
               className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0"
@@ -585,7 +586,7 @@ export const NativeBulletinBlock: React.FC<ExtendedToolBlockProps> = ({
             title={bulletin.title || 'Digital Bulletin'}
             src={bulletin.publicUrl || `${fallbackUrl}?embedded=true`}
             loading="lazy"
-            className="w-full border-0 block bg-white"
+            className="w-full border-0 block bg-white max-h-[70dvh] @site-sm/site:max-h-none"
             style={{ height: `${height}px` }}
           />
         </div>
@@ -687,7 +688,7 @@ export const NativePollBlock: React.FC<ExtendedToolBlockProps> = ({
           </p>
         </div>
       ) : (
-        <div className="p-6 sm:p-8 border shadow-sm" style={cardStyle}>
+        <div className="p-6 @site-sm/site:p-8 border shadow-sm" style={cardStyle}>
           <div className="mb-5">
             <h3 className="text-xl font-bold">{poll.title}</h3>
             {poll.description && (
@@ -758,11 +759,11 @@ export const NativePollBlock: React.FC<ExtendedToolBlockProps> = ({
                         required={Boolean(q.required)}
                         value={answers[q.id] || ''}
                         onChange={e => setAnswers(a => ({ ...a, [q.id]: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                        className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                         style={{ borderColor: 'var(--site-border)' }}
                       />
                     ) : q.type === 'rating' ? (
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         {Array.from({ length: Number(q.ratingMax || 5) }, (_, i) => i + 1).map(n => {
                           const selected = Number(answers[q.id]) === n;
                           return (
@@ -770,7 +771,7 @@ export const NativePollBlock: React.FC<ExtendedToolBlockProps> = ({
                               key={n}
                               type="button"
                               onClick={() => setAnswers(a => ({ ...a, [q.id]: String(n) }))}
-                              className="w-10 h-10 rounded-xl border text-sm font-bold transition"
+                              className="w-11 h-11 rounded-xl border text-sm font-bold transition"
                               style={
                                 selected
                                   ? primaryBtnStyle
@@ -834,26 +835,30 @@ export const NativePollBlock: React.FC<ExtendedToolBlockProps> = ({
               })}
 
               {(poll.requireName || poll.requireEmail) && (
-                <div className="grid sm:grid-cols-2 gap-3 pt-2">
+                <div className="grid @site-sm/site:grid-cols-2 gap-3 pt-2">
                   {poll.requireName && (
                     <input
                       type="text"
+                      autoComplete="name"
                       required
                       value={name}
                       onChange={e => setName(e.target.value)}
                       placeholder="Your name *"
-                      className="px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                      className="px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                       style={{ borderColor: 'var(--site-border)' }}
                     />
                   )}
                   {poll.requireEmail && (
                     <input
                       type="email"
+                      autoComplete="email"
+                      autoCorrect="off"
+                      autoCapitalize="none"
                       required
                       value={email}
                       onChange={e => setEmail(e.target.value)}
                       placeholder="Your email *"
-                      className="px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                      className="px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                       style={{ borderColor: 'var(--site-border)' }}
                     />
                   )}
@@ -960,13 +965,13 @@ export const NativeAssessmentBlock: React.FC<ExtendedToolBlockProps> = ({
             title={meta.title}
             src={embedUrl}
             loading="lazy"
-            className="w-full border-0 block bg-white"
+            className="w-full border-0 block bg-white max-h-[70dvh] @site-sm/site:max-h-none"
             style={{ height: `${height}px` }}
           />
         </div>
       ) : (
         <div
-          className="p-7 sm:p-10 border shadow-sm relative overflow-hidden isolate"
+          className="p-7 @site-sm/site:p-10 border shadow-sm relative overflow-hidden isolate"
           style={
             hasCardBg
               ? {
@@ -990,7 +995,7 @@ export const NativeAssessmentBlock: React.FC<ExtendedToolBlockProps> = ({
               <ImageIcon size={13} /> {bg ? 'Change Photo' : 'Background Photo'}
             </button>
           )}
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="relative z-10 flex flex-col @site-md/site:flex-row @site-md/site:items-center justify-between gap-6">
             <div className="max-w-xl space-y-2.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <span
@@ -1045,32 +1050,34 @@ export const NativeAssessmentBlock: React.FC<ExtendedToolBlockProps> = ({
         </div>
       )}
 
-      {modalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={meta.title}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setModalOpen(false)}
-        >
+      {modalOpen &&
+        (typeof document !== 'undefined' ? createPortal(
           <div
-            className="w-full max-w-4xl h-[86dvh] border shadow-2xl overflow-hidden flex flex-col"
-            style={cardStyle}
-            onClick={e => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={meta.title}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setModalOpen(false)}
           >
             <div
-              className="px-5 py-3 border-b flex items-center justify-between gap-3"
-              style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}
+              className="w-full max-w-4xl h-[86dvh] border shadow-2xl overflow-hidden flex flex-col"
+              style={cardStyle}
+              onClick={e => e.stopPropagation()}
             >
-              <strong className="text-sm">{meta.title}</strong>
-              <button type="button" onClick={() => setModalOpen(false)} aria-label="Close" className="p-1.5 rounded-lg hover:bg-black/10">
-                <X size={16} />
-              </button>
+              <div
+                className="px-5 py-3 border-b flex items-center justify-between gap-3"
+                style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}
+              >
+                <strong className="text-sm">{meta.title}</strong>
+                <button type="button" onClick={() => setModalOpen(false)} aria-label="Close" className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10">
+                  <X size={18} />
+                </button>
+              </div>
+              <iframe title={meta.title} src={embedUrl} className="w-full flex-1 border-0 bg-white" />
             </div>
-            <iframe title={meta.title} src={embedUrl} className="w-full flex-1 border-0 bg-white" />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        ) : null)}
     </div>
   );
 };
@@ -1181,13 +1188,13 @@ export const NativeSermonNotesBlock: React.FC<ExtendedToolBlockProps> = ({
             </div>
           </div>
           <div
-            className="p-6 sm:p-8 prose prose-slate max-w-none leading-relaxed"
+            className="p-6 @site-sm/site:p-8 prose prose-slate max-w-none leading-relaxed"
             dangerouslySetInnerHTML={{
               __html: sanitizeHtml(String(note.content || '').replace(/\n/g, '<br/>')),
             }}
           />
           {block.data?.allowPersonalNotes !== false && (
-            <div className="px-6 sm:px-8 pb-7 pt-4 border-t" style={{ borderColor: 'var(--site-border)' }}>
+            <div className="px-6 @site-sm/site:px-8 pb-7 pt-4 border-t" style={{ borderColor: 'var(--site-border)' }}>
               <label className="block text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--site-primary)' }}>
                 My Personal Takeaways (Saved on this device)
               </label>
@@ -1203,7 +1210,7 @@ export const NativeSermonNotesBlock: React.FC<ExtendedToolBlockProps> = ({
                   }
                 }}
                 placeholder="Jot down thoughts, prayers, or action steps from this message..."
-                className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                 style={{ borderColor: 'var(--site-border)' }}
               />
             </div>
@@ -1315,7 +1322,7 @@ export const NativePhotoUploadBlock: React.FC<ExtendedToolBlockProps> = ({
           </p>
         </div>
       ) : (
-        <form onSubmit={handleUpload} className="p-6 sm:p-8 border shadow-sm space-y-4" style={cardStyle}>
+        <form onSubmit={handleUpload} className="p-6 @site-sm/site:p-8 border shadow-sm space-y-4" style={cardStyle}>
           {albumInfo && (
             <div>
               <h3 className="text-lg font-bold">{albumInfo.title}</h3>
@@ -1355,13 +1362,14 @@ export const NativePhotoUploadBlock: React.FC<ExtendedToolBlockProps> = ({
             </p>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid @site-sm/site:grid-cols-2 gap-3">
             <input
               type="text"
+              autoComplete="name"
               value={guestName}
               onChange={e => setGuestName(e.target.value)}
               placeholder="Your name (optional)"
-              className="px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+              className="px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
               style={{ borderColor: 'var(--site-border)' }}
             />
             <input
@@ -1369,7 +1377,7 @@ export const NativePhotoUploadBlock: React.FC<ExtendedToolBlockProps> = ({
               value={caption}
               onChange={e => setCaption(e.target.value)}
               placeholder="Caption or event note (optional)"
-              className="px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+              className="px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
               style={{ borderColor: 'var(--site-border)' }}
             />
           </div>
@@ -1436,10 +1444,10 @@ export const NativeFormsDirectoryBlock: React.FC<ExtendedToolBlockProps> = ({
   const visibleIds: string[] = Array.isArray(block.data?.visibleFormIds) ? block.data.visibleFormIds.filter(Boolean) : [];
   const colsCls =
     gridCols === '2'
-      ? 'grid-cols-1 sm:grid-cols-2'
+      ? 'grid-cols-1 @site-sm/site:grid-cols-2'
       : gridCols === '4'
-      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
-      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+      ? 'grid-cols-1 @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4'
+      : 'grid-cols-1 @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3';
 
   const preFiltered = visibleIds.length > 0 ? forms.filter(f => visibleIds.includes(String(f.id))) : forms;
   const filtered = preFiltered
@@ -1460,14 +1468,14 @@ export const NativeFormsDirectoryBlock: React.FC<ExtendedToolBlockProps> = ({
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search church forms..."
-            className="w-full pl-10 pr-4 py-2.5 text-sm border outline-none"
+            className="w-full pl-10 pr-4 py-2.5 text-base @site-sm/site:text-sm border outline-none"
             style={cardStyle}
           />
         </div>
       )}
 
       {loading ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-5">
           {[1, 2, 3].map(n => (
             <div key={n} className="h-36 animate-pulse border" style={{ ...cardStyle, opacity: 0.6 }} />
           ))}
@@ -1483,7 +1491,7 @@ export const NativeFormsDirectoryBlock: React.FC<ExtendedToolBlockProps> = ({
       ) : layout === 'list' ? (
         <div className="space-y-3">
           {filtered.map((f: any) => (
-            <article key={f.id} className="p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm" style={cardStyle}>
+            <article key={f.id} className="p-5 border flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-4 shadow-sm" style={cardStyle}>
               <div className="min-w-0">
                 <h3 className="font-bold text-lg">{f.name}</h3>
                 {f.description && (
@@ -1554,25 +1562,27 @@ export const NativeFormsDirectoryBlock: React.FC<ExtendedToolBlockProps> = ({
         </div>
       )}
 
-      {activeEmbed && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={activeEmbed.name}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setActiveEmbed(null)}
-        >
-          <div className="w-full max-w-2xl h-[82dvh] border shadow-2xl overflow-hidden flex flex-col" style={cardStyle} onClick={e => e.stopPropagation()}>
-            <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}>
-              <strong className="text-sm">{activeEmbed.name}</strong>
-              <button type="button" onClick={() => setActiveEmbed(null)} aria-label="Close" className="p-1.5 rounded-lg hover:bg-black/10">
-                <X size={16} />
-              </button>
+      {activeEmbed &&
+        (typeof document !== 'undefined' ? createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeEmbed.name}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setActiveEmbed(null)}
+          >
+            <div className="w-full max-w-2xl h-[82dvh] border shadow-2xl overflow-hidden flex flex-col" style={cardStyle} onClick={e => e.stopPropagation()}>
+              <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}>
+                <strong className="text-sm">{activeEmbed.name}</strong>
+                <button type="button" onClick={() => setActiveEmbed(null)} aria-label="Close" className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10">
+                  <X size={18} />
+                </button>
+              </div>
+              <iframe title={activeEmbed.name} src={activeEmbed.url} className="w-full flex-1 border-0 bg-white" />
             </div>
-            <iframe title={activeEmbed.name} src={activeEmbed.url} className="w-full flex-1 border-0 bg-white" />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        ) : null)}
     </div>
   );
 };
@@ -1638,7 +1648,7 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
 
   return (
     <div
-      className={`p-7 sm:p-10 relative overflow-hidden isolate ${hasSectionBg ? '' : 'border shadow-sm'}`}
+      className={`p-7 @site-sm/site:p-10 relative overflow-hidden isolate ${hasSectionBg ? '' : 'border shadow-sm'}`}
       style={
         hasSectionBg
           ? { background: 'transparent', color: useLightText ? '#ffffff' : '#0f172a' }
@@ -1668,7 +1678,7 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
           <ImageIcon size={13} /> {bg ? 'Change Photo' : 'Background Photo'}
         </button>
       )}
-      <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <div className="relative z-10 flex flex-col @site-lg/site:flex-row @site-lg/site:items-center justify-between gap-6">
         <div className="space-y-2 max-w-2xl">
           <div className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.18em]">
             {isLive ? (
@@ -1682,12 +1692,12 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
             )}
           </div>
           <h2
-            className="text-2xl sm:text-4xl font-bold leading-tight"
+            className="text-2xl @site-sm/site:text-4xl font-bold leading-tight"
             style={{ fontFamily: 'var(--site-font-heading)', textTransform: 'var(--site-heading-transform)' as any }}
           >
             {isLive && liveStatus?.liveTitle ? liveStatus.liveTitle : block.heading || 'Join Us Live This Sunday'}
           </h2>
-          {block.subheading && <p className="text-sm sm:text-base opacity-90">{block.subheading}</p>}
+          {block.subheading && <p className="text-sm @site-sm/site:text-base opacity-90">{block.subheading}</p>}
           {!isLive && nextService && (
             <p className="text-xs font-bold opacity-85 pt-1">
               Next Gathering: {nextService.day} at {nextService.timeText} — {nextService.label}
@@ -1695,7 +1705,7 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-4 shrink-0">
+        <div className="flex flex-col @site-sm/site:flex-row @site-lg/site:flex-col items-start @site-sm/site:items-center @site-lg/site:items-end gap-4 shrink-0">
           {!isLive && countdown && (
             <div className="grid grid-cols-4 gap-2">
               {[
@@ -1752,31 +1762,34 @@ export const NativeLivestreamBannerBlock: React.FC<ExtendedToolBlockProps> = ({
         </div>
       </div>
 
-      {playerOpen && liveStatus?.liveVideoId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Live Worship Stream"
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setPlayerOpen(false)}
-        >
-          <div className="w-full max-w-4xl bg-black rounded-2xl overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
-            <div className="px-4 py-2.5 bg-slate-900 text-white flex items-center justify-between text-xs font-bold">
-              <span>LIVE: {liveStatus.liveTitle || 'Worship Service'}</span>
-              <button type="button" onClick={() => setPlayerOpen(false)} aria-label="Close"><X size={16} /></button>
+      {playerOpen &&
+        liveStatus?.liveVideoId &&
+        (typeof document !== 'undefined' ? createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Live Worship Stream"
+            className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+            onClick={() => setPlayerOpen(false)}
+          >
+            <div className="w-full max-w-4xl bg-black rounded-2xl overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div className="px-4 py-2.5 bg-slate-900 text-white flex items-center justify-between text-xs font-bold">
+                <span>LIVE: {liveStatus.liveTitle || 'Worship Service'}</span>
+                <button type="button" onClick={() => setPlayerOpen(false)} aria-label="Close" className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-white/15"><X size={18} /></button>
+              </div>
+              <div className="aspect-video w-full">
+                <iframe
+                  title="Live Stream"
+                  src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(liveStatus.liveVideoId)}?autoplay=1&rel=0`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="w-full h-full border-0"
+                />
+              </div>
             </div>
-            <div className="aspect-video w-full">
-              <iframe
-                title="Live Stream"
-                src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(liveStatus.liveVideoId)}?autoplay=1&rel=0`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="w-full h-full border-0"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        ) : null)}
     </div>
   );
 };
@@ -1870,17 +1883,18 @@ export const NativePrayerRequestBlock: React.FC<ExtendedToolBlockProps> = ({
   return (
     <div>
       <SectionHeading block={block} onNavigate={onNavigate} />
-      <div className={showWall ? 'grid lg:grid-cols-12 gap-8 items-start' : 'max-w-2xl mx-auto'}>
-        <form onSubmit={handleSubmit} className={`${showWall ? 'lg:col-span-5' : ''} p-6 sm:p-8 border shadow-sm space-y-4`} style={cardStyle}>
-          <div className="grid sm:grid-cols-2 gap-3">
+      <div className={showWall ? 'grid @site-lg/site:grid-cols-12 gap-8 items-start' : 'max-w-2xl mx-auto'}>
+        <form onSubmit={handleSubmit} className={`${showWall ? '@site-lg/site:col-span-5' : ''} p-6 @site-sm/site:p-8 border shadow-sm space-y-4`} style={cardStyle}>
+          <div className="grid @site-sm/site:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold mb-1">Your Name</label>
               <input
                 type="text"
+                autoComplete="name"
                 value={name}
                 onChange={e => setName(e.target.value)}
                 placeholder="First & last name"
-                className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                 style={{ borderColor: 'var(--site-border)' }}
               />
             </div>
@@ -1888,10 +1902,13 @@ export const NativePrayerRequestBlock: React.FC<ExtendedToolBlockProps> = ({
               <label className="block text-xs font-bold mb-1">Email (Optional)</label>
               <input
                 type="email"
+                autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 placeholder="If you'd like follow-up"
-                className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+                className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                 style={{ borderColor: 'var(--site-border)' }}
               />
             </div>
@@ -1905,18 +1922,18 @@ export const NativePrayerRequestBlock: React.FC<ExtendedToolBlockProps> = ({
               value={request}
               onChange={e => setRequest(e.target.value)}
               placeholder="Share your request or praise report..."
-              className="w-full px-3.5 py-2.5 text-sm border rounded-xl bg-transparent outline-none"
+              className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
               style={{ borderColor: 'var(--site-border)' }}
             />
           </div>
 
           {allowPublicOption && (
             <div className="space-y-2 pt-1">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 @site-sm/site:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setIsPrivate(true)}
-                  className="p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                  className="min-h-11 p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition"
                   style={isPrivate ? primaryBtnStyle : { borderColor: 'var(--site-border)' }}
                 >
                   <Lock size={13} /> Pastors Only
@@ -1924,14 +1941,14 @@ export const NativePrayerRequestBlock: React.FC<ExtendedToolBlockProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsPrivate(false)}
-                  className="p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                  className="min-h-11 p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition"
                   style={!isPrivate ? primaryBtnStyle : { borderColor: 'var(--site-border)' }}
                 >
                   <Globe size={13} /> Share on Wall
                 </button>
               </div>
               {!isPrivate && (
-                <label className="flex items-center gap-2 text-xs cursor-pointer">
+                <label className="flex items-center gap-2 min-h-11 text-xs cursor-pointer">
                   <input type="checkbox" checked={isAnonymous} onChange={e => setIsAnonymous(e.target.checked)} />
                   Post anonymously on the prayer wall
                 </label>
@@ -1958,7 +1975,7 @@ export const NativePrayerRequestBlock: React.FC<ExtendedToolBlockProps> = ({
         </form>
 
         {showWall && (
-          <div className="lg:col-span-7 space-y-4">
+          <div className="@site-lg/site:col-span-7 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Church Prayer Wall</h3>
               <span className="text-xs font-semibold" style={{ color: 'var(--site-muted)' }}>
@@ -1973,7 +1990,7 @@ export const NativePrayerRequestBlock: React.FC<ExtendedToolBlockProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className="grid @site-sm/site:grid-cols-2 gap-4">
                 {prayers.map(p => (
                   <article key={p.id} className="p-5 border flex flex-col justify-between gap-4 shadow-xs" style={cardStyle}>
                     <div>
@@ -2136,7 +2153,7 @@ export const NativePodcastBlock: React.FC<ExtendedToolBlockProps> = ({
         <div className="border shadow-sm overflow-hidden" style={cardStyle}>
           {/* Featured Audio Player */}
           {activeEp && (
-            <div className="p-6 border-b flex flex-col sm:flex-row gap-5 items-center" style={{ background: 'var(--site-surface-alt)', borderColor: 'var(--site-border)' }}>
+            <div className="p-6 border-b flex flex-col @site-sm/site:flex-row gap-5 items-center" style={{ background: 'var(--site-surface-alt)', borderColor: 'var(--site-border)' }}>
               {(activeEp.imageUrl || feed.imageUrl) && (
                 <img
                   src={activeEp.imageUrl || feed.imageUrl}

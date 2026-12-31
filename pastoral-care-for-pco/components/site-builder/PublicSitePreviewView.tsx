@@ -88,11 +88,12 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
         };
 
   return (
-    <div className="min-h-dvh flex flex-col pb-20">
+    <div className="min-h-dvh flex flex-col pb-28 sm:pb-24">
       <SiteRenderer
         snapshot={previewSnapshot}
         activeSlug={activeSlug}
         themeOverride={themeOverride}
+        floatingBottomClass="bottom-[max(7.25rem,calc(6.5rem+env(safe-area-inset-bottom)))] sm:bottom-24"
         onNavigate={slug => {
           setActiveSlug(slug);
           const nextPath = `/site-preview/${token}${slug === '/' ? '' : slug}`;
@@ -101,7 +102,7 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
       />
 
       {/* Floating Preview Control Bar (Modeled after White Oak Church Studio) */}
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[min(94vw,860px)] bg-slate-900/95 text-white rounded-2xl shadow-2xl border border-white/15 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 w-[min(94vw,860px)] bg-slate-900/95 text-white rounded-2xl shadow-2xl border border-white/15 backdrop-blur-md px-3.5 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
             <Sparkles size={16} />
@@ -116,25 +117,25 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={() => setShowThemes(s => !s)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-10 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition"
           >
             <Palette size={14} /> Try another design
           </button>
           <button
             type="button"
             onClick={handleCopyShare}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-10 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition"
           >
             {copied ? <Check size={14} className="text-emerald-400" /> : <Share2 size={14} />}
             {copied ? 'Link Copied' : 'Share'}
           </button>
           <a
             href="/tools/website"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold transition"
           >
             Edit in Studio
           </a>

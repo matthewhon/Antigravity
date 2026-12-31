@@ -31,6 +31,8 @@ interface SiteRendererProps {
   apiBaseUrl?: string;
   onNavigate?: (slug: string) => void;
   embeddedPreview?: boolean;
+  /** Optional Tailwind bottom-offset override for the floating widget (e.g. above a preview bar). */
+  floatingBottomClass?: string;
 }
 
 export const SiteRenderer: React.FC<SiteRendererProps> = ({
@@ -40,10 +42,20 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
   apiBaseUrl = '',
   onNavigate,
   embeddedPreview = false,
+  floatingBottomClass,
 }) => {
   const [welcomeMatOpen, setWelcomeMatOpen] = useState(false);
   const [alertDismissed, setAlertDismissed] = useState(false);
   const [hiddenBlockIds, setHiddenBlockIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!welcomeMatOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWelcomeMatOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [welcomeMatOpen]);
 
   const alertActive = isAnnouncementBarActive(snapshot.announcementBar);
   const alertKey = snapshot.announcementBar?.message
@@ -123,12 +135,14 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
         fontFamily: 'var(--site-font-body)',
       }}
     >
+      {/* Container-query shell so templates adapt seamlessly in both full viewports and Studio mobile frames */}
+      <div className="@container/site flex-1 flex flex-col">
       {/* ── Site-Wide Alert / Announcement Bar ──────────────────────── */}
       {alertActive && !alertDismissed && snapshot.announcementBar && (
         <div
           role="region"
           aria-label="Church announcement"
-          className="px-4 py-2.5 text-xs sm:text-sm font-semibold flex items-center justify-center gap-3 relative"
+          className="px-4 py-2.5 text-xs @site-sm/site:text-sm font-semibold flex items-center justify-center gap-3 relative"
           style={{
             background:
               snapshot.announcementBar.style === 'urgent'
@@ -173,7 +187,7 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                   // ignore
                 }
               }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-white/15"
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-w-10 min-h-10 inline-flex items-center justify-center rounded hover:bg-white/15"
             >
               <X size={14} />
             </button>
@@ -209,13 +223,24 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                 (!block.variant || block.variant === 'default')
             );
             const effectiveVariant = isDarkSermonBand ? 'dark' : block.variant;
-            const contrastVars = getBlockSectionContrastVars(blockBg, effectiveVariant);
-            const sectionBg =
-              effectiveVariant === 'alt'
-                ? 'var(--site-surface-alt)'
-                : effectiveVariant === 'dark'
-                ? 'var(--site-footer-bg)'
-                : 'transparent';
+            const isCompactButtonSection =
+              block.type === 'button_links' && block.data?.padding !== 'standard';
+            const isAccentSection =
+              block.type === 'button_links' && !hasSectionBg && effectiveVariant === 'accent';
+            const contrastVars = isAccentSection
+              ? {
+                  '--site-section-fg': 'var(--site-primary-fg)',
+                  '--site-section-muted': 'color-mix(in srgb, var(--site-primary-fg) 84%, transparent)',
+                  '--site-section-eyebrow': 'var(--site-primary-fg)',
+                }
+              : getBlockSectionContrastVars(blockBg, effectiveVariant);
+            const sectionBg = isAccentSection
+              ? 'var(--site-primary)'
+              : effectiveVariant === 'alt'
+              ? 'var(--site-surface-alt)'
+              : effectiveVariant === 'dark'
+              ? 'var(--site-footer-bg)'
+              : 'transparent';
             const blockKey = block.id || String(idx);
             const isAutoHideLive =
               block.type === 'tool_youtube_live' &&
@@ -232,8 +257,10 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                   heroFullBleed
                     ? 'p-0'
                     : isHero
-                    ? 'py-6 sm:py-8 px-4 sm:px-6'
-                    : 'py-14 sm:py-20 px-4 sm:px-6'
+                    ? 'py-5 @site-sm/site:py-8 px-4 @site-sm/site:px-6'
+                    : isCompactButtonSection
+                    ? 'py-4 @site-sm/site:py-7 px-4 @site-sm/site:px-6'
+                    : 'py-11 @site-sm/site:py-20 px-4 @site-sm/site:px-6'
                 }`}
                 style={{
                   ...(contrastVars as React.CSSProperties),
@@ -242,6 +269,8 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                     ? blockBg!.isLightOverlay
                       ? '#0f172a'
                       : '#ffffff'
+                    : isAccentSection
+                    ? 'var(--site-primary-fg)'
                     : effectiveVariant === 'dark'
                     ? 'var(--site-footer-fg)'
                     : undefined,
@@ -278,10 +307,16 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
 
       {/* ── Footer ──────────────────────────────────────────────────── */}
       <footer
-        className="mt-auto py-14 px-4 sm:px-6"
-        style={{ background: 'var(--site-footer-bg)', color: 'var(--site-footer-fg)' }}
+        className="mt-auto py-12 @site-sm/site:py-14 px-4 @site-sm/site:px-6"
+        style={{
+          background: 'var(--site-footer-bg)',
+          color: 'var(--site-footer-fg)',
+          paddingBottom: snapshot.floatingWidget?.enabled && !embeddedPreview
+            ? 'calc(5.5rem + env(safe-area-inset-bottom, 0px))'
+            : 'calc(3rem + env(safe-area-inset-bottom, 0px))',
+        }}
       >
-        <div className="max-w-6xl mx-auto grid sm:grid-cols-2 lg:grid-cols-4 gap-10">
+        <div className="max-w-6xl mx-auto grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-8 @site-sm/site:gap-10">
           <div className="space-y-3">
             {snapshot.brand.logoUrl ? (
               <img
@@ -379,15 +414,16 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
           </div>
         </div>
 
-        <div className="max-w-6xl mx-auto mt-10 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs opacity-65">
+        <div className="max-w-6xl mx-auto mt-10 pt-6 border-t border-white/10 flex flex-col @site-sm/site:flex-row items-center justify-between gap-3 text-xs opacity-65">
           <span>
             © {new Date().getFullYear()} {snapshot.brand.churchName}. All rights reserved.
           </span>
           <span>Powered by Barnabas Church Studio</span>
         </div>
       </footer>
+      </div>
 
-      {/* ── Floating "Welcome Mat" / Plan a Visit Widget ────────────── */}
+      {/* ── Floating "Welcome Mat" / Plan a Visit Widget (kept outside @container so position:fixed stays viewport-anchored) ── */}
       {snapshot.floatingWidget?.enabled && !embeddedPreview && (
         <>
           <button
@@ -395,9 +431,11 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
             onClick={() => setWelcomeMatOpen(true)}
             title={snapshot.floatingWidget.hoverLabel || snapshot.floatingWidget.label || 'Plan a Visit'}
             aria-label={snapshot.floatingWidget.label || 'Plan a Visit'}
-            className={`fixed bottom-6 ${
-              snapshot.floatingWidget.position === 'left' ? 'left-6' : 'right-6'
-            } z-40 inline-flex items-center justify-center gap-2 font-bold shadow-xl hover:scale-105 transition ${
+            className={`fixed ${floatingBottomClass || 'bottom-[max(1.25rem,calc(0.75rem+env(safe-area-inset-bottom)))]'} ${
+              snapshot.floatingWidget.position === 'left'
+                ? 'left-[max(1rem,env(safe-area-inset-left))] sm:left-6'
+                : 'right-[max(1rem,env(safe-area-inset-right))] sm:right-6'
+            } z-40 inline-flex items-center justify-center gap-2 font-bold shadow-xl hover:scale-105 transition min-h-11 ${
               snapshot.floatingWidget.mode === 'icon' ? 'w-14 h-14 text-2xl' : 'px-5 py-3 text-sm'
             }`}
             style={{

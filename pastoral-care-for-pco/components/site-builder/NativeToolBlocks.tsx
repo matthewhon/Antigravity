@@ -6,6 +6,7 @@
  * eliminating client Firestore permission errors and iframe embed friction.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Calendar,
   Clock,
@@ -31,13 +32,22 @@ import {
   Award,
   DollarSign,
   Move,
+  Smartphone,
+  RefreshCw,
+  Lock,
+  Building2,
+  Receipt,
 } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
 import {
+  DEFAULT_GIVING_HIGHLIGHTS,
+  DEFAULT_GIVING_SCRIPTURE,
+  formatChurchGivingAddress,
   getBlockBackgroundConfig,
   getBlockImageFocus,
   getImageFocusCssStyle,
+  isChurchCenterGivingUrl,
   normalizeImageFocus,
   normalizeWidgetPhotoSize,
   PLEDGE_ACCENT_PALETTES,
@@ -122,7 +132,7 @@ const SectionHeading: React.FC<{ block: SiteBlock; viewAllHref?: string; onNavig
   viewAllHref,
   onNavigate,
 }) => (
-  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+  <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-end justify-between gap-4 mb-8">
     <div className="max-w-2xl">
       {block.eyebrow && (
         <p
@@ -133,7 +143,7 @@ const SectionHeading: React.FC<{ block: SiteBlock; viewAllHref?: string; onNavig
         </p>
       )}
       {block.heading && (
-        <h2 className="text-3xl sm:text-4xl font-bold leading-tight" style={sectionTitleStyle}>
+        <h2 className="text-3xl @site-sm/site:text-4xl font-bold leading-tight" style={sectionTitleStyle}>
           {block.heading}
         </h2>
       )}
@@ -177,9 +187,9 @@ function formatEventDate(raw?: string): { month: string; day: string; full: stri
 }
 
 function getColsClass(gridCols?: string): string {
-  if (gridCols === '2') return 'grid-cols-1 sm:grid-cols-2';
-  if (gridCols === '4') return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
-  return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+  if (gridCols === '2') return 'grid-cols-1 @site-sm/site:grid-cols-2';
+  if (gridCols === '4') return 'grid-cols-1 @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4';
+  return 'grid-cols-1 @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3';
 }
 
 function buildGoogleCalendarUrl(ev: any): string {
@@ -220,6 +230,19 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
   const [selectedDayKey, setSelectedDayKey] = useState<string>('');
+  const calDetailRef = useRef<HTMLDivElement | null>(null);
+
+  const selectCalendarDay = (dayKey: string, singleEvent?: any) => {
+    if (singleEvent && (typeof window === 'undefined' || window.innerWidth >= 640)) {
+      setSelectedEvent(singleEvent);
+    }
+    setSelectedDayKey(dayKey);
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      window.setTimeout(() => {
+        calDetailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 40);
+    }
+  };
 
   const themePrefersRows = theme.layout.eventsVariant === 'tabular_rows' || theme.layout.eventsVariant === 'sharp_list';
   const configuredLayout = String(
@@ -416,9 +439,9 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                 onClick={() => {
                   const now = new Date();
                   setMonthCursor(new Date(now.getFullYear(), now.getMonth(), 1));
-                  setSelectedDayKey(todayKey);
+                  selectCalendarDay(todayKey);
                 }}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg border hover:opacity-80"
+                className="px-3 py-1.5 min-h-10 text-xs font-bold rounded-lg border hover:opacity-80"
                 style={{ borderColor: 'var(--site-border)' }}
               >
                 Today
@@ -426,7 +449,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               <button
                 type="button"
                 onClick={() => setMonthCursor(new Date(year, month + 1, 1))}
-                className="p-2 rounded-lg border hover:opacity-80"
+                className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg border hover:opacity-80"
                 style={{ borderColor: 'var(--site-border)' }}
                 aria-label="Next month"
               >
@@ -436,7 +459,10 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
           </div>
           <div className="grid grid-cols-7 border-b text-center text-[11px] font-bold uppercase tracking-wider py-2" style={{ borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
-              <div key={d}>{d}</div>
+              <div key={d}>
+                <span>{d[0]}</span>
+                <span className="hidden @site-sm/site:inline">{d.slice(1)}</span>
+              </div>
             ))}
           </div>
           <div className="grid grid-cols-7">
@@ -449,15 +475,20 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                   key={cell.key}
                   type="button"
                   disabled={cell.day === null}
+                  aria-label={
+                    cell.day
+                      ? `${monthCursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} ${cell.day}${dayEvs.length ? `, ${dayEvs.length} event${dayEvs.length === 1 ? '' : 's'}` : ''}`
+                      : undefined
+                  }
                   onClick={() => {
                     if (!cell.day) return;
-                    if (dayEvs.length === 1) setSelectedEvent(dayEvs[0]);
-                    setSelectedDayKey(cell.key);
+                    selectCalendarDay(cell.key, dayEvs.length === 1 ? dayEvs[0] : undefined);
                   }}
-                  className="min-h-[82px] sm:min-h-[100px] p-1.5 sm:p-2 border-r border-b text-left align-top flex flex-col gap-1 transition disabled:opacity-40"
+                  className="min-h-12 @site-sm/site:min-h-[100px] p-1 @site-sm/site:p-2 border-r border-b flex flex-col items-center @site-sm/site:items-stretch justify-start gap-1 text-center @site-sm/site:text-left align-top transition disabled:opacity-40"
                   style={{
                     borderColor: 'var(--site-border)',
                     background: isSelected ? 'var(--site-surface-alt)' : 'transparent',
+                    boxShadow: isSelected ? 'inset 0 0 0 2px var(--site-primary)' : undefined,
                   }}
                 >
                   {cell.day && (
@@ -468,34 +499,47 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                       {cell.day}
                     </span>
                   )}
-                  {dayEvs.length === 1 && getImg(dayEvs[0]) ? (
-                    <div
-                      className="relative w-full aspect-video rounded overflow-hidden mt-0.5 flex items-center justify-center"
-                      style={{ background: 'var(--site-surface-alt)' }}
-                    >
-                      <img src={getImg(dayEvs[0])} alt={dayEvs[0].name || 'Event'} className={`w-full h-full ${imgFitCls}`} />
-                      <div className="absolute inset-x-0 bottom-0 bg-black/65 px-1 py-0.5 text-[9px] font-bold text-white truncate">
-                        {dayEvs[0].name || dayEvs[0].title}
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {dayEvs.slice(0, 2).map((ev: any, idx: number) => (
+                  {dayEvs.length > 0 && (
+                    <span className="flex @site-sm/site:hidden items-center justify-center gap-0.5 mt-0.5" aria-hidden="true">
+                      {dayEvs.slice(0, 3).map((ev: any, idx: number) => (
                         <span
                           key={ev.id || idx}
-                          className="block w-full truncate text-[10px] font-semibold px-1.5 py-0.5 rounded"
-                          style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
-                        >
-                          {ev.name || ev.title}
-                        </span>
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{ background: 'var(--site-primary)' }}
+                        />
                       ))}
-                      {dayEvs.length > 2 && (
-                        <span className="text-[10px] font-bold" style={{ color: 'var(--site-primary)' }}>
-                          +{dayEvs.length - 2} more
-                        </span>
-                      )}
-                    </>
+                    </span>
                   )}
+                  <div className="hidden @site-sm/site:flex @site-sm/site:flex-col @site-sm/site:gap-1 @site-sm/site:w-full">
+                    {dayEvs.length === 1 && getImg(dayEvs[0]) ? (
+                      <div
+                        className="relative w-full aspect-video rounded overflow-hidden mt-0.5 flex items-center justify-center"
+                        style={{ background: 'var(--site-surface-alt)' }}
+                      >
+                        <img src={getImg(dayEvs[0])} alt={dayEvs[0].name || 'Event'} className={`w-full h-full ${imgFitCls}`} />
+                        <div className="absolute inset-x-0 bottom-0 bg-black/65 px-1 py-0.5 text-[9px] font-bold text-white truncate">
+                          {dayEvs[0].name || dayEvs[0].title}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {dayEvs.slice(0, 2).map((ev: any, idx: number) => (
+                          <span
+                            key={ev.id || idx}
+                            className="block w-full truncate text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                            style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
+                          >
+                            {ev.name || ev.title}
+                          </span>
+                        ))}
+                        {dayEvs.length > 2 && (
+                          <span className="text-[10px] font-bold" style={{ color: 'var(--site-primary)' }}>
+                            +{dayEvs.length - 2} more
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </button>
               );
             })}
@@ -503,7 +547,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
         </div>
 
         {selectedDayKey && (
-          <div className="p-5 border space-y-3" style={cardStyle}>
+          <div ref={calDetailRef} className="p-5 border space-y-3" style={cardStyle}>
             <div className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
               Events on {selectedDayKey}
             </div>
@@ -543,7 +587,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
   const tableHeaderStyle = String(block.data?.tableHeaderStyle || 'accent'); // accent | tinted | minimal | hidden
   const tableDensity = String(block.data?.tableDensity || 'comfortable'); // compact | comfortable | spacious
   const tableDateFormat = String(block.data?.tableDateFormat || 'badge'); // badge | short | numeric
-  const rowPad = tableDensity === 'compact' ? 'p-3' : tableDensity === 'spacious' ? 'p-5 sm:p-6' : 'p-4 sm:p-5';
+  const rowPad = tableDensity === 'compact' ? 'p-3' : tableDensity === 'spacious' ? 'p-5 @site-sm/site:p-6' : 'p-4 @site-sm/site:p-5';
 
   return (
     <div>
@@ -551,10 +595,10 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
 
       {/* Optional Featured Event Hero Banner */}
       {featuredHeroEvent && (
-        <article className="mb-7 overflow-hidden border shadow-sm grid md:grid-cols-12" style={cardStyle}>
+        <article className="mb-7 overflow-hidden border shadow-sm grid @site-md/site:grid-cols-12" style={cardStyle}>
           {getImg(featuredHeroEvent) && (
             <div
-              className={`md:col-span-5 relative flex items-center justify-center overflow-hidden ${
+              className={`@site-md/site:col-span-5 relative flex items-center justify-center overflow-hidden ${
                 photoSize ? '' : 'min-h-[210px]'
               }`}
               style={{
@@ -569,7 +613,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               />
             </div>
           )}
-          <div className={`${getImg(featuredHeroEvent) ? 'md:col-span-7' : 'md:col-span-12'} p-6 flex flex-col justify-center gap-2.5`}>
+          <div className={`${getImg(featuredHeroEvent) ? '@site-md/site:col-span-7' : '@site-md/site:col-span-12'} p-6 flex flex-col justify-center gap-2.5`}>
             <span className="self-start inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full" style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}>
               <Sparkles size={11} /> Featured Upcoming Event
             </span>
@@ -694,7 +738,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               ))}
             </div>
           )}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-2">
             <div className="relative max-w-md w-full">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 opacity-50" />
               <input
@@ -702,7 +746,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder={isRegs ? 'Search registrations...' : 'Search events...'}
-                className="w-full pl-9 pr-3.5 py-2 text-sm border rounded-xl bg-transparent outline-none"
+                className="w-full pl-9 pr-3.5 py-2 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                 style={{ borderColor: 'var(--site-border)' }}
               />
             </div>
@@ -714,7 +758,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
       )}
 
       {loading ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-5">
           {[1, 2, 3].map(n => (
             <div key={n} className="h-44 animate-pulse border" style={{ ...cardStyle, opacity: 0.6 }} />
           ))}
@@ -738,11 +782,11 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               <div
                 key={ev.id || idx}
                 onClick={() => setSelectedEvent(ev)}
-                className="p-4 sm:p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer shadow-xs hover:shadow-md transition"
+                className="p-4 @site-sm/site:p-5 border flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-4 cursor-pointer shadow-xs hover:shadow-md transition"
                 style={cardStyle}
               >
                 <div className="min-w-0">
-                  <h3 className="font-bold text-base sm:text-lg leading-snug">{ev.name || ev.title || 'Church Event'}</h3>
+                  <h3 className="font-bold text-base @site-sm/site:text-lg leading-snug">{ev.name || ev.title || 'Church Event'}</h3>
                   <div className="text-xs mt-1 flex flex-wrap items-center gap-3" style={{ color: 'var(--site-muted)' }}>
                     <span>{dt.full}{dt.time ? ` · ${dt.time}` : ''}</span>
                     {ev.location && <span>· {ev.location}</span>}
@@ -778,16 +822,16 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               <article
                 key={ev.id || idx}
                 onClick={() => setSelectedEvent(ev)}
-                className="overflow-hidden border flex flex-col sm:flex-row shadow-sm hover:shadow-md transition cursor-pointer"
+                className="overflow-hidden border flex flex-col @site-sm/site:flex-row shadow-sm hover:shadow-md transition cursor-pointer"
                 style={cardStyle}
               >
                 {imageUrl ? (
                   <div
                     className={
                       photoSize
-                        ? 'w-full h-[var(--ev-media-h)] sm:w-[var(--ev-media-size)] sm:h-auto sm:min-h-[var(--ev-media-h)] shrink-0 overflow-hidden flex items-center justify-center'
-                        : `sm:w-72 md:w-80 shrink-0 overflow-hidden flex items-center justify-center ${
-                            ratioMode === 'auto' ? '' : `${ratioCls} sm:aspect-auto sm:min-h-[180px]`
+                        ? 'w-full h-[var(--ev-media-h)] @site-sm/site:w-[var(--ev-media-size)] @site-sm/site:h-auto @site-sm/site:min-h-[var(--ev-media-h)] shrink-0 overflow-hidden flex items-center justify-center'
+                        : `@site-sm/site:w-72 @site-md/site:w-80 shrink-0 overflow-hidden flex items-center justify-center ${
+                            ratioMode === 'auto' ? '' : `${ratioCls} @site-sm/site:aspect-auto @site-sm/site:min-h-[180px]`
                           }`
                     }
                     style={{
@@ -808,7 +852,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                     />
                   </div>
                 ) : (
-                  <div className="sm:w-44 shrink-0 p-5 flex flex-col items-center justify-center text-center" style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}>
+                  <div className="@site-sm/site:w-44 shrink-0 p-5 flex flex-col items-center justify-center text-center" style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}>
                     <span className="text-xs font-extrabold tracking-widest">{dt.month}</span>
                     <span className="text-3xl font-extrabold leading-none my-0.5">{dt.day}</span>
                     {dt.time && <span className="text-[11px] font-semibold mt-1" style={{ color: 'var(--site-muted)' }}>{dt.time}</span>}
@@ -950,7 +994,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               return (
                 <div
                   key={ev.id || idx}
-                  className={`${rowPad} flex flex-col sm:flex-row sm:items-center gap-4 justify-between ${
+                  className={`${rowPad} flex flex-col @site-sm/site:flex-row @site-sm/site:items-center gap-4 justify-between ${
                     tableStyle === 'card' ? 'border shadow-xs' : tableStyle === 'bordered' ? 'border-b' : ''
                   }`}
                   style={{
@@ -1097,7 +1141,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
 
       {/* Optional Weekly Rhythm / Service Times Strip */}
       {!isRegs && block.data?.showWeeklyRhythm && block.data?.weeklyRhythmText && (
-        <div className="mt-6 p-4 sm:p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={cardStyle}>
+        <div className="mt-6 p-4 @site-sm/site:p-5 border flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-3" style={cardStyle}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
             <span className="uppercase tracking-wider font-extrabold" style={{ color: 'var(--site-primary)' }}>
               Weekly Rhythm:
@@ -1143,81 +1187,83 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
         </div>
       )}
 
-      {/* Event / Registration Detail Modal */}
-      {selectedEvent && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={selectedEvent.name || 'Event details'}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setSelectedEvent(null)}
-        >
-          <div className="w-full max-w-lg max-h-[86dvh] overflow-y-auto border shadow-2xl" style={cardStyle} onClick={e => e.stopPropagation()}>
-            {getImg(selectedEvent) && (
-              <div
-                className="w-full flex items-center justify-center overflow-hidden"
-                style={{ background: 'var(--site-surface-alt)' }}
-              >
-                <img
-                  src={getImg(selectedEvent)}
-                  alt={selectedEvent.name}
-                  className="w-full max-h-72 object-contain block"
-                />
-              </div>
-            )}
-            <div className="p-6 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-xl font-bold leading-snug">{selectedEvent.name || selectedEvent.title}</h3>
-                  <p className="text-xs font-semibold mt-1" style={{ color: 'var(--site-primary)' }}>
-                    {(() => {
-                      const dt = formatEventDate(selectedEvent.startsAt || selectedEvent.starts_at || selectedEvent.date);
-                      return `${dt.full}${dt.time ? ` · ${dt.time}` : ''}`;
-                    })()}
-                  </p>
-                  {selectedEvent.location && (
-                    <p className="text-xs mt-1 flex items-center gap-1" style={{ color: 'var(--site-muted)' }}>
-                      <MapPin size={12} /> {selectedEvent.location}
-                    </p>
-                  )}
-                </div>
-                <button type="button" onClick={() => setSelectedEvent(null)} aria-label="Close" className="p-1.5 rounded-lg hover:bg-black/10 shrink-0">
-                  <X size={16} />
-                </button>
-              </div>
-              {selectedEvent.description && (
+      {/* Event / Registration Detail Modal (portaled so @container never traps fixed positioning) */}
+      {selectedEvent &&
+        (typeof document !== 'undefined' ? createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedEvent.name || 'Event details'}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setSelectedEvent(null)}
+          >
+            <div className="w-full max-w-lg max-h-[86dvh] overflow-y-auto border shadow-2xl" style={cardStyle} onClick={e => e.stopPropagation()}>
+              {getImg(selectedEvent) && (
                 <div
-                  className="prose prose-sm max-w-none leading-relaxed"
-                  style={{ color: 'var(--site-muted)' }}
-                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(String(selectedEvent.description)) }}
-                />
+                  className="w-full flex items-center justify-center overflow-hidden"
+                  style={{ background: 'var(--site-surface-alt)' }}
+                >
+                  <img
+                    src={getImg(selectedEvent)}
+                    alt={selectedEvent.name}
+                    className="w-full max-h-72 object-contain block"
+                  />
+                </div>
               )}
-              <div className="flex flex-wrap items-center gap-2 pt-2">
-                {getHref(selectedEvent) && (
+              <div className="p-6 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xl font-bold leading-snug">{selectedEvent.name || selectedEvent.title}</h3>
+                    <p className="text-xs font-semibold mt-1" style={{ color: 'var(--site-primary)' }}>
+                      {(() => {
+                        const dt = formatEventDate(selectedEvent.startsAt || selectedEvent.starts_at || selectedEvent.date);
+                        return `${dt.full}${dt.time ? ` · ${dt.time}` : ''}`;
+                      })()}
+                    </p>
+                    {selectedEvent.location && (
+                      <p className="text-xs mt-1 flex items-center gap-1" style={{ color: 'var(--site-muted)' }}>
+                        <MapPin size={12} /> {selectedEvent.location}
+                      </p>
+                    )}
+                  </div>
+                  <button type="button" onClick={() => setSelectedEvent(null)} aria-label="Close" className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10 shrink-0">
+                    <X size={18} />
+                  </button>
+                </div>
+                {selectedEvent.description && (
+                  <div
+                    className="prose prose-sm max-w-none leading-relaxed"
+                    style={{ color: 'var(--site-muted)' }}
+                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(String(selectedEvent.description)) }}
+                  />
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  {getHref(selectedEvent) && (
+                    <a
+                      href={getHref(selectedEvent)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold hover:opacity-90"
+                      style={primaryBtnStyle}
+                    >
+                      {block.data?.ctaText || (isRegs ? 'Register on Church Center' : 'Event Details')} <ExternalLink size={12} />
+                    </a>
+                  )}
                   <a
-                    href={getHref(selectedEvent)}
+                    href={buildGoogleCalendarUrl(selectedEvent)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold hover:opacity-90"
-                    style={primaryBtnStyle}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold border hover:opacity-80"
+                    style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
                   >
-                    {block.data?.ctaText || (isRegs ? 'Register on Church Center' : 'Event Details')} <ExternalLink size={12} />
+                    <Calendar size={12} /> Add to Google Calendar
                   </a>
-                )}
-                <a
-                  href={buildGoogleCalendarUrl(selectedEvent)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold border hover:opacity-80"
-                  style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
-                >
-                  <Calendar size={12} /> Add to Google Calendar
-                </a>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        ) : null)}
     </div>
   );
 };
@@ -1330,7 +1376,7 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
               ))}
             </div>
           )}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-2">
             <div className="relative max-w-md w-full">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 opacity-50" />
               <input
@@ -1338,7 +1384,7 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder="Search groups by name, type, or schedule..."
-                className="w-full pl-9 pr-3.5 py-2 text-sm border rounded-xl bg-transparent outline-none"
+                className="w-full pl-9 pr-3.5 py-2 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                 style={{ borderColor: 'var(--site-border)' }}
               />
             </div>
@@ -1350,7 +1396,7 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
       )}
 
       {loading ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6">
           {[1, 2, 3].map(n => (
             <div key={n} className="h-44 animate-pulse border" style={{ ...cardStyle, opacity: 0.6 }} />
           ))}
@@ -1374,13 +1420,13 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
                 ? 'In Person'
                 : g.locationTypePreference || '';
             return (
-              <article key={g.id || idx} className="overflow-hidden border flex flex-col sm:flex-row shadow-sm hover:shadow-md transition" style={cardStyle}>
+              <article key={g.id || idx} className="overflow-hidden border flex flex-col @site-sm/site:flex-row shadow-sm hover:shadow-md transition" style={cardStyle}>
                 {g.headerImage && (
                   <div
                     className={
                       groupPhotoSize
-                        ? 'w-full h-[var(--grp-media-h)] sm:w-[var(--grp-media-size)] sm:h-auto sm:min-h-[var(--grp-media-h)] shrink-0 overflow-hidden'
-                        : `sm:w-56 shrink-0 overflow-hidden ${ratioCls} sm:aspect-auto`
+                        ? 'w-full h-[var(--grp-media-h)] @site-sm/site:w-[var(--grp-media-size)] @site-sm/site:h-auto @site-sm/site:min-h-[var(--grp-media-h)] shrink-0 overflow-hidden'
+                        : `@site-sm/site:w-56 shrink-0 overflow-hidden ${ratioCls} @site-sm/site:aspect-auto`
                     }
                     style={{
                       background: 'var(--site-surface-alt)',
@@ -1664,7 +1710,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
           <iframe
             src={embedSrc}
             title={customForm?.form?.name || block.heading || 'Church Form'}
-            className="w-full min-h-[680px] border-0"
+            className="w-full min-h-[540px] max-h-[70dvh] @site-sm/site:max-h-none @site-sm/site:min-h-[680px] border-0"
           />
         </div>
       </div>
@@ -1674,7 +1720,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
   return (
     <div className="max-w-2xl mx-auto">
       <SectionHeading block={block} />
-      <div className="p-6 sm:p-8 border shadow-sm" style={cardStyle}>
+      <div className="p-6 @site-sm/site:p-8 border shadow-sm" style={cardStyle}>
         {submitted ? (
           <div className="py-8 text-center" role="status" aria-live="polite">
             <CheckCircle2 size={44} className="mx-auto mb-3 text-emerald-500" aria-hidden="true" />
@@ -1720,7 +1766,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                       <legend className="block text-sm font-semibold mb-1.5">
                         {field.label} {field.required && <span className="text-red-500" aria-hidden="true">*</span>}
                       </legend>
-                      <div className="grid sm:grid-cols-2 gap-2.5 p-3 border rounded-xl" style={{ borderColor: 'var(--site-border)' }}>
+                      <div className="grid @site-sm/site:grid-cols-2 gap-2.5 p-3 border rounded-xl" style={{ borderColor: 'var(--site-border)' }}>
                         {(field.options || []).map((opt: string, oi: number) => {
                           const optId = `${inputId}_${oi}`;
                           const checked = selectedArr.includes(opt);
@@ -1784,7 +1830,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                         value={values[field.id] || ''}
                         onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
                         placeholder={field.placeholder || ''}
-                        className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                        className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                         style={{ borderColor: 'var(--site-border)' }}
                       />
                     ) : field.type === 'select' ? (
@@ -1794,7 +1840,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                         required={Boolean(field.required)}
                         value={values[field.id] || ''}
                         onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                        className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                         style={{ borderColor: 'var(--site-border)' }}
                       >
                         <option value="">{field.placeholder || 'Select an option...'}</option>
@@ -1816,7 +1862,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                         value={values[field.id] || ''}
                         onChange={e => setValues(v => ({ ...v, [field.id]: e.target.value }))}
                         placeholder={field.placeholder || ''}
-                        className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                        className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                         style={{ borderColor: 'var(--site-border)' }}
                       />
                     )}
@@ -1825,7 +1871,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
               })
             ) : (
               <>
-                <div className="grid sm:grid-cols-2 gap-4">
+                <div className="grid @site-sm/site:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor={`${block.id}_name`} className="block text-sm font-semibold mb-1.5">Your Name <span className="text-red-500" aria-hidden="true">*</span></label>
                     <input
@@ -1837,7 +1883,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                       value={values.name || ''}
                       onChange={e => setValues(v => ({ ...v, name: e.target.value }))}
                       placeholder="Full name"
-                      className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                      className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                       style={{ borderColor: 'var(--site-border)' }}
                     />
                   </div>
@@ -1854,12 +1900,12 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                       value={values.email || ''}
                       onChange={e => setValues(v => ({ ...v, email: e.target.value }))}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                      className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                       style={{ borderColor: 'var(--site-border)' }}
                     />
                   </div>
                 </div>
-                <div className="grid sm:grid-cols-2 gap-4">
+                <div className="grid @site-sm/site:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor={`${block.id}_phone`} className="block text-sm font-semibold mb-1.5">Phone Number</label>
                     <input
@@ -1870,7 +1916,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                       value={values.phone || ''}
                       onChange={e => setValues(v => ({ ...v, phone: e.target.value }))}
                       placeholder="(555) 123-4567"
-                      className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                      className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                       style={{ borderColor: 'var(--site-border)' }}
                     />
                   </div>
@@ -1883,7 +1929,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                         type="date"
                         value={values.plannedDate || ''}
                         onChange={e => setValues(v => ({ ...v, plannedDate: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                        className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                         style={{ borderColor: 'var(--site-border)' }}
                       />
                     </div>
@@ -1900,7 +1946,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
                     value={values.notes || ''}
                     onChange={e => setValues(v => ({ ...v, notes: e.target.value }))}
                     placeholder="Write your note here..."
-                    className="w-full px-3.5 py-2.5 text-base sm:text-sm border rounded-xl bg-transparent outline-none"
+                    className="w-full px-3.5 py-2.5 text-base @site-sm/site:text-sm border rounded-xl bg-transparent outline-none"
                     style={{ borderColor: 'var(--site-border)' }}
                   />
                 </div>
@@ -1912,7 +1958,7 @@ export const NativeFormBlock: React.FC<ToolBlockProps> = ({ churchId, block, api
             <button
               type="submit"
               disabled={submitting}
-              className="w-full sm:w-auto px-7 py-3 text-sm font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 transition disabled:opacity-50"
+              className="w-full @site-sm/site:w-auto px-7 py-3 text-sm font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 transition disabled:opacity-50"
               style={primaryBtnStyle}
             >
               {submitting && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
@@ -2259,7 +2305,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                 setPledgeDone(false);
                 setPledgeOpen(true);
               }}
-              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-bold hover:opacity-90 transition shadow-sm"
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs @site-sm/site:text-sm font-bold hover:opacity-90 transition shadow-sm"
               style={
                 useLightTextOnCard && !isDarkCard
                   ? { background: '#ffffff', color: '#0f172a', borderRadius: 'var(--site-radius-btn)' }
@@ -2277,7 +2323,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                 onClick={e => {
                   if (editable) e.preventDefault();
                 }}
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-bold hover:opacity-90 transition shadow-sm"
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs @site-sm/site:text-sm font-bold hover:opacity-90 transition shadow-sm"
                 style={
                   useLightTextOnCard && !isDarkCard
                     ? { background: 'rgba(15,23,42,0.85)', color: '#ffffff', borderRadius: 'var(--site-radius-btn)', border: '1px solid rgba(255,255,255,0.25)' }
@@ -2294,7 +2340,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                 target={/^https?:\/\//i.test(givingUrl) ? '_blank' : undefined}
                 rel={/^https?:\/\//i.test(givingUrl) ? 'noopener noreferrer' : undefined}
                 onClick={e => handleNavClick(e, givingUrl, /^https?:\/\//i.test(givingUrl))}
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-bold hover:opacity-90 transition shadow-sm"
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs @site-sm/site:text-sm font-bold hover:opacity-90 transition shadow-sm"
                 style={
                   useLightTextOnCard && !isDarkCard
                     ? { background: 'rgba(15,23,42,0.85)', color: '#ffffff', borderRadius: 'var(--site-radius-btn)', border: '1px solid rgba(255,255,255,0.25)' }
@@ -2327,7 +2373,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                 target={btn.openInNewTab ? '_blank' : undefined}
                 rel={btn.openInNewTab ? 'noopener noreferrer' : undefined}
                 onClick={e => handleNavClick(e, btn.href, btn.openInNewTab)}
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-bold hover:opacity-85 transition"
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs @site-sm/site:text-sm font-bold hover:opacity-85 transition"
                 style={btnStyleObj}
               >
                 <span>{btn.label}</span>
@@ -2364,7 +2410,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
         <div className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5" style={{ color: pledgeMutedColor }}>
           <Award size={13} className="text-amber-500" /> Campaign Milestones
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 @site-sm/site:grid-cols-2 @site-md/site:grid-cols-3 gap-2.5">
           {milestones.map((m, idx) => {
             const targetAmt = parseFloat(m.amount) || 0;
             const reached = Math.max(pledgedDollars, receivedDollars) >= targetAmt && targetAmt > 0;
@@ -2409,7 +2455,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
     if (graphicStyle === 'minimal') {
       return (
         <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-3">
             <div className="flex-1 min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold">
                 <span className="truncate">{campaign.headline || campaign.title || campaign.name}</span>
@@ -2448,7 +2494,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
     if (graphicStyle === 'thermometer') {
       return (
         <div className="space-y-6">
-          <div className="flex flex-col md:flex-row items-center gap-8">
+          <div className="flex flex-col @site-md/site:flex-row items-center gap-8">
             <div className="relative w-28 h-64 shrink-0 flex items-center justify-center">
               <svg viewBox="0 0 100 240" className="w-full h-full drop-shadow-md">
                 <rect x="35" y="20" width="30" height="160" rx="15" fill={useLightTextOnCard ? 'rgba(255,255,255,0.22)' : '#e2e8f0'} stroke={useLightTextOnCard ? 'rgba(255,255,255,0.4)' : '#cbd5e1'} strokeWidth="2" />
@@ -2486,7 +2532,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                 })}
               </svg>
             </div>
-            <div className="flex-1 space-y-4 text-center md:text-left">
+            <div className="flex-1 space-y-4 text-center @site-md/site:text-left">
               {!isCampaignCard && (
                 <h3 className="text-2xl font-bold">{campaign.headline || campaign.title || campaign.name}</h3>
               )}
@@ -2494,10 +2540,10 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                 <span className="text-[11px] font-extrabold uppercase tracking-wider" style={{ color: pledgeAccentColor }}>
                   {progressBasis === 'pledged' ? 'Total Pledged Toward Goal' : 'Total Given Toward Fund'}
                 </span>
-                <div className="text-3xl sm:text-4xl font-black tracking-tight mt-0.5">
+                <div className="text-3xl @site-sm/site:text-4xl font-black tracking-tight mt-0.5">
                   ${Math.round(primaryDollars).toLocaleString()}
                 </div>
-                <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mt-2 text-xs font-bold">
+                <div className="flex flex-wrap items-center justify-center @site-md/site:justify-start gap-2 mt-2 text-xs font-bold">
                   {showReceived && (
                     <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
                       {receivedPctStr}% Given
@@ -2515,7 +2561,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                   )}
                 </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 @site-sm/site:grid-cols-3 gap-2.5">
                 {showPledged && (
                   <div className="p-3 rounded-xl border" style={{ borderColor: useLightTextOnCard ? 'rgba(255,255,255,0.2)' : 'var(--site-border)' }}>
                     <div className="text-[10px] font-bold uppercase" style={{ color: pledgeMutedColor }}>Total Pledged</div>
@@ -2526,7 +2572,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                   <div className="text-[10px] font-bold uppercase" style={{ color: pledgeMutedColor }}>Pledges</div>
                   <div className="text-base font-black mt-0.5">{campaign.pledgeCount || 0}</div>
                 </div>
-                <div className="p-3 rounded-xl border col-span-2 sm:col-span-1" style={{ borderColor: useLightTextOnCard ? 'rgba(255,255,255,0.2)' : 'var(--site-border)' }}>
+                <div className="p-3 rounded-xl border col-span-2 @site-sm/site:col-span-1" style={{ borderColor: useLightTextOnCard ? 'rgba(255,255,255,0.2)' : 'var(--site-border)' }}>
                   <div className="text-[10px] font-bold uppercase" style={{ color: pledgeMutedColor }}>Target Goal</div>
                   <div className="text-base font-black mt-0.5">${Math.round(goalDollars).toLocaleString()}</div>
                 </div>
@@ -2545,7 +2591,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
     if (graphicStyle === 'radial_gauge') {
       return (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row items-center gap-7">
+          <div className="flex flex-col @site-sm/site:flex-row items-center gap-7">
             <div className="relative w-44 h-44 shrink-0 flex items-center justify-center">
               <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
                 <circle cx="60" cy="60" r="50" fill="none" stroke={pledgeTrackBg} strokeWidth="12" />
@@ -2583,7 +2629,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                 </span>
               </div>
             </div>
-            <div className="flex-1 space-y-3 text-center sm:text-left">
+            <div className="flex-1 space-y-3 text-center @site-sm/site:text-left">
               {!isCampaignCard && (
                 <h3 className="text-xl font-bold">{campaign.headline || campaign.title || campaign.name}</h3>
               )}
@@ -2595,7 +2641,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                   ${Math.round(primaryDollars).toLocaleString()}
                 </div>
               </div>
-              <div className="flex flex-wrap justify-center sm:justify-start gap-5 text-sm">
+              <div className="flex flex-wrap justify-center @site-sm/site:justify-start gap-5 text-sm">
                 {showPledged && progressBasis !== 'pledged' && (
                   <div>
                     <div className="text-[10px] font-bold uppercase" style={{ color: pledgeMutedColor }}>Pledged ({pledgedPctStr}%)</div>
@@ -2628,7 +2674,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
     return (
       <div className="space-y-5">
         {graphicStyle === 'card_hero' && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 @site-sm/site:grid-cols-3 gap-3">
             {showReceived && (
               <div
                 className="p-4 rounded-2xl border text-center"
@@ -2676,11 +2722,11 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div>
               {!isCampaignCard && (
-                <h3 className="text-xl sm:text-2xl font-bold mb-1">
+                <h3 className="text-xl @site-sm/site:text-2xl font-bold mb-1">
                   {campaign.headline || campaign.title || campaign.name}
                 </h3>
               )}
-              <div className="text-2xl sm:text-3xl font-black">
+              <div className="text-2xl @site-sm/site:text-3xl font-black">
                 {showReceived && (
                   <>
                     ${Math.round(receivedDollars).toLocaleString()}{' '}
@@ -2770,7 +2816,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
       ) : isCampaignCard ? (
         <div className="border shadow-xl overflow-hidden relative" style={pledgeSurfaceStyle}>
           {resolved.showBanner && graphicStyle !== 'minimal' && (
-            <div className={`relative overflow-hidden bg-slate-950 text-white ${graphicStyle === 'card_hero' ? 'min-h-[240px]' : 'min-h-[190px]'} flex flex-col justify-end p-6 sm:p-8`}>
+            <div className={`relative overflow-hidden bg-slate-950 text-white ${graphicStyle === 'card_hero' ? 'min-h-[240px]' : 'min-h-[190px]'} flex flex-col justify-end p-6 @site-sm/site:p-8`}>
               {heroBannerImg ? (
                 <>
                   <img src={heroBannerImg} alt={campaign.name || 'Campaign'} className="absolute inset-0 w-full h-full object-cover opacity-45" />
@@ -2804,7 +2850,7 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
                     </span>
                   )}
                 </div>
-                <h3 className="text-2xl sm:text-3xl font-black tracking-tight text-white" style={{ fontFamily: 'var(--site-font-heading)' }}>
+                <h3 className="text-2xl @site-sm/site:text-3xl font-black tracking-tight text-white" style={{ fontFamily: 'var(--site-font-heading)' }}>
                   {campaign.headline || campaign.title || campaign.name}
                 </h3>
                 {cleanDescription && (
@@ -2813,13 +2859,13 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
               </div>
             </div>
           )}
-          <div className={graphicStyle === 'minimal' ? 'p-5 sm:p-6' : 'p-6 sm:p-8'}>
+          <div className={graphicStyle === 'minimal' ? 'p-5 @site-sm/site:p-6' : 'p-6 @site-sm/site:p-8'}>
             {renderGraphicBody()}
           </div>
         </div>
       ) : (
         <div
-          className={`${graphicStyle === 'minimal' ? 'p-5' : 'p-6 sm:p-8'} ${graphicStyle === 'card_hero' && !hasCardBg ? 'shadow-md' : 'border shadow-sm'} relative overflow-hidden isolate`}
+          className={`${graphicStyle === 'minimal' ? 'p-5' : 'p-6 @site-sm/site:p-8'} ${graphicStyle === 'card_hero' && !hasCardBg ? 'shadow-md' : 'border shadow-sm'} relative overflow-hidden isolate`}
           style={pledgeSurfaceStyle}
         >
           {hasCardBg && bg && <BlockBackgroundLayers bg={bg} />}
@@ -2849,112 +2895,115 @@ export const NativePledgeBlock: React.FC<ToolBlockProps> = ({
         </div>
       )}
 
-      {/* Monthly & One-Time Online Pledge Modal */}
-      {pledgeOpen && campaign && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Make a Faith Pledge"
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setPledgeOpen(false)}
-        >
-          <div className="w-full max-w-md border shadow-2xl p-6 space-y-4 max-h-[90dvh] overflow-y-auto" style={cardStyle} onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">{pledgeButtonText}</h3>
-              <button type="button" onClick={() => setPledgeOpen(false)} aria-label="Close"><X size={16} /></button>
-            </div>
-            {pledgeDone ? (
-              <div className="py-6 text-center space-y-2.5">
-                <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
-                <p className="font-bold">Thank you for your generous commitment!</p>
-                {pledgeSummary && (
-                  <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{pledgeSummary}</p>
-                )}
-                <p className="text-xs" style={{ color: 'var(--site-muted)' }}>
-                  Your pledge has been recorded for {campaign.headline || campaign.title || campaign.name}.
-                </p>
+      {/* Monthly & One-Time Online Pledge Modal (portaled to document.body; keeps viewport sm: breakpoints) */}
+      {pledgeOpen &&
+        campaign &&
+        (typeof document !== 'undefined' ? createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Make a Faith Pledge"
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setPledgeOpen(false)}
+          >
+            <div className="w-full max-w-md border shadow-2xl p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto" style={cardStyle} onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold">{pledgeButtonText}</h3>
+                <button type="button" onClick={() => setPledgeOpen(false)} aria-label="Close" className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10"><X size={18} /></button>
               </div>
-            ) : (
-              <form onSubmit={handleSubmitPledge} className="space-y-3">
-                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border" style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}>
-                  {(['monthly', 'one_time'] as const).map(pt => (
-                    <button
-                      key={pt}
-                      type="button"
-                      onClick={() => setPledgeForm(p => ({ ...p, pledgeType: pt }))}
-                      className="py-1.5 text-xs font-bold rounded-lg transition"
-                      style={
-                        pledgeForm.pledgeType === pt
-                          ? { background: accentPrimary, color: '#ffffff' }
-                          : { color: 'var(--site-muted)' }
-                      }
-                    >
-                      {pt === 'monthly' ? 'Monthly Pledge' : 'One-Time Gift'}
-                    </button>
-                  ))}
+              {pledgeDone ? (
+                <div className="py-6 text-center space-y-2.5">
+                  <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
+                  <p className="font-bold">Thank you for your generous commitment!</p>
+                  {pledgeSummary && (
+                    <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{pledgeSummary}</p>
+                  )}
+                  <p className="text-xs" style={{ color: 'var(--site-muted)' }}>
+                    Your pledge has been recorded for {campaign.headline || campaign.title || campaign.name}.
+                  </p>
                 </div>
-
-                {pledgeForm.pledgeType === 'monthly' ? (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold mb-1">Monthly ($)</label>
-                      <input
-                        required
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={pledgeForm.monthlyAmount}
-                        onChange={e => setPledgeForm(p => ({ ...p, monthlyAmount: e.target.value }))}
-                        className="w-full px-3 py-2 text-sm border rounded-xl bg-transparent"
-                        style={{ borderColor: 'var(--site-border)' }}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold mb-1">Months</label>
-                      <select
-                        value={pledgeForm.durationMonths}
-                        onChange={e => setPledgeForm(p => ({ ...p, durationMonths: Number(e.target.value) }))}
-                        className="w-full px-3 py-2 text-sm border rounded-xl bg-transparent"
-                        style={{ borderColor: 'var(--site-border)' }}
+              ) : (
+                <form onSubmit={handleSubmitPledge} className="space-y-3">
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border" style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}>
+                    {(['monthly', 'one_time'] as const).map(pt => (
+                      <button
+                        key={pt}
+                        type="button"
+                        onClick={() => setPledgeForm(p => ({ ...p, pledgeType: pt }))}
+                        className="min-h-10 py-1.5 text-xs font-bold rounded-lg transition"
+                        style={
+                          pledgeForm.pledgeType === pt
+                            ? { background: accentPrimary, color: '#ffffff' }
+                            : { color: 'var(--site-muted)' }
+                        }
                       >
-                        {[6, 12, 18, 24, 36].map(m => (
-                          <option key={m} value={m}>{m} months</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="col-span-2 text-xs font-bold text-center py-1.5 rounded-lg" style={{ background: 'var(--site-surface-alt)' }}>
-                      Total Commitment: ${totalCommitment.toLocaleString()}
-                    </div>
+                        {pt === 'monthly' ? 'Monthly Pledge' : 'One-Time Gift'}
+                      </button>
+                    ))}
                   </div>
-                ) : (
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    step="1"
-                    placeholder="Total pledge amount ($) *"
-                    value={pledgeForm.amount}
-                    onChange={e => setPledgeForm(p => ({ ...p, amount: e.target.value }))}
-                    className="w-full px-3 py-2 text-sm border rounded-xl bg-transparent"
-                    style={{ borderColor: 'var(--site-border)' }}
-                  />
-                )}
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <input required placeholder="First name *" value={pledgeForm.firstName} onChange={e => setPledgeForm(p => ({ ...p, firstName: e.target.value }))} className="px-3 py-2 text-sm border rounded-xl bg-transparent" style={{ borderColor: 'var(--site-border)' }} />
-                  <input required placeholder="Last name *" value={pledgeForm.lastName} onChange={e => setPledgeForm(p => ({ ...p, lastName: e.target.value }))} className="px-3 py-2 text-sm border rounded-xl bg-transparent" style={{ borderColor: 'var(--site-border)' }} />
-                </div>
-                <input required type="email" placeholder="Email address *" value={pledgeForm.email} onChange={e => setPledgeForm(p => ({ ...p, email: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-xl bg-transparent" style={{ borderColor: 'var(--site-border)' }} />
-                <textarea rows={2} placeholder="Notes (optional)" value={pledgeForm.notes} onChange={e => setPledgeForm(p => ({ ...p, notes: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-xl bg-transparent" style={{ borderColor: 'var(--site-border)' }} />
-                {pledgeErr && <p className="text-xs text-red-500">{pledgeErr}</p>}
-                <button type="submit" disabled={pledgeSubmitting} className="w-full py-2.5 text-sm font-bold inline-flex items-center justify-center gap-2" style={{ background: accentPrimary, color: '#ffffff', borderRadius: 'var(--site-radius-btn)' }}>
-                  {pledgeSubmitting && <Loader2 size={14} className="animate-spin" />} Confirm Pledge
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
+                  {pledgeForm.pledgeType === 'monthly' ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">Monthly ($)</label>
+                        <input
+                          required
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={pledgeForm.monthlyAmount}
+                          onChange={e => setPledgeForm(p => ({ ...p, monthlyAmount: e.target.value }))}
+                          className="w-full px-3 py-2 text-base sm:text-sm border rounded-xl bg-transparent"
+                          style={{ borderColor: 'var(--site-border)' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">Months</label>
+                        <select
+                          value={pledgeForm.durationMonths}
+                          onChange={e => setPledgeForm(p => ({ ...p, durationMonths: Number(e.target.value) }))}
+                          className="w-full px-3 py-2 text-base sm:text-sm border rounded-xl bg-transparent"
+                          style={{ borderColor: 'var(--site-border)' }}
+                        >
+                          {[6, 12, 18, 24, 36].map(m => (
+                            <option key={m} value={m}>{m} months</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2 text-xs font-bold text-center py-1.5 rounded-lg" style={{ background: 'var(--site-surface-alt)' }}>
+                        Total Commitment: ${totalCommitment.toLocaleString()}
+                      </div>
+                    </div>
+                  ) : (
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      step="1"
+                      placeholder="Total pledge amount ($) *"
+                      value={pledgeForm.amount}
+                      onChange={e => setPledgeForm(p => ({ ...p, amount: e.target.value }))}
+                      className="w-full px-3 py-2 text-base sm:text-sm border rounded-xl bg-transparent"
+                      style={{ borderColor: 'var(--site-border)' }}
+                    />
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input required autoComplete="given-name" placeholder="First name *" value={pledgeForm.firstName} onChange={e => setPledgeForm(p => ({ ...p, firstName: e.target.value }))} className="w-full px-3 py-2 text-base sm:text-sm border rounded-xl bg-transparent" style={{ borderColor: 'var(--site-border)' }} />
+                    <input required autoComplete="family-name" placeholder="Last name *" value={pledgeForm.lastName} onChange={e => setPledgeForm(p => ({ ...p, lastName: e.target.value }))} className="w-full px-3 py-2 text-base sm:text-sm border rounded-xl bg-transparent" style={{ borderColor: 'var(--site-border)' }} />
+                  </div>
+                  <input required type="email" autoComplete="email" autoCorrect="off" autoCapitalize="none" placeholder="Email address *" value={pledgeForm.email} onChange={e => setPledgeForm(p => ({ ...p, email: e.target.value }))} className="w-full px-3 py-2 text-base sm:text-sm border rounded-xl bg-transparent" style={{ borderColor: 'var(--site-border)' }} />
+                  <textarea rows={2} placeholder="Notes (optional)" value={pledgeForm.notes} onChange={e => setPledgeForm(p => ({ ...p, notes: e.target.value }))} className="w-full px-3 py-2 text-base sm:text-sm border rounded-xl bg-transparent" style={{ borderColor: 'var(--site-border)' }} />
+                  {pledgeErr && <p className="text-xs text-red-500">{pledgeErr}</p>}
+                  <button type="submit" disabled={pledgeSubmitting} className="w-full min-h-11 py-2.5 text-sm font-bold inline-flex items-center justify-center gap-2" style={{ background: accentPrimary, color: '#ffffff', borderRadius: 'var(--site-radius-btn)' }}>
+                    {pledgeSubmitting && <Loader2 size={14} className="animate-spin" />} Confirm Pledge
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>,
+          document.body
+        ) : null)}
     </div>
   );
 };
@@ -3001,7 +3050,7 @@ export const NativeNewsletterBlock: React.FC<ToolBlockProps> = ({
 
   return (
     <div
-      className={`p-8 sm:p-12 max-w-3xl mx-auto text-center relative overflow-hidden isolate ${
+      className={`p-8 @site-sm/site:p-12 max-w-3xl mx-auto text-center relative overflow-hidden isolate ${
         hasSectionBg ? '' : 'border shadow-sm'
       }`}
       style={
@@ -3037,7 +3086,7 @@ export const NativeNewsletterBlock: React.FC<ToolBlockProps> = ({
         />
         {block.heading && (
           <h2
-            className="text-2xl sm:text-3xl font-bold mb-2"
+            className="text-2xl @site-sm/site:text-3xl font-bold mb-2"
             style={{
               ...sectionTitleStyle,
               color: bg ? (useLightText ? '#ffffff' : '#0f172a') : 'var(--site-text)',
@@ -3059,24 +3108,28 @@ export const NativeNewsletterBlock: React.FC<ToolBlockProps> = ({
             <CheckCircle2 size={18} /> You are subscribed! Watch your inbox for our next update.
           </p>
         ) : (
-          <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-3 max-w-xl mx-auto">
+          <form onSubmit={handleSubscribe} className="flex flex-col @site-sm/site:flex-row gap-3 max-w-xl mx-auto">
             <input
               type="text"
+              autoComplete="given-name"
               value={name}
               onChange={e => setName(e.target.value)}
               placeholder="First name"
-              className={`sm:w-40 px-4 py-2.5 text-sm border rounded-xl outline-none ${
+              className={`@site-sm/site:w-40 px-4 py-2.5 text-base @site-sm/site:text-sm border rounded-xl outline-none ${
                 useLightText ? 'bg-white/95 text-slate-900 placeholder:text-slate-500 border-white/40' : 'bg-transparent'
               }`}
               style={useLightText ? undefined : { borderColor: 'var(--site-border)' }}
             />
             <input
               type="email"
+              autoComplete="email"
+              autoCorrect="off"
+              autoCapitalize="none"
               required
               value={email}
               onChange={e => setEmail(e.target.value)}
               placeholder="Your email address"
-              className={`flex-1 px-4 py-2.5 text-sm border rounded-xl outline-none ${
+              className={`flex-1 px-4 py-2.5 text-base @site-sm/site:text-sm border rounded-xl outline-none ${
                 useLightText ? 'bg-white/95 text-slate-900 placeholder:text-slate-500 border-white/40' : 'bg-transparent'
               }`}
               style={useLightText ? undefined : { borderColor: 'var(--site-border)' }}
@@ -3156,7 +3209,7 @@ export const NativePhotoGalleryBlock: React.FC<ToolBlockProps> = ({
         </div>
       ) : (
         <div
-          className={galleryPhotoSize ? 'grid gap-3 items-start' : 'grid grid-cols-2 md:grid-cols-4 gap-3 items-start'}
+          className={galleryPhotoSize ? 'grid gap-3 items-start' : 'grid grid-cols-2 @site-md/site:grid-cols-4 gap-3 items-start'}
           style={
             galleryPhotoSize
               ? { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${galleryPhotoSize}px), 1fr))` }
@@ -3217,22 +3270,1192 @@ export const NativePhotoGalleryBlock: React.FC<ToolBlockProps> = ({
   );
 };
 
-// ── 8. Generosity / Online Giving Block ──────────────────────────────────────
+// ── 8. Generosity / Online Giving Block (6 Distinct Designs) ─────────────────
 export const NativeGivingBlock: React.FC<ToolBlockProps> = ({
   block,
   churchInfo,
+  onNavigate,
   editable,
   onRequestImagePicker,
 }) => {
-  const givingUrl = block.data?.givingUrl || churchInfo.givingUrl || '#';
+  const d = block.data || {};
+  const layout = String(d.layout || 'accent_banner');
+  const givingUrl = String(d.givingUrl || churchInfo.givingUrl || '#').trim() || '#';
+  const isExternalGiving = /^https?:\/\//i.test(givingUrl);
+  const useChurchCenterModal = Boolean(d.openInModal && isChurchCenterGivingUrl(givingUrl));
+  const ctaLabel = String(d.ctaLabel || 'Give Online').trim() || 'Give Online';
+  const secondaryNote = String(d.secondaryNote || '').trim();
+  const secondaryCtaLabel = String(d.secondaryCtaLabel || '').trim();
+  const secondaryCtaHref = String(d.secondaryCtaHref || '').trim();
+  const isExternalSecondary = /^https?:\/\//i.test(secondaryCtaHref);
+  const showTrustBadges = d.showTrustBadges !== false;
+  const reverse = Boolean(d.reverseColumns);
+
   const bg = getBlockBackgroundConfig(block);
   const hasCardBg = Boolean(bg && bg.placement === 'card');
   const hasSectionBg = Boolean(bg && bg.placement === 'section');
+  const useLightCardText = bg ? !bg.isLightOverlay : true;
+  const isDarkSectionSurface = Boolean(
+    (hasSectionBg && bg && !bg.isLightOverlay) || (!hasSectionBg && block.variant === 'dark')
+  );
+
+  // Load Church Center modal script when modal giving mode is active on a live site
+  useEffect(() => {
+    if (!useChurchCenterModal || editable) return;
+    if (typeof document === 'undefined') return;
+    if (!document.querySelector('script[src="https://js.churchcenter.com/modal/v1"]')) {
+      const s = document.createElement('script');
+      s.src = 'https://js.churchcenter.com/modal/v1';
+      s.async = true;
+      document.body.appendChild(s);
+    }
+  }, [useChurchCenterModal, editable]);
+
+  const formattedAddr = formatChurchGivingAddress(churchInfo?.address);
+  const effectiveMailAddr = String(d.mailAddress || '').trim() || formattedAddr;
+  const mailPayableTo = String(d.mailPayableTo || '').trim();
+  const serviceSummary = (churchInfo?.serviceTimes || [])
+    .slice(0, 2)
+    .map(t => `${t.day} · ${t.time}`)
+    .join(' | ');
+  const inPersonTitle = String(d.inPersonTitle || '').trim() || 'In Person';
+  const inPersonNote =
+    String(d.inPersonNote || '').trim() ||
+    (serviceSummary
+      ? `Give during any weekly worship service (${serviceSummary}) using offering baskets or lobby kiosks.`
+      : 'Drop your gift in the offering baskets or giving boxes during any weekend worship gathering.');
+  const textToGive = String(d.textToGive || '').trim();
+  const textToGiveNote =
+    String(d.textToGiveNote || '').trim() ||
+    'Fast, secure mobile giving right from your phone in seconds.';
+  const showInPerson = d.showInPerson !== false;
+  const showMail = d.showMail !== false && Boolean(effectiveMailAddr);
+
+  const customQuote = String(d.scriptureQuote || '').trim();
+  const customRef = String(d.scriptureRef || '').trim();
+  const showScripture =
+    typeof d.showScripture === 'boolean'
+      ? d.showScripture
+      : layout === 'editorial_scripture' || Boolean(customQuote);
+  const activeQuote = customQuote || (showScripture ? DEFAULT_GIVING_SCRIPTURE.quote : '');
+  const activeRef = customQuote ? customRef : showScripture ? DEFAULT_GIVING_SCRIPTURE.ref : '';
+
+  const highlights =
+    Array.isArray(d.highlights) && d.highlights.length > 0
+      ? d.highlights.filter(
+          (h: any) => h && (String(h.title || '').trim() || String(h.description || '').trim())
+        )
+      : DEFAULT_GIVING_HIGHLIGHTS;
+  const impactHeading = String(d.impactHeading || '').trim() || 'Where Your Generosity Goes';
+
+  const headingFontStyle: React.CSSProperties = {
+    fontFamily: 'var(--site-font-heading)',
+    textTransform: 'var(--site-heading-transform)' as any,
+    letterSpacing: 'var(--site-heading-tracking)',
+  };
+
+  const handleGivingClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (editable || givingUrl === '#') {
+      e.preventDefault();
+      return;
+    }
+    if (!useChurchCenterModal && !isExternalGiving && onNavigate && givingUrl.startsWith('/')) {
+      e.preventDefault();
+      onNavigate(givingUrl);
+    }
+  };
+
+  const handleSecondaryClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (editable || !secondaryCtaHref) {
+      e.preventDefault();
+      return;
+    }
+    if (!isExternalSecondary && onNavigate && secondaryCtaHref.startsWith('/')) {
+      e.preventDefault();
+      onNavigate(secondaryCtaHref);
+    }
+  };
+
+  const renderGiveButton = (opts?: {
+    inverted?: boolean;
+    fullWidth?: boolean;
+    size?: 'md' | 'lg';
+  }) => {
+    const inverted = Boolean(opts?.inverted);
+    const fullWidth = Boolean(opts?.fullWidth);
+    const padCls = opts?.size === 'md' ? 'px-6 py-3 text-sm' : 'px-8 py-3.5 text-sm';
+    return (
+      <a
+        href={givingUrl}
+        {...(!editable && useChurchCenterModal
+          ? { 'data-open-in-church-center-modal': 'true' }
+          : isExternalGiving
+          ? { target: '_blank', rel: 'noopener noreferrer' }
+          : {})}
+        onClick={handleGivingClick}
+        className={`inline-flex items-center justify-center gap-2 ${padCls} font-bold shadow-md hover:opacity-95 hover:scale-[1.01] transition ${
+          fullWidth ? 'w-full' : ''
+        }`}
+        style={
+          inverted
+            ? { background: '#ffffff', color: '#0f172a', borderRadius: 'var(--site-radius-btn)' }
+            : primaryBtnStyle
+        }
+      >
+        <Heart size={16} className="shrink-0" />
+        <span>{ctaLabel}</span>
+        {!useChurchCenterModal && isExternalGiving ? (
+          <ExternalLink size={14} className="shrink-0 opacity-80" />
+        ) : (
+          <ArrowRight size={14} className="shrink-0 opacity-80" />
+        )}
+      </a>
+    );
+  };
+
+  const renderSecondaryButton = (opts?: {
+    onDark?: boolean;
+    fullWidth?: boolean;
+    asLink?: boolean;
+  }) => {
+    if (!secondaryCtaLabel || !secondaryCtaHref) return null;
+    if (opts?.asLink) {
+      return (
+        <a
+          href={secondaryCtaHref}
+          target={isExternalSecondary ? '_blank' : undefined}
+          rel={isExternalSecondary ? 'noopener noreferrer' : undefined}
+          onClick={handleSecondaryClick}
+          className="inline-flex items-center gap-1.5 text-sm font-bold underline underline-offset-4 hover:opacity-80 transition"
+          style={{ color: opts?.onDark ? '#ffffff' : 'var(--site-primary)' }}
+        >
+          {secondaryCtaLabel}
+          {isExternalSecondary ? <ExternalLink size={13} /> : <ArrowRight size={13} />}
+        </a>
+      );
+    }
+    return (
+      <a
+        href={secondaryCtaHref}
+        target={isExternalSecondary ? '_blank' : undefined}
+        rel={isExternalSecondary ? 'noopener noreferrer' : undefined}
+        onClick={handleSecondaryClick}
+        className={`inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-bold border transition hover:opacity-90 ${
+          opts?.fullWidth ? 'w-full' : ''
+        }`}
+        style={
+          opts?.onDark
+            ? {
+                borderColor: 'rgba(255,255,255,0.45)',
+                color: '#ffffff',
+                background: 'rgba(255,255,255,0.08)',
+                borderRadius: 'var(--site-radius-btn)',
+              }
+            : {
+                borderColor: 'var(--site-border)',
+                color: 'var(--site-text)',
+                background: 'transparent',
+                borderRadius: 'var(--site-radius-btn)',
+              }
+        }
+      >
+        <span>{secondaryCtaLabel}</span>
+        {isExternalSecondary ? <ExternalLink size={14} /> : <ArrowRight size={14} />}
+      </a>
+    );
+  };
+
+  const photoActionBtn = editable && onRequestImagePicker && (
+    <button
+      type="button"
+      onClick={e => {
+        e.stopPropagation();
+        onRequestImagePicker(block.id, 'backgroundImageUrl');
+      }}
+      className="absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-xs opacity-0 group-hover:opacity-100 focus:opacity-100 transition"
+    >
+      <ImageIcon size={13} /> {bg ? 'Change Background Photo' : 'Add Background Photo'}
+    </button>
+  );
+
+  // ── Layout 2: Split Story & Elevated Give Card ─────────────────────────────
+  if (layout === 'split_story') {
+    const storyCol = (
+      <div className="@site-lg/site:col-span-7 space-y-5">
+        {block.eyebrow && (
+          <div className="inline-flex items-center gap-2.5">
+            <span
+              className="inline-block w-7 h-0.5 rounded-full"
+              style={{ background: 'var(--site-section-eyebrow, var(--site-primary))' }}
+            />
+            <p
+              className="text-xs font-bold uppercase tracking-[0.18em]"
+              style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+            >
+              {block.eyebrow}
+            </p>
+          </div>
+        )}
+        <h2
+          className="text-3xl @site-sm/site:text-5xl font-bold leading-[1.08]"
+          style={{ ...headingFontStyle, color: 'var(--site-section-fg, var(--site-text))' }}
+        >
+          {block.heading || 'Generosity Changes Things'}
+        </h2>
+        {block.subheading && (
+          <p
+            className="text-base @site-sm/site:text-lg leading-relaxed max-w-2xl"
+            style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+          >
+            {block.subheading}
+          </p>
+        )}
+
+        {activeQuote && (
+          <blockquote
+            className="pl-4 border-l-2 py-1 space-y-1.5 max-w-xl"
+            style={{
+              borderColor: isDarkSectionSurface ? 'var(--site-accent)' : 'var(--site-primary)',
+            }}
+          >
+            <p
+              className="text-sm @site-sm/site:text-base italic leading-relaxed"
+              style={{ color: 'var(--site-section-fg, var(--site-text))', opacity: 0.92 }}
+            >
+              &ldquo;{activeQuote}&rdquo;
+            </p>
+            {activeRef && (
+              <cite
+                className="block not-italic text-[11px] font-bold uppercase tracking-[0.16em]"
+                style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+              >
+                &mdash; {activeRef}
+              </cite>
+            )}
+          </blockquote>
+        )}
+
+        {showTrustBadges && (
+          <div className="flex flex-wrap gap-x-5 gap-y-2.5 pt-2">
+            {[
+              { icon: ShieldCheck, label: '256-bit Encrypted' },
+              { icon: RefreshCw, label: 'One-Time or Recurring' },
+              { icon: Receipt, label: 'Tax-Deductible Receipts' },
+            ].map(item => (
+              <div
+                key={item.label}
+                className="inline-flex items-center gap-2 text-xs font-semibold"
+                style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+              >
+                <item.icon
+                  size={15}
+                  style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                />
+                <span>{item.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+
+    const cardIsLightText = Boolean(hasCardBg && useLightCardText);
+    const giveCard = (
+      <div className="@site-lg/site:col-span-5">
+        <div
+          className="relative overflow-hidden isolate border shadow-md"
+          style={
+            hasCardBg
+              ? {
+                  borderColor: 'transparent',
+                  borderRadius: 'var(--site-radius-card)',
+                  color: cardIsLightText ? '#ffffff' : '#0f172a',
+                }
+              : cardStyle
+          }
+        >
+          {hasCardBg && bg && <BlockBackgroundLayers bg={bg} />}
+          {!hasCardBg && (
+            <div className="h-1.5 w-full" style={{ background: 'var(--site-primary)' }} />
+          )}
+          {photoActionBtn}
+          <div className="relative z-10 p-7 @site-sm/site:p-9 space-y-5">
+            <div className="flex items-center gap-3">
+              <div
+                className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                style={
+                  cardIsLightText
+                    ? { background: 'rgba(255,255,255,0.16)', color: '#ffffff' }
+                    : {
+                        background: 'color-mix(in srgb, var(--site-primary) 13%, transparent)',
+                        color: 'var(--site-primary)',
+                      }
+                }
+              >
+                <Heart size={20} />
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-[0.16em] opacity-75">
+                  Online Giving Portal
+                </div>
+                <div className="text-lg font-bold leading-snug" style={headingFontStyle}>
+                  Give Quickly &amp; Securely
+                </div>
+              </div>
+            </div>
+
+            <p className="text-sm leading-relaxed opacity-85">
+              {secondaryNote ||
+                'Make a one-time gift or set up automatic recurring generosity in under a minute.'}
+            </p>
+
+            <div className="space-y-2.5 pt-1">
+              {renderGiveButton({ inverted: cardIsLightText, fullWidth: true })}
+              {renderSecondaryButton({ onDark: cardIsLightText, fullWidth: true })}
+            </div>
+
+            {(textToGive || showMail) && (
+              <div
+                className="pt-4 border-t space-y-2 text-xs"
+                style={{
+                  borderColor: cardIsLightText ? 'rgba(255,255,255,0.2)' : 'var(--site-border)',
+                }}
+              >
+                {textToGive && (
+                  <div className="flex items-center gap-2 opacity-90">
+                    <Smartphone size={13} className="shrink-0 opacity-75" />
+                    <span className="font-semibold">{textToGive}</span>
+                  </div>
+                )}
+                {showMail && effectiveMailAddr && (
+                  <div className="flex items-start gap-2 opacity-80">
+                    <Mail size={13} className="shrink-0 mt-0.5 opacity-75" />
+                    <span>Mail: {effectiveMailAddr}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5 text-[11px] opacity-70 pt-1">
+              <Lock size={12} className="shrink-0" />
+              <span>Encrypted checkout · Instant email receipt</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="grid @site-lg/site:grid-cols-12 gap-8 @site-lg/site:gap-12 items-center relative">
+        {reverse ? (
+          <>
+            {giveCard}
+            {storyCol}
+          </>
+        ) : (
+          <>
+            {storyCol}
+            {giveCard}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // ── Layout 3: Ways to Give Multi-Card Grid ─────────────────────────────────
+  if (layout === 'ways_to_give') {
+    const wayCount =
+      1 + (showInPerson ? 1 : 0) + (textToGive ? 1 : 0) + (showMail ? 1 : 0);
+    const gridCls =
+      wayCount === 1
+        ? 'max-w-xl mx-auto'
+        : wayCount === 2
+        ? 'grid @site-md/site:grid-cols-2 gap-6'
+        : wayCount === 3
+        ? 'grid @site-md/site:grid-cols-3 gap-6'
+        : 'grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-5';
+
+    const onlineCardLight = hasCardBg ? useLightCardText : true;
+
+    return (
+      <div className="space-y-8">
+        <div className="max-w-2xl mx-auto text-center space-y-3">
+          {block.eyebrow && (
+            <p
+              className="text-xs font-bold uppercase tracking-[0.18em]"
+              style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+            >
+              {block.eyebrow}
+            </p>
+          )}
+          <h2
+            className="text-3xl @site-sm/site:text-5xl font-bold leading-tight"
+            style={{ ...headingFontStyle, color: 'var(--site-section-fg, var(--site-text))' }}
+          >
+            {block.heading || 'Ways to Give'}
+          </h2>
+          {block.subheading && (
+            <p
+              className="text-base @site-sm/site:text-lg leading-relaxed"
+              style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+            >
+              {block.subheading}
+            </p>
+          )}
+          {activeQuote && (
+            <p
+              className="text-sm italic pt-1 opacity-85"
+              style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+            >
+              &ldquo;{activeQuote}&rdquo; {activeRef ? `— ${activeRef}` : ''}
+            </p>
+          )}
+        </div>
+
+        <div className={gridCls}>
+          {/* Featured Card 1: Online Giving */}
+          <div
+            className="relative overflow-hidden isolate p-7 flex flex-col justify-between gap-6 shadow-md"
+            style={
+              hasCardBg
+                ? {
+                    borderRadius: 'var(--site-radius-card)',
+                    color: onlineCardLight ? '#ffffff' : '#0f172a',
+                  }
+                : {
+                    background: 'var(--site-primary)',
+                    color: 'var(--site-primary-fg)',
+                    borderRadius: 'var(--site-radius-card)',
+                  }
+            }
+          >
+            {hasCardBg && bg && <BlockBackgroundLayers bg={bg} />}
+            {photoActionBtn}
+            <div className="relative z-10 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div
+                  className="w-11 h-11 rounded-xl flex items-center justify-center"
+                  style={
+                    onlineCardLight
+                      ? { background: 'rgba(255,255,255,0.18)', color: '#ffffff' }
+                      : { background: 'rgba(15,23,42,0.08)', color: 'var(--site-primary)' }
+                  }
+                >
+                  <Heart size={20} />
+                </div>
+                <span
+                  className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-[0.14em]"
+                  style={
+                    onlineCardLight
+                      ? { background: 'rgba(255,255,255,0.18)', color: '#ffffff' }
+                      : { background: 'rgba(15,23,42,0.08)', color: '#0f172a' }
+                  }
+                >
+                  Fastest
+                </span>
+              </div>
+              <h3 className="text-xl font-bold" style={headingFontStyle}>
+                Online Giving
+              </h3>
+              <p className="text-sm leading-relaxed opacity-90">
+                {secondaryNote ||
+                  'Give a single gift or schedule recurring generosity quickly and securely online.'}
+              </p>
+            </div>
+            <div className="relative z-10 space-y-2.5">
+              {renderGiveButton({ inverted: onlineCardLight, fullWidth: true, size: 'md' })}
+              {secondaryCtaLabel && secondaryCtaHref && (
+                <div className="text-center pt-1">
+                  {renderSecondaryButton({ onDark: onlineCardLight, asLink: true })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card 2: In Person */}
+          {showInPerson && (
+            <div className="p-7 border flex flex-col justify-between gap-5" style={cardStyle}>
+              <div className="space-y-3.5">
+                <div
+                  className="w-11 h-11 rounded-xl flex items-center justify-center"
+                  style={{
+                    background: 'color-mix(in srgb, var(--site-primary) 12%, transparent)',
+                    color: 'var(--site-primary)',
+                  }}
+                >
+                  <Building2 size={20} />
+                </div>
+                <h3 className="text-xl font-bold" style={headingFontStyle}>
+                  {inPersonTitle}
+                </h3>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+                  {inPersonNote}
+                </p>
+              </div>
+              {serviceSummary && (
+                <div
+                  className="pt-3.5 border-t flex items-center gap-2 text-xs font-semibold"
+                  style={{ borderColor: 'var(--site-border)', color: 'var(--site-text)' }}
+                >
+                  <Clock size={14} className="shrink-0" style={{ color: 'var(--site-primary)' }} />
+                  <span>{serviceSummary}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Card 3: Text to Give */}
+          {textToGive && (
+            <div className="p-7 border flex flex-col justify-between gap-5" style={cardStyle}>
+              <div className="space-y-3.5">
+                <div
+                  className="w-11 h-11 rounded-xl flex items-center justify-center"
+                  style={{
+                    background: 'color-mix(in srgb, var(--site-primary) 12%, transparent)',
+                    color: 'var(--site-primary)',
+                  }}
+                >
+                  <Smartphone size={20} />
+                </div>
+                <h3 className="text-xl font-bold" style={headingFontStyle}>
+                  Text to Give
+                </h3>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+                  {textToGiveNote}
+                </p>
+              </div>
+              <div
+                className="px-3.5 py-2.5 rounded-xl font-mono text-xs font-bold text-center border"
+                style={{
+                  background: 'var(--site-surface-alt)',
+                  borderColor: 'var(--site-border)',
+                  color: 'var(--site-text)',
+                }}
+              >
+                {textToGive}
+              </div>
+            </div>
+          )}
+
+          {/* Card 4: By Mail */}
+          {showMail && effectiveMailAddr && (
+            <div className="p-7 border flex flex-col justify-between gap-5" style={cardStyle}>
+              <div className="space-y-3.5">
+                <div
+                  className="w-11 h-11 rounded-xl flex items-center justify-center"
+                  style={{
+                    background: 'color-mix(in srgb, var(--site-primary) 12%, transparent)',
+                    color: 'var(--site-primary)',
+                  }}
+                >
+                  <Mail size={20} />
+                </div>
+                <h3 className="text-xl font-bold" style={headingFontStyle}>
+                  By Mail
+                </h3>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+                  {mailPayableTo
+                    ? `Make checks payable to ${mailPayableTo} and send to our church office:`
+                    : 'Checks may be mailed directly to our church office at the address below:'}
+                </p>
+              </div>
+              <div
+                className="pt-3.5 border-t flex items-start gap-2 text-xs font-semibold leading-snug"
+                style={{ borderColor: 'var(--site-border)', color: 'var(--site-text)' }}
+              >
+                <MapPin
+                  size={14}
+                  className="shrink-0 mt-0.5"
+                  style={{ color: 'var(--site-primary)' }}
+                />
+                <span>{effectiveMailAddr}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {showTrustBadges && (
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-1 text-xs font-medium">
+            {[
+              { icon: ShieldCheck, text: 'Bank-level SSL encryption' },
+              { icon: RefreshCw, text: 'Flexible recurring schedules' },
+              { icon: Receipt, text: 'Annual tax-deductible statements' },
+            ].map(item => (
+              <span
+                key={item.text}
+                className="inline-flex items-center gap-1.5"
+                style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+              >
+                <item.icon
+                  size={14}
+                  style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                />
+                {item.text}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── Layout 4: Dark Spotlight Showcase ──────────────────────────────────────
+  if (layout === 'dark_spotlight') {
+    const spotlightLightText = bg ? !bg.isLightOverlay : true;
+    const spotlightFg = spotlightLightText ? 'var(--site-footer-fg, #ffffff)' : '#0f172a';
+    const glassPanelStyle: React.CSSProperties = spotlightLightText
+      ? {
+          background: 'rgba(255,255,255,0.07)',
+          borderColor: 'rgba(255,255,255,0.16)',
+          borderRadius: 'calc(var(--site-radius-card) * 0.85)',
+        }
+      : {
+          background: 'rgba(255,255,255,0.88)',
+          borderColor: 'rgba(15,23,42,0.12)',
+          borderRadius: 'calc(var(--site-radius-card) * 0.85)',
+        };
+
+    const copyCol = (
+      <div className="@site-lg/site:col-span-7 space-y-5">
+        {block.eyebrow && (
+          <span
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-extrabold uppercase tracking-[0.18em] border"
+            style={
+              spotlightLightText
+                ? {
+                    background: 'rgba(255,255,255,0.09)',
+                    borderColor: 'rgba(255,255,255,0.2)',
+                    color: '#ffffff',
+                  }
+                : {
+                    background: 'rgba(15,23,42,0.06)',
+                    borderColor: 'rgba(15,23,42,0.15)',
+                    color: 'var(--site-primary)',
+                  }
+            }
+          >
+            <Heart size={12} /> {block.eyebrow}
+          </span>
+        )}
+        <h2 className="text-3xl @site-sm/site:text-5xl font-bold leading-[1.06]" style={headingFontStyle}>
+          {block.heading || 'Generosity Changes Things'}
+        </h2>
+        {block.subheading && (
+          <p className="text-base @site-sm/site:text-lg leading-relaxed opacity-85 max-w-xl">
+            {block.subheading}
+          </p>
+        )}
+        {activeQuote && (
+          <blockquote
+            className="pl-4 border-l-2 py-0.5 space-y-1 max-w-xl"
+            style={{
+              borderColor: spotlightLightText
+                ? 'var(--site-accent, rgba(255,255,255,0.6))'
+                : 'var(--site-primary)',
+            }}
+          >
+            <p className="text-sm italic opacity-90 leading-relaxed">&ldquo;{activeQuote}&rdquo;</p>
+            {activeRef && (
+              <cite className="block not-italic text-[11px] font-bold uppercase tracking-[0.16em] opacity-75">
+                &mdash; {activeRef}
+              </cite>
+            )}
+          </blockquote>
+        )}
+        {(textToGive || (showMail && effectiveMailAddr)) && (
+          <div className="flex flex-wrap gap-x-5 gap-y-2 pt-2 text-xs opacity-80">
+            {textToGive && (
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Smartphone size={13} /> {textToGive}
+              </span>
+            )}
+            {showMail && effectiveMailAddr && (
+              <span className="inline-flex items-center gap-1.5">
+                <Mail size={13} /> {effectiveMailAddr}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    );
+
+    const actionCol = (
+      <div className="@site-lg/site:col-span-5">
+        <div
+          className="p-6 @site-sm/site:p-8 border backdrop-blur-md space-y-5"
+          style={glassPanelStyle}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-[0.16em] opacity-75">
+                Partner With Us
+              </div>
+              <div className="text-lg font-bold mt-0.5" style={headingFontStyle}>
+                Online Giving
+              </div>
+            </div>
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              style={
+                spotlightLightText
+                  ? { background: 'rgba(255,255,255,0.14)', color: '#ffffff' }
+                  : {
+                      background: 'color-mix(in srgb, var(--site-primary) 14%, transparent)',
+                      color: 'var(--site-primary)',
+                    }
+              }
+            >
+              <Lock size={17} />
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {renderGiveButton({ inverted: spotlightLightText, fullWidth: true })}
+            {renderSecondaryButton({ onDark: spotlightLightText, fullWidth: true })}
+          </div>
+
+          {showTrustBadges && (
+            <ul
+              className="space-y-2 pt-4 border-t text-xs opacity-85"
+              style={{
+                borderColor: spotlightLightText
+                  ? 'rgba(255,255,255,0.14)'
+                  : 'rgba(15,23,42,0.12)',
+              }}
+            >
+              <li className="flex items-center gap-2">
+                <ShieldCheck size={14} className="shrink-0 opacity-90" />
+                <span>Safe, 256-bit encrypted online portal</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <RefreshCw size={14} className="shrink-0 opacity-90" />
+                <span>Give once or set up recurring gifts</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Receipt size={14} className="shrink-0 opacity-90" />
+                <span>Instant tax-deductible giving receipt</span>
+              </li>
+            </ul>
+          )}
+
+          {secondaryNote && (
+            <p className="text-[11px] opacity-75 leading-relaxed">{secondaryNote}</p>
+          )}
+        </div>
+      </div>
+    );
+
+    return (
+      <div
+        className={`relative overflow-hidden isolate ${
+          hasSectionBg ? 'py-4' : 'p-8 @site-sm/site:p-12 @site-lg/site:p-14 shadow-xl'
+        }`}
+        style={
+          hasSectionBg
+            ? { background: 'transparent', color: spotlightFg }
+            : hasCardBg
+            ? { color: spotlightFg, borderRadius: 'var(--site-radius-card)' }
+            : {
+                background: 'var(--site-footer-bg)',
+                color: 'var(--site-footer-fg)',
+                borderRadius: 'var(--site-radius-card)',
+              }
+        }
+      >
+        {hasCardBg && bg && <BlockBackgroundLayers bg={bg} />}
+        {!hasCardBg && !hasSectionBg && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 12% 16%, color-mix(in srgb, var(--site-primary) 34%, transparent), transparent 56%)',
+            }}
+          />
+        )}
+        {photoActionBtn}
+        <div className="relative z-10 grid @site-lg/site:grid-cols-12 gap-8 @site-lg/site:gap-10 items-center">
+          {reverse ? (
+            <>
+              {actionCol}
+              {copyCol}
+            </>
+          ) : (
+            <>
+              {copyCol}
+              {actionCol}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Layout 5: Editorial & Scripture (Unboxed Hairline Typography) ──────────
+  if (layout === 'editorial_scripture') {
+    const edLightText = hasCardBg ? useLightCardText : isDarkSectionSurface;
+    const ruleColor = edLightText ? 'rgba(255,255,255,0.22)' : 'var(--site-border)';
+    const edHeadingColor = hasCardBg
+      ? edLightText
+        ? '#ffffff'
+        : '#0f172a'
+      : 'var(--site-section-fg, var(--site-text))';
+    const edMutedColor = hasCardBg
+      ? edLightText
+        ? 'rgba(255,255,255,0.84)'
+        : '#334155'
+      : 'var(--site-section-muted, var(--site-muted))';
+    const edEyebrowColor = hasCardBg
+      ? edLightText
+        ? 'rgba(255,255,255,0.9)'
+        : 'var(--site-primary)'
+      : 'var(--site-section-eyebrow, var(--site-primary))';
+
+    const mainCol = (
+      <div className="@site-lg/site:col-span-7 space-y-5">
+        {block.eyebrow && (
+          <p
+            className="text-xs font-bold uppercase tracking-[0.22em]"
+            style={{ color: edEyebrowColor }}
+          >
+            {block.eyebrow}
+          </p>
+        )}
+        <h2
+          className="text-3xl @site-sm/site:text-5xl font-bold leading-[1.06]"
+          style={{ ...headingFontStyle, color: edHeadingColor }}
+        >
+          {block.heading || 'Generosity Changes Things'}
+        </h2>
+        {block.subheading && (
+          <p className="text-base @site-sm/site:text-lg leading-relaxed max-w-2xl" style={{ color: edMutedColor }}>
+            {block.subheading}
+          </p>
+        )}
+        {activeQuote && (
+          <figure className="pt-4 space-y-3 max-w-2xl">
+            <div className="w-10 h-px" style={{ background: edEyebrowColor }} />
+            <blockquote
+              className="text-lg @site-sm/site:text-xl italic leading-relaxed"
+              style={{
+                fontFamily: 'var(--site-font-accent, var(--site-font-heading))',
+                color: edHeadingColor,
+              }}
+            >
+              &ldquo;{activeQuote}&rdquo;
+            </blockquote>
+            {activeRef && (
+              <figcaption
+                className="text-[11px] font-bold uppercase tracking-[0.18em]"
+                style={{ color: edEyebrowColor }}
+              >
+                &mdash; {activeRef}
+              </figcaption>
+            )}
+          </figure>
+        )}
+      </div>
+    );
+
+    const sideCol = (
+      <div
+        className={`@site-lg/site:col-span-5 flex flex-col justify-between gap-6 ${
+          reverse ? '@site-lg/site:border-r @site-lg/site:pr-10' : '@site-lg/site:border-l @site-lg/site:pl-10'
+        }`}
+        style={{ borderColor: ruleColor }}
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-3">
+            {renderGiveButton({ inverted: edLightText })}
+            {renderSecondaryButton({ onDark: edLightText })}
+          </div>
+          {secondaryNote && (
+            <p className="text-xs leading-relaxed" style={{ color: edMutedColor }}>
+              {secondaryNote}
+            </p>
+          )}
+        </div>
+
+        <dl className="divide-y text-sm" style={{ borderColor: ruleColor }}>
+          {showTrustBadges && (
+            <div className="py-3 flex items-baseline justify-between gap-4" style={{ borderColor: ruleColor }}>
+              <dt className="text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color: edEyebrowColor }}>
+                Online
+              </dt>
+              <dd className="text-right text-xs @site-sm/site:text-sm" style={{ color: edMutedColor }}>
+                Encrypted · One-time or recurring
+              </dd>
+            </div>
+          )}
+          {textToGive && (
+            <div className="py-3 flex items-baseline justify-between gap-4" style={{ borderColor: ruleColor }}>
+              <dt className="text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color: edEyebrowColor }}>
+                Text
+              </dt>
+              <dd className="text-right font-mono text-xs font-bold" style={{ color: edHeadingColor }}>
+                {textToGive}
+              </dd>
+            </div>
+          )}
+          {showInPerson && serviceSummary && (
+            <div className="py-3 flex items-baseline justify-between gap-4" style={{ borderColor: ruleColor }}>
+              <dt className="text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color: edEyebrowColor }}>
+                In Person
+              </dt>
+              <dd className="text-right text-xs @site-sm/site:text-sm" style={{ color: edMutedColor }}>
+                {serviceSummary}
+              </dd>
+            </div>
+          )}
+          {showMail && effectiveMailAddr && (
+            <div className="py-3 flex items-baseline justify-between gap-4" style={{ borderColor: ruleColor }}>
+              <dt className="text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color: edEyebrowColor }}>
+                By Mail
+              </dt>
+              <dd className="text-right text-xs @site-sm/site:text-sm" style={{ color: edMutedColor }}>
+                {effectiveMailAddr}
+              </dd>
+            </div>
+          )}
+        </dl>
+      </div>
+    );
+
+    if (hasCardBg && bg) {
+      return (
+        <div
+          className="relative overflow-hidden isolate p-8 @site-sm/site:p-12 shadow-sm"
+          style={{
+            borderRadius: 'var(--site-radius-card)',
+            color: edHeadingColor,
+          }}
+        >
+          <BlockBackgroundLayers bg={bg} />
+          {photoActionBtn}
+          <div className="relative z-10 grid @site-lg/site:grid-cols-12 gap-10 items-start">
+            {reverse ? (
+              <>
+                {sideCol}
+                {mainCol}
+              </>
+            ) : (
+              <>
+                {mainCol}
+                {sideCol}
+              </>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="relative py-10 @site-sm/site:py-12 border-y"
+        style={{ borderColor: ruleColor }}
+      >
+        {photoActionBtn}
+        <div className="grid @site-lg/site:grid-cols-12 gap-10 @site-lg/site:gap-12 items-start">
+          {reverse ? (
+            <>
+              {sideCol}
+              {mainCol}
+            </>
+          ) : (
+            <>
+              {mainCol}
+              {sideCol}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Layout 6: Bento Generosity Hub ─────────────────────────────────────────
+  if (layout === 'bento_impact') {
+    const heroTileLight = hasCardBg ? useLightCardText : true;
+
+    const heroTile = (
+      <div
+        className="@site-lg/site:col-span-7 relative overflow-hidden isolate p-8 @site-sm/site:p-10 flex flex-col justify-between gap-8 shadow-sm"
+        style={
+          hasCardBg
+            ? {
+                borderRadius: 'var(--site-radius-card)',
+                color: heroTileLight ? '#ffffff' : '#0f172a',
+              }
+            : {
+                background: 'var(--site-primary)',
+                color: 'var(--site-primary-fg)',
+                borderRadius: 'var(--site-radius-card)',
+              }
+        }
+      >
+        {hasCardBg && bg && <BlockBackgroundLayers bg={bg} />}
+        {!hasCardBg && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 88% 12%, rgba(255,255,255,0.18), transparent 52%)',
+            }}
+          />
+        )}
+        {photoActionBtn}
+        <div className="relative z-10 space-y-4">
+          <div className="flex items-center gap-3">
+            <span
+              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              style={
+                heroTileLight
+                  ? { background: 'rgba(255,255,255,0.18)', color: '#ffffff' }
+                  : { background: 'rgba(15,23,42,0.08)', color: 'var(--site-primary)' }
+              }
+            >
+              <Heart size={18} />
+            </span>
+            {block.eyebrow && (
+              <span className="text-xs font-extrabold uppercase tracking-[0.18em] opacity-90">
+                {block.eyebrow}
+              </span>
+            )}
+          </div>
+          <h2 className="text-3xl @site-sm/site:text-4xl @site-lg/site:text-5xl font-bold leading-[1.06]" style={headingFontStyle}>
+            {block.heading || 'Generosity Changes Things'}
+          </h2>
+          {block.subheading && (
+            <p className="text-base @site-sm/site:text-lg leading-relaxed opacity-90 max-w-xl">
+              {block.subheading}
+            </p>
+          )}
+          {activeQuote && (
+            <p className="text-sm italic opacity-85 pt-1 max-w-xl">
+              &ldquo;{activeQuote}&rdquo; {activeRef ? `— ${activeRef}` : ''}
+            </p>
+          )}
+        </div>
+
+        <div className="relative z-10 space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {renderGiveButton({ inverted: heroTileLight })}
+            {renderSecondaryButton({ onDark: heroTileLight })}
+          </div>
+          {secondaryNote && <p className="text-xs opacity-80">{secondaryNote}</p>}
+        </div>
+      </div>
+    );
+
+    const companionStack = (
+      <div className="@site-lg/site:col-span-5 flex flex-col gap-5">
+        {/* Impact Highlights Tile */}
+        <div className="p-6 @site-sm/site:p-7 border flex-1 space-y-4" style={cardStyle}>
+          <div
+            className="text-[11px] font-extrabold uppercase tracking-[0.16em]"
+            style={{ color: 'var(--site-primary)' }}
+          >
+            {impactHeading}
+          </div>
+          <div className="space-y-3.5">
+            {highlights.slice(0, 4).map((item: any, idx: number) => (
+              <div key={item.id || idx} className="flex items-start gap-3">
+                <span
+                  className="w-6 h-6 rounded-full text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5"
+                  style={{
+                    background: 'color-mix(in srgb, var(--site-primary) 13%, transparent)',
+                    color: 'var(--site-primary)',
+                  }}
+                >
+                  {String(idx + 1).padStart(2, '0')}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold leading-snug">{item.title}</div>
+                  {item.description && (
+                    <p className="text-xs leading-relaxed mt-0.5" style={{ color: 'var(--site-muted)' }}>
+                      {item.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Ways & Security Companion Tile */}
+        <div className="p-6 border space-y-3.5" style={cardStyle}>
+          {showTrustBadges && (
+            <div className="flex flex-wrap gap-2">
+              {[
+                { icon: ShieldCheck, label: 'Encrypted' },
+                { icon: RefreshCw, label: 'Recurring' },
+                { icon: Receipt, label: 'Tax-Deductible' },
+              ].map(badge => (
+                <span
+                  key={badge.label}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border"
+                  style={{
+                    background: 'var(--site-surface-alt)',
+                    borderColor: 'var(--site-border)',
+                    color: 'var(--site-text)',
+                  }}
+                >
+                  <badge.icon size={12} style={{ color: 'var(--site-primary)' }} />
+                  {badge.label}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-2 text-xs" style={{ color: 'var(--site-muted)' }}>
+            {textToGive && (
+              <div className="flex items-center gap-2 font-semibold" style={{ color: 'var(--site-text)' }}>
+                <Smartphone size={13} className="shrink-0" style={{ color: 'var(--site-primary)' }} />
+                <span>{textToGive}</span>
+              </div>
+            )}
+            {showInPerson && serviceSummary && (
+              <div className="flex items-center gap-2">
+                <Clock size={13} className="shrink-0" style={{ color: 'var(--site-primary)' }} />
+                <span>In Person: {serviceSummary}</span>
+              </div>
+            )}
+            {showMail && effectiveMailAddr && (
+              <div className="flex items-start gap-2">
+                <Mail size={13} className="shrink-0 mt-0.5" style={{ color: 'var(--site-primary)' }} />
+                <span>Mail: {effectiveMailAddr}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="grid @site-lg/site:grid-cols-12 gap-5 items-stretch">
+        {reverse ? (
+          <>
+            {companionStack}
+            {heroTile}
+          </>
+        ) : (
+          <>
+            {heroTile}
+            {companionStack}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // ── Layout 1 (Default): Classic Centered Accent Banner ─────────────────────
   const useLightText = bg ? !bg.isLightOverlay : true;
 
   return (
     <div
-      className={`p-8 sm:p-14 text-center relative overflow-hidden isolate ${hasSectionBg ? '' : 'shadow-sm'}`}
+      className={`p-8 @site-sm/site:p-14 text-center relative overflow-hidden isolate ${
+        hasSectionBg ? '' : 'shadow-sm'
+      }`}
       style={
         hasSectionBg
           ? {
@@ -3252,54 +4475,71 @@ export const NativeGivingBlock: React.FC<ToolBlockProps> = ({
       }
     >
       {hasCardBg && bg && <BlockBackgroundLayers bg={bg} />}
-      {editable && onRequestImagePicker && (
-        <button
-          type="button"
-          onClick={e => {
-            e.stopPropagation();
-            onRequestImagePicker(block.id, 'backgroundImageUrl');
+      {!hasCardBg && !hasSectionBg && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 82% 16%, rgba(255,255,255,0.16), transparent 54%)',
           }}
-          className="absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-xs opacity-0 group-hover:opacity-100 focus:opacity-100 transition"
-        >
-          <ImageIcon size={13} /> {bg ? 'Change Background Photo' : 'Add Background Photo'}
-        </button>
-      )}
-      <div className="relative z-10">
-        <Heart
-          size={32}
-          className="mx-auto mb-4 opacity-90"
-          style={bg && !useLightText ? { color: 'var(--site-primary)' } : undefined}
         />
+      )}
+      {photoActionBtn}
+      <div className="relative z-10">
+        <div
+          className="w-14 h-14 rounded-full mx-auto mb-5 flex items-center justify-center"
+          style={
+            useLightText
+              ? { background: 'rgba(255,255,255,0.16)', color: '#ffffff' }
+              : {
+                  background: 'color-mix(in srgb, var(--site-primary) 12%, transparent)',
+                  color: 'var(--site-primary)',
+                }
+          }
+        >
+          <Heart size={26} />
+        </div>
         {block.eyebrow && (
-          <p className="text-xs font-bold uppercase tracking-[0.18em] opacity-85 mb-2">{block.eyebrow}</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] opacity-85 mb-2">
+            {block.eyebrow}
+          </p>
         )}
         <h2
-          className="text-3xl sm:text-5xl font-bold mb-4"
-          style={{
-            fontFamily: 'var(--site-font-heading)',
-            textTransform: 'var(--site-heading-transform)' as any,
-            letterSpacing: 'var(--site-heading-tracking)',
-          }}
+          className="text-3xl @site-sm/site:text-5xl font-bold mb-4"
+          style={headingFontStyle}
         >
           {block.heading || 'Generosity Changes Things'}
         </h2>
         {block.subheading && (
-          <p className="max-w-2xl mx-auto text-base sm:text-lg opacity-90 mb-7">{block.subheading}</p>
+          <p className="max-w-2xl mx-auto text-base @site-sm/site:text-lg opacity-90 mb-7">
+            {block.subheading}
+          </p>
         )}
-        <a
-          href={givingUrl}
-          target={givingUrl.startsWith('http') ? '_blank' : undefined}
-          rel={givingUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
-          className="inline-flex items-center gap-2 px-8 py-3.5 text-sm font-bold shadow-lg hover:scale-[1.02] transition"
-          style={
-            useLightText
-              ? { background: '#ffffff', color: '#0f172a', borderRadius: 'var(--site-radius-btn)' }
-              : primaryBtnStyle
-          }
-        >
-          <Heart size={16} /> {block.data?.ctaLabel || 'Give Online'}
-        </a>
-        {block.data?.secondaryNote && <p className="mt-4 text-xs opacity-80">{block.data.secondaryNote}</p>}
+        {activeQuote && (
+          <p className="max-w-xl mx-auto text-sm italic opacity-85 mb-6">
+            &ldquo;{activeQuote}&rdquo; {activeRef ? `— ${activeRef}` : ''}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {renderGiveButton({ inverted: useLightText })}
+          {renderSecondaryButton({ onDark: useLightText })}
+        </div>
+        {secondaryNote && <p className="mt-4 text-xs opacity-80">{secondaryNote}</p>}
+        {textToGive && (
+          <div className="mt-4">
+            <span
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold"
+              style={
+                useLightText
+                  ? { background: 'rgba(255,255,255,0.14)', color: '#ffffff' }
+                  : { background: 'rgba(15,23,42,0.08)', color: '#0f172a' }
+              }
+            >
+              <Smartphone size={13} /> {textToGive}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -3487,7 +4727,7 @@ export const NativeCustomHtmlBlock: React.FC<ToolBlockProps> = ({
     <div className={widthClass}>
       {hasHeading && <SectionHeading block={block} onNavigate={onNavigate} />}
       <div
-        className={framed ? 'border shadow-sm overflow-hidden p-4 sm:p-6' : 'overflow-hidden'}
+        className={framed ? 'border shadow-sm overflow-hidden p-4 @site-sm/site:p-6' : 'overflow-hidden'}
         style={framed ? cardStyle : undefined}
       >
         {editable && (

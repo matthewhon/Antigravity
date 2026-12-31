@@ -10,6 +10,7 @@
  *   5. Typography & Palette Personality (including mixed display/script/serif accents)
  */
 import type {
+  GivingSectionLayout,
   MinistriesListLayout,
   ServiceTimesMapLayout,
   SiteBlock,
@@ -18,6 +19,45 @@ import type {
   SiteColorOverrides,
   SiteThemeId,
 } from '../types/siteBuilder';
+
+export interface GivingSectionLayoutOption {
+  id: GivingSectionLayout;
+  label: string;
+  description: string;
+}
+
+export const GIVING_SECTION_LAYOUTS: GivingSectionLayoutOption[] = [
+  {
+    id: 'accent_banner',
+    label: 'Classic Banner',
+    description: 'Centered bold generosity banner',
+  },
+  {
+    id: 'split_story',
+    label: 'Split Story',
+    description: 'Story & verse beside elevated give card',
+  },
+  {
+    id: 'ways_to_give',
+    label: 'Ways to Give',
+    description: 'Multi-card grid for online, in-person, text & mail',
+  },
+  {
+    id: 'dark_spotlight',
+    label: 'Dark Spotlight',
+    description: 'High-contrast dark band with glass action panel',
+  },
+  {
+    id: 'editorial_scripture',
+    label: 'Editorial & Verse',
+    description: 'Airy hairline layout with Scripture pull-quote',
+  },
+  {
+    id: 'bento_impact',
+    label: 'Bento Hub',
+    description: 'Modular give tile with impact & giving details',
+  },
+];
 
 export interface ServiceTimesMapLayoutOption {
   id: ServiceTimesMapLayout;
@@ -1405,6 +1445,60 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
     }),
   },
   {
+    type: 'button_links',
+    category: 'content',
+    label: 'Buttons & Custom Text',
+    description: 'Mobile-friendly action buttons and/or custom text — ideal for mobile sites, QR link hubs, or quick actions.',
+    createDefault: () => ({
+      id: makeId('btns'),
+      type: 'button_links',
+      visible: true,
+      eyebrow: '',
+      heading: 'Quick Links',
+      subheading: '',
+      variant: 'default',
+      data: {
+        body: '',
+        textPosition: 'above',
+        layout: 'stack',
+        buttonSize: 'comfortable',
+        align: 'center',
+        containerWidth: 'mobile',
+        padding: 'compact',
+        showArrows: true,
+        buttons: [
+          {
+            id: makeId('btn'),
+            label: 'Plan a Visit',
+            subtitle: 'Service times & directions',
+            href: '/visit',
+            icon: '👋',
+            style: 'primary',
+            openInNewTab: false,
+          },
+          {
+            id: makeId('btn'),
+            label: 'Upcoming Events',
+            subtitle: 'See what is happening this week',
+            href: '/events',
+            icon: '📅',
+            style: 'card',
+            openInNewTab: false,
+          },
+          {
+            id: makeId('btn'),
+            label: 'Watch Sermons',
+            subtitle: 'Latest Sunday messages',
+            href: '/sermons',
+            icon: '🎥',
+            style: 'card',
+            openInNewTab: false,
+          },
+        ],
+      },
+    }),
+  },
+  {
     type: 'rich_text',
     category: 'content',
     label: 'Rich Text Section',
@@ -1874,7 +1968,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
     category: 'barnabas_tool',
     toolGroup: 'giving',
     label: 'Online Giving Section',
-    description: 'Generosity section linked to your Church Center or online giving portal.',
+    description: 'Generosity section with 6 designs (Classic Banner, Split Story, Ways to Give, Dark Spotlight, Editorial & Verse, Bento Hub).',
     createDefault: () => ({
       id: makeId('tgiving'),
       type: 'tool_giving',
@@ -1884,9 +1978,11 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'Thank you for partnering with us to share the gospel and serve our community.',
       variant: 'accent',
       data: {
+        layout: 'accent_banner',
         ctaLabel: 'Give Online',
         givingUrl: '',
         secondaryNote: 'Safe, secure online giving. One-time or recurring gifts.',
+        showTrustBadges: true,
       },
     }),
   },

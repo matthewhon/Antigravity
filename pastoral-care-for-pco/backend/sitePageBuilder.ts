@@ -94,7 +94,7 @@ AVAILABLE LIVE BARNABAS WEBSITE TOOL WIDGETS (24):
 - "tool_newsletter": data { widgetId?: string, buttonLabel: string }
 - "tool_photo_gallery": data { albumId?: string, galleryToken?: string, maxPhotos: number }
 - "tool_photo_upload": data { albumId?: string, uploadToken?: string }
-- "tool_giving": data { ctaLabel: string, givingUrl?: string, secondaryNote?: string }
+- "tool_giving": data { layout: "accent_banner"|"split_story"|"ways_to_give"|"dark_spotlight"|"editorial_scripture"|"bento_impact", ctaLabel: string, givingUrl?: string, secondaryNote?: string, secondaryCtaLabel?: string, secondaryCtaHref?: string, scriptureQuote?: string, scriptureRef?: string, textToGive?: string, showTrustBadges?: boolean, showInPerson?: boolean, showMail?: boolean }
 - "tool_custom_html": data { html: string, renderMode: "sandboxed", containerWidth: "contained"|"narrow"|"full", height: number, autoHeight: boolean, label: string }
 
 RULES:
@@ -611,6 +611,18 @@ export function normalizeAiGeneratedPage(params: {
         d.source = tools.featuredEvent.eventSource;
       }
     } else if (toolType === 'tool_giving') {
+      if (
+        ![
+          'accent_banner',
+          'split_story',
+          'ways_to_give',
+          'dark_spotlight',
+          'editorial_scripture',
+          'bento_impact',
+        ].includes(String(d.layout || ''))
+      ) {
+        d.layout = 'accent_banner';
+      }
       if (!d.givingUrl || !/^https?:\/\//i.test(String(d.givingUrl))) {
         d.givingUrl = extractedHints.givingUrl || '';
       }
@@ -730,6 +742,29 @@ export function normalizeAiGeneratedPage(params: {
         subheading: 'Have a question or want to get involved? Reach out to our team anytime.',
         variant: 'accent',
         data: { primaryCta: { label: 'Contact Us', href: '/contact', style: 'primary' } },
+      });
+    } else if (pref === 'button_links') {
+      hydratedBlocks.push({
+        id: `btns_${crypto.randomBytes(4).toString('hex')}`,
+        type: 'button_links',
+        visible: true,
+        heading: title.split('|')[0].trim(),
+        variant,
+        data: {
+          body: metaDescription,
+          textPosition: 'above',
+          layout: 'stack',
+          buttonSize: 'comfortable',
+          align: 'center',
+          containerWidth: 'mobile',
+          padding: 'compact',
+          showArrows: true,
+          buttons: [
+            { id: 'btn_1', label: 'Plan a Visit', href: '/visit', icon: '👋', style: 'primary', openInNewTab: false },
+            { id: 'btn_2', label: 'Upcoming Events', href: '/events', icon: '📅', style: 'card', openInNewTab: false },
+            { id: 'btn_3', label: 'Contact Us', href: '/contact', icon: '✉️', style: 'outline', openInNewTab: false },
+          ],
+        },
       });
     } else if (pref === 'split_feature') {
       hydratedBlocks.push({

@@ -114,7 +114,7 @@ const SectionHeading: React.FC<{
   onNavigate?: (href: string) => void;
   editable?: boolean;
 }> = ({ block, viewAllHref, viewAllLabel = 'View all', onNavigate, editable }) => (
-  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+  <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-end justify-between gap-4 mb-8">
     <div className="max-w-2xl">
       {block.eyebrow && (
         <p
@@ -125,7 +125,7 @@ const SectionHeading: React.FC<{
         </p>
       )}
       {block.heading && (
-        <h2 className="text-3xl sm:text-4xl font-bold leading-tight" style={sectionTitleStyle}>
+        <h2 className="text-3xl @site-sm/site:text-4xl font-bold leading-tight" style={sectionTitleStyle}>
           {block.heading}
         </h2>
       )}
@@ -254,7 +254,7 @@ const YoutubePlayerDialog: React.FC<{
                 type="button"
                 onClick={onPrev}
                 aria-label="Previous video"
-                className="p-1.5 rounded-lg hover:bg-black/10 transition"
+                className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10 transition"
               >
                 <ChevronLeft size={18} />
               </button>
@@ -264,7 +264,7 @@ const YoutubePlayerDialog: React.FC<{
                 type="button"
                 onClick={onNext}
                 aria-label="Next video"
-                className="p-1.5 rounded-lg hover:bg-black/10 transition"
+                className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10 transition"
               >
                 <ChevronRight size={18} />
               </button>
@@ -274,7 +274,7 @@ const YoutubePlayerDialog: React.FC<{
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Open on YouTube"
-              className="p-1.5 rounded-lg hover:bg-black/10 transition"
+              className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10 transition"
               title="Open on YouTube"
             >
               <ExternalLink size={16} />
@@ -283,7 +283,7 @@ const YoutubePlayerDialog: React.FC<{
               type="button"
               onClick={() => dialogRef.current?.close()}
               aria-label="Close video player"
-              className="p-1.5 rounded-lg hover:bg-black/10 transition"
+              className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10 transition"
             >
               <X size={20} />
             </button>
@@ -384,7 +384,7 @@ export const NativeSermonsBlock: React.FC<YoutubeBlockProps> = ({
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 placeholder="Search messages by title, speaker, or scripture..."
-                className="w-full pl-10 pr-4 py-2.5 text-sm border outline-none"
+                className="w-full pl-10 pr-4 py-2.5 text-base @site-sm/site:text-sm border outline-none"
                 style={cardStyle}
               />
             </div>
@@ -447,8 +447,8 @@ export const NativeSermonsBlock: React.FC<YoutubeBlockProps> = ({
         </div>
       ) : layout === 'latest_single' && featured ? (
         /* Minimal Single Latest Sermon Spotlight (ideal for clean Homepages) */
-        <div className="grid lg:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
-          <div className="lg:col-span-7 relative aspect-video bg-black overflow-hidden">
+        <div className="grid @site-lg/site:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
+          <div className="@site-lg/site:col-span-7 relative aspect-video bg-black overflow-hidden">
             {playingInlineId === featured.videoId ? (
               <iframe
                 src={buildEmbedUrl(featured.videoId, true)}
@@ -485,14 +485,14 @@ export const NativeSermonsBlock: React.FC<YoutubeBlockProps> = ({
               </button>
             )}
           </div>
-          <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center">
+          <div className="@site-lg/site:col-span-5 p-6 @site-sm/site:p-8 flex flex-col justify-center">
             <span
               className="text-xs font-bold uppercase tracking-wider mb-2"
               style={{ color: 'var(--site-primary)' }}
             >
               {featured.series || 'Most Recent Sermon'}
             </span>
-            <h3 className="text-2xl sm:text-3xl font-bold leading-snug mb-3" style={sectionTitleStyle}>
+            <h3 className="text-2xl @site-sm/site:text-3xl font-bold leading-snug mb-3" style={sectionTitleStyle}>
               {featured.title}
             </h3>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mb-4" style={{ color: 'var(--site-muted)' }}>
@@ -541,11 +541,11 @@ export const NativeSermonsBlock: React.FC<YoutubeBlockProps> = ({
           {/* Featured Latest Sermon Banner (for featured_grid) */}
           {layout === 'featured_grid' && featured && (
             <div
-              className="grid lg:grid-cols-12 overflow-hidden border shadow-sm cursor-pointer group"
+              className="grid @site-lg/site:grid-cols-12 overflow-hidden border shadow-sm cursor-pointer group"
               style={cardStyle}
               onClick={() => setActiveVideo(featured)}
             >
-              <div className="lg:col-span-7 relative aspect-video bg-black overflow-hidden">
+              <div className="@site-lg/site:col-span-7 relative aspect-video bg-black overflow-hidden">
                 <img
                   src={featured.thumbnailUrl}
                   alt={featured.title}
@@ -565,7 +565,7 @@ export const NativeSermonsBlock: React.FC<YoutubeBlockProps> = ({
                   </span>
                 )}
               </div>
-              <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center">
+              <div className="@site-lg/site:col-span-5 p-6 @site-sm/site:p-8 flex flex-col justify-center">
                 <span className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--site-primary)' }}>
                   {featured.series || 'Latest Message'}
                 </span>
@@ -599,7 +599,7 @@ export const NativeSermonsBlock: React.FC<YoutubeBlockProps> = ({
 
           {/* Sermon Cards Grid */}
           {rest.length > 0 && (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6">
               {rest.map(sermon => (
                 <article
                   key={sermon.id}
@@ -807,7 +807,7 @@ export const NativeYoutubeFeaturedBlock: React.FC<YoutubeBlockProps> = ({
         <SectionHeading block={block} />
         <div className="overflow-hidden border shadow-md" style={cardStyle}>
           {renderVideoBox()}
-          <div className="p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="p-6 @site-sm/site:p-8 flex flex-col @site-md/site:flex-row @site-md/site:items-center justify-between gap-6">
             <div className="max-w-2xl">
               <span
                 className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full mb-2.5"
@@ -868,9 +868,9 @@ export const NativeYoutubeFeaturedBlock: React.FC<YoutubeBlockProps> = ({
   return (
     <div>
       <SectionHeading block={block} />
-      <div className="grid lg:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
-        <div className="lg:col-span-7">{renderVideoBox()}</div>
-        <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center">
+      <div className="grid @site-lg/site:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
+        <div className="@site-lg/site:col-span-7">{renderVideoBox()}</div>
+        <div className="@site-lg/site:col-span-5 p-6 @site-sm/site:p-8 flex flex-col justify-center">
           <span
             className="self-start inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full mb-3"
             style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}
@@ -936,7 +936,7 @@ export const NativeYoutubeShortsBlock: React.FC<YoutubeBlockProps> = ({
       onClick={() => setActiveIndex(idx)}
       aria-label={`Play Short: ${short.title}`}
       className={`relative aspect-[9/16] overflow-hidden border text-left group shadow-sm hover:shadow-md transition ${
-        isRail ? 'w-[185px] sm:w-[215px] shrink-0 snap-start' : 'w-full'
+        isRail ? 'w-[185px] @site-sm/site:w-[215px] shrink-0 snap-start' : 'w-full'
       }`}
       style={{
         borderRadius: 'var(--site-radius-card)',
@@ -980,7 +980,7 @@ export const NativeYoutubeShortsBlock: React.FC<YoutubeBlockProps> = ({
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+      <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-end justify-between gap-4 mb-6">
         <div className="max-w-2xl">
           {block.eyebrow && (
             <p className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-primary)' }}>
@@ -988,7 +988,7 @@ export const NativeYoutubeShortsBlock: React.FC<YoutubeBlockProps> = ({
             </p>
           )}
           {block.heading && (
-            <h2 className="text-3xl sm:text-4xl font-bold leading-tight" style={sectionTitleStyle}>
+            <h2 className="text-3xl @site-sm/site:text-4xl font-bold leading-tight" style={sectionTitleStyle}>
               {block.heading}
             </h2>
           )}
@@ -1000,7 +1000,7 @@ export const NativeYoutubeShortsBlock: React.FC<YoutubeBlockProps> = ({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {layout === 'horizontal_rail' && shorts.length > 2 && (
-            <div className="hidden sm:flex items-center gap-1.5 mr-1">
+            <div className="hidden @site-sm/site:flex items-center gap-1.5 mr-1">
               <button
                 type="button"
                 onClick={() => scrollRail(-1)}
@@ -1052,7 +1052,7 @@ export const NativeYoutubeShortsBlock: React.FC<YoutubeBlockProps> = ({
           </p>
         </div>
       ) : layout === 'portrait_grid' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+        <div className="grid grid-cols-2 @site-sm/site:grid-cols-3 @site-lg/site:grid-cols-4 gap-4 @site-sm/site:gap-5">
           {shorts.map((s, idx) => renderShortCard(s, idx, false))}
         </div>
       ) : (
@@ -1222,9 +1222,9 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
             </p>
           </div>
         ) : (
-          <div className="grid lg:grid-cols-12 gap-6 items-start">
+          <div className="grid @site-lg/site:grid-cols-12 gap-6 items-start">
             {/* Main Player Column */}
-            <div className="lg:col-span-8 overflow-hidden border shadow-sm" style={cardStyle}>
+            <div className="@site-lg/site:col-span-8 overflow-hidden border shadow-sm" style={cardStyle}>
               <div className="relative aspect-video bg-black">
                 {singleAutoplay ? (
                   <iframe
@@ -1261,7 +1261,7 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
                   </button>
                 )}
               </div>
-              <div className="p-5 sm:p-6">
+              <div className="p-5 @site-sm/site:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
                     {pl.title}
@@ -1276,7 +1276,7 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
                     Open playlist on YouTube <ExternalLink size={12} />
                   </a>
                 </div>
-                <h3 className="text-xl sm:text-2xl font-bold mb-1.5" style={sectionTitleStyle}>
+                <h3 className="text-xl @site-sm/site:text-2xl font-bold mb-1.5" style={sectionTitleStyle}>
                   {activeEp.title}
                 </h3>
                 <p className="text-xs mb-3" style={{ color: 'var(--site-muted)' }}>
@@ -1293,7 +1293,7 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
             </div>
 
             {/* Up Next Episode Queue */}
-            <div className="lg:col-span-4 border overflow-hidden shadow-sm flex flex-col max-h-[560px]" style={cardStyle}>
+            <div className="@site-lg/site:col-span-4 border overflow-hidden shadow-sm flex flex-col max-h-[560px]" style={cardStyle}>
               <div
                 className="px-4 py-3.5 border-b flex items-center justify-between"
                 style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}
@@ -1429,7 +1429,7 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
         {activePl && (
           <div role="tabpanel" aria-labelledby={`${tabBaseId}-tab-${activePl.playlistId}`}>
             {(showDescription && activePl.description) || activePl.pageEnabled ? (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+              <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-3 mb-5">
                 {showDescription && activePl.description ? (
                   <p className="text-sm max-w-2xl" style={{ color: 'var(--site-muted)' }}>
                     {activePl.description}
@@ -1459,7 +1459,7 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
               </div>
             ) : null}
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6">
               {activeVideos.map(v => (
                 <article
                   key={v.videoId}
@@ -1524,7 +1524,7 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
                 <div className="flex items-end justify-between gap-4 mb-4">
                   <div>
                     <div className="flex items-center gap-2.5">
-                      <h3 className="text-xl sm:text-2xl font-bold" style={sectionTitleStyle}>
+                      <h3 className="text-xl @site-sm/site:text-2xl font-bold" style={sectionTitleStyle}>
                         {pl.title}
                       </h3>
                       {showVideoCount && (
@@ -1556,7 +1556,7 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
                   {videos.map(v => (
                     <article
                       key={v.videoId}
-                      className="w-[275px] sm:w-[300px] shrink-0 snap-start overflow-hidden border group hover:shadow-md transition flex flex-col"
+                      className="w-[275px] @site-sm/site:w-[300px] shrink-0 snap-start overflow-hidden border group hover:shadow-md transition flex flex-col"
                       style={cardStyle}
                     >
                       <button
@@ -1612,7 +1612,7 @@ export const NativeYoutubePlaylistsBlock: React.FC<YoutubeBlockProps> = ({
   return (
     <div>
       <SectionHeading block={block} />
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6">
         {playlists.map(pl => {
           const videos = getVideosForPlaylist(pl);
           const cover = pl.thumbnailUrl || videos[0]?.thumbnailUrl;
@@ -1721,7 +1721,7 @@ function renderPlaylistModal(
             type="button"
             onClick={() => dialogRef.current?.close()}
             aria-label="Close playlist viewer"
-            className="p-1.5 rounded-lg hover:bg-black/10 transition"
+            className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-black/10 transition shrink-0"
           >
             <X size={20} />
           </button>
@@ -2033,7 +2033,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
               </div>
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-black/15 flex items-center justify-center">
-              <span className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-red-600 text-white flex items-center justify-center shadow-2xl group-hover:scale-110 transition">
+              <span className="w-16 h-16 @site-sm/site:w-20 @site-sm/site:h-20 rounded-full bg-red-600 text-white flex items-center justify-center shadow-2xl group-hover:scale-110 transition">
                 <Play size={30} fill="currentColor" className="ml-1" aria-hidden="true" />
               </span>
             </div>
@@ -2058,7 +2058,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
             onClick={e => handleLinkClick(e, cfg.actionCtaHref)}
             target={cfg.actionCtaHref.startsWith('http') ? '_blank' : undefined}
             rel={cfg.actionCtaHref.startsWith('http') ? 'noopener noreferrer' : undefined}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold hover:opacity-90 transition min-h-[36px]"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs @site-sm/site:text-sm font-bold hover:opacity-90 transition min-h-[36px]"
             style={primaryBtnStyle}
           >
             {cfg.actionCtaLabel} <ArrowRight size={14} aria-hidden="true" />
@@ -2072,7 +2072,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
             }}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold border hover:opacity-80 transition min-h-[36px]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs @site-sm/site:text-sm font-semibold border hover:opacity-80 transition min-h-[36px]"
             style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
           >
             <MessageSquare size={14} aria-hidden="true" /> Live Chat
@@ -2086,7 +2086,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
             }}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold border hover:opacity-80 transition min-h-[36px]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs @site-sm/site:text-sm font-semibold border hover:opacity-80 transition min-h-[36px]"
             style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-btn)' }}
           >
             Watch on YouTube <ExternalLink size={13} aria-hidden="true" />
@@ -2110,9 +2110,9 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
         )}
 
         {cfg.layout === 'split_live' ? (
-          <div className="grid lg:grid-cols-12 overflow-hidden border shadow-md" style={cardStyle}>
-            <div className="lg:col-span-7 bg-black">{renderLivePlayerSurface()}</div>
-            <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center gap-4">
+          <div className="grid @site-lg/site:grid-cols-12 overflow-hidden border shadow-md" style={cardStyle}>
+            <div className="@site-lg/site:col-span-7 bg-black">{renderLivePlayerSurface()}</div>
+            <div className="@site-lg/site:col-span-5 p-6 @site-sm/site:p-8 flex flex-col justify-center gap-4">
               <div className="flex flex-wrap items-center gap-2.5">
                 {renderLivePill()}
                 {viewers !== null && (
@@ -2121,7 +2121,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
                   </span>
                 )}
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold leading-tight" style={sectionTitleStyle}>
+              <h2 className="text-2xl @site-sm/site:text-3xl font-bold leading-tight" style={sectionTitleStyle}>
                 {activeTitle}
               </h2>
               {block.subheading && (
@@ -2140,7 +2140,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
             >
               <div className="flex flex-wrap items-center gap-3 min-w-0">
                 {renderLivePill()}
-                <h2 className="text-lg sm:text-xl font-bold truncate" style={sectionTitleStyle}>
+                <h2 className="text-lg @site-sm/site:text-xl font-bold truncate" style={sectionTitleStyle}>
                   {activeTitle}
                 </h2>
                 {viewers !== null && (
@@ -2151,10 +2151,10 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
               </div>
               {renderActionLinks()}
             </div>
-            <div className="grid lg:grid-cols-12">
-              <div className="lg:col-span-8 bg-black">{renderLivePlayerSurface()}</div>
+            <div className="grid @site-lg/site:grid-cols-12">
+              <div className="@site-lg/site:col-span-8 bg-black">{renderLivePlayerSurface()}</div>
               <div
-                className="lg:col-span-4 border-t lg:border-t-0 lg:border-l flex flex-col"
+                className="@site-lg/site:col-span-4 border-t @site-lg/site:border-t-0 @site-lg/site:border-l flex flex-col"
                 style={{ borderColor: 'var(--site-border)' }}
               >
                 <div
@@ -2168,13 +2168,13 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
                     type="button"
                     onClick={() => setChatExpandedMobile(v => !v)}
                     aria-expanded={chatExpandedMobile}
-                    className="lg:hidden underline text-[11px] font-semibold"
+                    className="@site-lg/site:hidden underline text-[11px] font-semibold"
                     style={{ color: 'var(--site-primary)' }}
                   >
                     {chatExpandedMobile ? 'Hide Chat' : 'Show Chat'}
                   </button>
                 </div>
-                <div className={`${chatExpandedMobile ? 'block' : 'hidden'} lg:block flex-1 min-h-[360px] lg:min-h-0`}>
+                <div className={`${chatExpandedMobile ? 'block' : 'hidden'} @site-lg/site:block flex-1 min-h-[360px] @site-lg/site:min-h-0`}>
                   {liveChatEmbedUrl ? (
                     <iframe
                       src={liveChatEmbedUrl}
@@ -2210,17 +2210,17 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
           /* Default: cinema_player */
           <div className="overflow-hidden border shadow-md" style={cardStyle}>
             <div
-              className="px-5 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3"
+              className="px-5 @site-sm/site:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3"
               style={{ borderColor: 'var(--site-border)' }}
             >
               <div className="flex flex-wrap items-center gap-3 min-w-0">
                 {renderLivePill()}
                 <div className="min-w-0">
-                  <h2 className="text-lg sm:text-2xl font-bold leading-snug truncate" style={sectionTitleStyle}>
+                  <h2 className="text-lg @site-sm/site:text-2xl font-bold leading-snug truncate" style={sectionTitleStyle}>
                     {activeTitle}
                   </h2>
                   {block.subheading && (
-                    <p className="text-xs sm:text-sm truncate" style={{ color: 'var(--site-muted)' }}>
+                    <p className="text-xs @site-sm/site:text-sm truncate" style={{ color: 'var(--site-muted)' }}>
                       {block.subheading}
                     </p>
                   )}
@@ -2235,7 +2235,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
             {renderLivePlayerSurface()}
             {(cfg.showLiveChatButton || (cfg.actionCtaLabel && cfg.actionCtaHref)) && (
               <div
-                className="px-5 sm:px-6 py-3.5 border-t flex flex-wrap items-center justify-between gap-3"
+                className="px-5 @site-sm/site:px-6 py-3.5 border-t flex flex-wrap items-center justify-between gap-3"
                 style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface-alt)' }}
               >
                 <span className="text-xs font-semibold" style={{ color: 'var(--site-muted)' }}>
@@ -2263,8 +2263,8 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
     return (
       <div>
         <SectionHeading block={block} />
-        <div className="grid lg:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
-          <div className="lg:col-span-7 relative aspect-video bg-black overflow-hidden">
+        <div className="grid @site-lg/site:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
+          <div className="@site-lg/site:col-span-7 relative aspect-video bg-black overflow-hidden">
             {userStartedPlay ? (
               <iframe
                 src={buildYoutubeLiveEmbedUrl(upVid, { autoplay: false })}
@@ -2300,7 +2300,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
               </button>
             )}
           </div>
-          <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center gap-3.5">
+          <div className="@site-lg/site:col-span-5 p-6 @site-sm/site:p-8 flex flex-col justify-center gap-3.5">
             <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--site-primary)' }}>
               Scheduled Broadcast
             </span>
@@ -2361,7 +2361,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
     );
     return (
       <div
-        className="p-6 sm:p-8 border-2 border-dashed flex flex-col sm:flex-row sm:items-center justify-between gap-5"
+        className="p-6 @site-sm/site:p-8 border-2 border-dashed flex flex-col @site-sm/site:flex-row @site-sm/site:items-center justify-between gap-5"
         style={{
           borderColor: 'var(--site-border)',
           background: 'var(--site-surface)',
@@ -2396,7 +2396,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
             <h3 className="text-lg font-bold leading-snug" style={sectionTitleStyle}>
               {block.heading || 'Live Worship Service'}
             </h3>
-            <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+            <p className="text-xs @site-sm/site:text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
               {hasChannel
                 ? 'Your channel is currently offline, so this section is hidden from public visitors. The moment you go live on YouTube, the live video player appears here automatically.'
                 : 'Connect your church YouTube channel in Site Settings (or enter a channel URL in the Inspector) so this widget automatically detects when you go live.'}
@@ -2433,8 +2433,8 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
           onNavigate={onNavigate}
           editable={editable}
         />
-        <div className="grid lg:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
-          <div className="lg:col-span-7 relative aspect-video bg-black overflow-hidden">
+        <div className="grid @site-lg/site:grid-cols-12 overflow-hidden border shadow-sm" style={cardStyle}>
+          <div className="@site-lg/site:col-span-7 relative aspect-video bg-black overflow-hidden">
             {userStartedPlay ? (
               <iframe
                 src={buildYoutubeLiveEmbedUrl(latestSermon.videoId, { autoplay: true, muted: false })}
@@ -2467,7 +2467,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
               </button>
             )}
           </div>
-          <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center">
+          <div className="@site-lg/site:col-span-5 p-6 @site-sm/site:p-8 flex flex-col justify-center">
             <span
               className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider mb-2"
               style={{ color: 'var(--site-primary)' }}
@@ -2511,7 +2511,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
 
   return (
     <div>
-      <div className="p-7 sm:p-10 border shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6" style={cardStyle}>
+      <div className="p-7 @site-sm/site:p-10 border shadow-sm flex flex-col @site-lg/site:flex-row @site-lg/site:items-center justify-between gap-6" style={cardStyle}>
         <div className="space-y-2 max-w-2xl">
           <div
             className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.16em]"
@@ -2519,11 +2519,11 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
           >
             <Radio size={14} aria-hidden="true" /> {block.eyebrow || 'Watch Live'}
           </div>
-          <h2 className="text-2xl sm:text-3xl font-bold leading-tight" style={sectionTitleStyle}>
+          <h2 className="text-2xl @site-sm/site:text-3xl font-bold leading-tight" style={sectionTitleStyle}>
             {cfg.offlineHeading}
           </h2>
           {cfg.offlineMessage && (
-            <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+            <p className="text-sm @site-sm/site:text-base leading-relaxed" style={{ color: 'var(--site-muted)' }}>
               {cfg.offlineMessage}
             </p>
           )}
@@ -2533,7 +2533,7 @@ export const NativeYoutubeLiveBlock: React.FC<YoutubeBlockProps> = ({
             </p>
           )}
         </div>
-        <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-4 shrink-0">
+        <div className="flex flex-col @site-sm/site:flex-row @site-lg/site:flex-col items-start @site-sm/site:items-center @site-lg/site:items-end gap-4 shrink-0">
           {offlineCountdown && (
             <div className="grid grid-cols-4 gap-2">
               {[

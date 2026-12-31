@@ -34,6 +34,7 @@ export type ContentBlockType =
   | 'beliefs_accordion'
   | 'next_steps'
   | 'cta_banner'
+  | 'button_links'
   | 'rich_text';
 
 export type NativeToolBlockType =
@@ -72,6 +73,20 @@ export type ServiceTimesMapLayout =
   | 'editorial_rows'
   | 'bento_campus';
 
+export type GivingSectionLayout =
+  | 'accent_banner'
+  | 'split_story'
+  | 'ways_to_give'
+  | 'dark_spotlight'
+  | 'editorial_scripture'
+  | 'bento_impact';
+
+export interface GivingImpactItem {
+  id: string;
+  title: string;
+  description: string;
+}
+
 export type MinistriesListLayout =
   | 'theme_auto'
   | 'alternating_rows'
@@ -99,6 +114,24 @@ export interface SiteSectionCta {
   href: string;
   style?: SiteSectionCtaStyle;
   align?: SiteSectionCtaAlign;
+  openInNewTab?: boolean;
+}
+
+export type ButtonLinksLayout = 'stack' | 'grid_2' | 'inline';
+export type ButtonLinksStyle = 'primary' | 'secondary' | 'outline' | 'card' | 'link';
+export type ButtonLinksSize = 'compact' | 'comfortable' | 'large';
+export type ButtonLinksWidth = 'mobile' | 'medium' | 'wide';
+export type ButtonLinksPadding = 'compact' | 'standard';
+export type ButtonLinksAlign = 'left' | 'center' | 'right';
+export type ButtonLinksTextPosition = 'above' | 'below';
+
+export interface SiteButtonLinkItem {
+  id: string;
+  label: string;
+  subtitle?: string;
+  href: string;
+  icon?: string;
+  style?: ButtonLinksStyle;
   openInNewTab?: boolean;
 }
 
@@ -195,6 +228,7 @@ export interface SiteNextStepItem {
   description: string;
   ctaLabel: string;
   ctaHref: string;
+  openInNewTab?: boolean;
 }
 
 export interface SiteBlock {

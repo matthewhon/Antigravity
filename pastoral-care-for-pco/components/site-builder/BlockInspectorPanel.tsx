@@ -25,12 +25,19 @@ import {
   Link2,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
-import { MINISTRIES_LIST_LAYOUTS, SERVICE_TIMES_MAP_LAYOUTS } from '../../constants/siteThemes';
+import {
+  GIVING_SECTION_LAYOUTS,
+  MINISTRIES_LIST_LAYOUTS,
+  SERVICE_TIMES_MAP_LAYOUTS,
+} from '../../constants/siteThemes';
 import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
 import {
+  DEFAULT_GIVING_HIGHLIGHTS,
+  DEFAULT_GIVING_SCRIPTURE,
   getBlockImageFocus,
   getBlockVideoConfig,
   isBannerBackgroundBlock,
+  isChurchCenterGivingUrl,
   isCustomImageFocus,
   normalizeImageFocus,
   normalizeWidgetPhotoSize,
@@ -40,8 +47,17 @@ import {
 } from '../../shared/siteToolHelpers';
 import { ImagePositionEditor } from './ImagePositionEditor';
 import type {
+  ButtonLinksAlign,
+  ButtonLinksLayout,
+  ButtonLinksPadding,
+  ButtonLinksSize,
+  ButtonLinksStyle,
+  ButtonLinksTextPosition,
+  ButtonLinksWidth,
   SiteBlock,
+  SiteButtonLinkItem,
   SiteImageFocus,
+  SiteNextStepItem,
   SitePage,
   SiteSectionCta,
   SiteSectionCtaAlign,
@@ -185,6 +201,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   onOpenYoutubePages,
   onResolveYoutubeVideo,
 }) => {
+  const inspectorUid = useId();
   const [rewritingField, setRewritingField] = useState<string | null>(null);
   const [syncingSermons, setSyncingSermons] = useState(false);
   const [pinUrlInput, setPinUrlInput] = useState('');
@@ -1506,6 +1523,277 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           );
         })()}
 
+        {block.type === 'next_steps' && (() => {
+          const steps: SiteNextStepItem[] = Array.isArray(block.data?.steps)
+            ? block.data.steps
+            : [];
+          const enabledPages = pages.filter(p => p.enabled !== false);
+
+          const updateStepsList = (next: SiteNextStepItem[]) => updateData('steps', next);
+          const updateStepAt = (idx: number, patch: Partial<SiteNextStepItem>) => {
+            updateStepsList(steps.map((st, i) => (i === idx ? { ...st, ...patch } : st)));
+          };
+          const moveStepAt = (idx: number, delta: -1 | 1) => {
+            const target = idx + delta;
+            if (target < 0 || target >= steps.length) return;
+            const usesPaddedSequential = steps.every(
+              (st, i) => (st.stepNumber || '').trim() === String(i + 1).padStart(2, '0')
+            );
+            const usesPlainSequential =
+              !usesPaddedSequential &&
+              steps.every((st, i) => (st.stepNumber || '').trim() === String(i + 1));
+            const next = [...steps];
+            const [moved] = next.splice(idx, 1);
+            next.splice(target, 0, moved);
+            if (usesPaddedSequential) {
+              updateStepsList(
+                next.map((st, i) => ({ ...st, stepNumber: String(i + 1).padStart(2, '0') }))
+              );
+            } else if (usesPlainSequential) {
+              updateStepsList(next.map((st, i) => ({ ...st, stepNumber: String(i + 1) })));
+            } else {
+              updateStepsList(next);
+            }
+          };
+          const addStep = () => {
+            if (steps.length >= 12) return;
+            const defaultPage = enabledPages.find(p => p.slug !== '/') || enabledPages[0];
+            updateStepsList([
+              ...steps,
+              {
+                id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                stepNumber: String(steps.length + 1).padStart(2, '0'),
+                title: 'New Next Step',
+                description: 'Describe how guests or members can take this step.',
+                ctaLabel: 'Learn More',
+                ctaHref: defaultPage?.slug || '/visit',
+                openInNewTab: false,
+              },
+            ]);
+          };
+
+          return (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Steps ({steps.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={addStep}
+                  disabled={steps.length >= 12}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-bold transition"
+                >
+                  <Plus size={12} aria-hidden="true" /> Add Step
+                </button>
+              </div>
+
+              {steps.length === 0 ? (
+                <div className="p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+                  <p className="text-[11px] text-slate-500">
+                    No steps yet. Add steps to guide visitors through your church&apos;s growth pathway.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={addStep}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition"
+                  >
+                    <Plus size={12} aria-hidden="true" /> Add First Step
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {steps.map((step, idx) => {
+                    const baseId = `${inspectorUid}-step-${step.id || idx}`;
+                    const matchedPage = step.ctaHref
+                      ? enabledPages.find(p => p.slug === step.ctaHref)
+                      : undefined;
+                    return (
+                      <fieldset
+                        key={step.id || idx}
+                        className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 space-y-2 min-w-0"
+                      >
+                        <legend className="sr-only">
+                          Step {idx + 1}: {step.title || 'Untitled step'}
+                        </legend>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                            Step {idx + 1}
+                          </span>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveStepAt(idx, -1)}
+                              aria-label={`Move step ${idx + 1} up`}
+                              className="min-w-6 min-h-6 flex items-center justify-center rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 text-slate-500"
+                              title="Move up"
+                            >
+                              <ArrowUp size={12} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === steps.length - 1}
+                              onClick={() => moveStepAt(idx, 1)}
+                              aria-label={`Move step ${idx + 1} down`}
+                              className="min-w-6 min-h-6 flex items-center justify-center rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 text-slate-500"
+                              title="Move down"
+                            >
+                              <ArrowDown size={12} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateStepsList(steps.filter((_, i) => i !== idx))}
+                              aria-label={`Remove step ${idx + 1}`}
+                              className="min-w-6 min-h-6 flex items-center justify-center rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-500"
+                              title="Remove step"
+                            >
+                              <Trash2 size={12} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-[64px_1fr] gap-1.5">
+                          <div>
+                            <label htmlFor={`${baseId}-num`} className={labelCls}>
+                              Step #
+                            </label>
+                            <input
+                              id={`${baseId}-num`}
+                              type="text"
+                              maxLength={16}
+                              value={step.stepNumber ?? ''}
+                              onChange={e => updateStepAt(idx, { stepNumber: e.target.value })}
+                              placeholder={String(idx + 1).padStart(2, '0')}
+                              className={`${inputCls} text-center font-semibold`}
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`${baseId}-title`} className={labelCls}>
+                              Title
+                            </label>
+                            <input
+                              id={`${baseId}-title`}
+                              type="text"
+                              maxLength={140}
+                              value={step.title || ''}
+                              onChange={e => updateStepAt(idx, { title: e.target.value })}
+                              placeholder="e.g. Plan a Sunday Visit"
+                              className={`${inputCls} font-semibold`}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label htmlFor={`${baseId}-desc`} className={labelCls}>
+                            Description
+                          </label>
+                          <textarea
+                            id={`${baseId}-desc`}
+                            rows={2}
+                            maxLength={1000}
+                            value={step.description || ''}
+                            onChange={e => updateStepAt(idx, { description: e.target.value })}
+                            placeholder="Briefly describe this step..."
+                            className={inputCls}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor={`${baseId}-cta-label`} className={labelCls}>
+                            Link Text (Optional)
+                          </label>
+                          <input
+                            id={`${baseId}-cta-label`}
+                            type="text"
+                            maxLength={60}
+                            value={step.ctaLabel || ''}
+                            onChange={e => updateStepAt(idx, { ctaLabel: e.target.value })}
+                            placeholder="e.g. Plan a Visit (leave blank to hide)"
+                            className={inputCls}
+                          />
+                        </div>
+
+                        {enabledPages.length > 0 && (
+                          <div>
+                            <label htmlFor={`${baseId}-page`} className={labelCls}>
+                              Link to Website Page
+                            </label>
+                            <select
+                              id={`${baseId}-page`}
+                              value={matchedPage ? matchedPage.slug : '__custom__'}
+                              onChange={e => {
+                                const val = e.target.value;
+                                if (val === '__custom__') return;
+                                const picked = enabledPages.find(p => p.slug === val);
+                                updateStepAt(idx, {
+                                  ctaHref: val,
+                                  openInNewTab: false,
+                                  ...(picked && (!step.ctaLabel?.trim() || step.ctaLabel === 'Learn More')
+                                    ? { ctaLabel: picked.title }
+                                    : {}),
+                                });
+                              }}
+                              className={inputCls}
+                            >
+                              <option value="__custom__">Custom URL, phone, or email...</option>
+                              {enabledPages.map(p => (
+                                <option key={p.id} value={p.slug}>
+                                  {p.title} ({p.slug})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        <div>
+                          <label htmlFor={`${baseId}-cta-href`} className={labelCls}>
+                            Destination Link
+                          </label>
+                          <input
+                            id={`${baseId}-cta-href`}
+                            type="text"
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            value={step.ctaHref || ''}
+                            onChange={e => {
+                              const nextHref = e.target.value;
+                              const looksExt = /^https?:\/\//i.test(nextHref.trim());
+                              updateStepAt(idx, {
+                                ctaHref: nextHref,
+                                ...(looksExt ? { openInNewTab: true } : {}),
+                              });
+                            }}
+                            placeholder="/visit, https://..., mailto:..., or tel:..."
+                            className={inputCls}
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <input
+                            id={`${baseId}-newtab`}
+                            type="checkbox"
+                            checked={Boolean(step.openInNewTab)}
+                            onChange={e => updateStepAt(idx, { openInNewTab: e.target.checked })}
+                            className="cursor-pointer"
+                          />
+                          <label
+                            htmlFor={`${baseId}-newtab`}
+                            className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                          >
+                            Open link in new tab
+                          </label>
+                        </div>
+                      </fieldset>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {block.type === 'cta_banner' && (
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -1534,6 +1822,599 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
             </div>
           </div>
         )}
+
+        {block.type === 'button_links' && (() => {
+          const buttons: SiteButtonLinkItem[] = Array.isArray(block.data?.buttons)
+            ? block.data.buttons
+            : [];
+          const enabledPages = pages.filter(p => p.enabled !== false);
+          const layout: ButtonLinksLayout =
+            block.data?.layout === 'grid_2' || block.data?.layout === 'inline'
+              ? block.data.layout
+              : 'stack';
+          const buttonSize: ButtonLinksSize =
+            block.data?.buttonSize === 'compact' || block.data?.buttonSize === 'large'
+              ? block.data.buttonSize
+              : 'comfortable';
+          const align: ButtonLinksAlign =
+            block.data?.align === 'left' || block.data?.align === 'right'
+              ? block.data.align
+              : 'center';
+          const containerWidth: ButtonLinksWidth =
+            block.data?.containerWidth === 'medium' || block.data?.containerWidth === 'wide'
+              ? block.data.containerWidth
+              : 'mobile';
+          const padding: ButtonLinksPadding =
+            block.data?.padding === 'standard' ? 'standard' : 'compact';
+          const textPosition: ButtonLinksTextPosition =
+            block.data?.textPosition === 'below' ? 'below' : 'above';
+          const showArrows = block.data?.showArrows !== false;
+          const quickIcons = ['👋', '📅', '❤️', '🎥', '🙏', '📍', '👥', '📖', '📞', '✉️', '🔗'];
+
+          const updateButtons = (next: SiteButtonLinkItem[]) => updateData('buttons', next);
+          const updateButtonAt = (idx: number, patch: Partial<SiteButtonLinkItem>) => {
+            const next = buttons.map((b, i) => (i === idx ? { ...b, ...patch } : b));
+            updateButtons(next);
+          };
+          const moveButtonAt = (idx: number, delta: -1 | 1) => {
+            const target = idx + delta;
+            if (target < 0 || target >= buttons.length) return;
+            const next = [...buttons];
+            const [moved] = next.splice(idx, 1);
+            next.splice(target, 0, moved);
+            updateButtons(next);
+          };
+          const addButton = () => {
+            if (buttons.length >= 24) return;
+            const defaultPage = enabledPages.find(p => p.slug !== '/') || enabledPages[0];
+            updateButtons([
+              ...buttons,
+              {
+                id: `btn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                label: 'New Button',
+                href: defaultPage?.slug || '/visit',
+                style: buttons.length === 0 ? 'primary' : 'card',
+                openInNewTab: false,
+              },
+            ]);
+          };
+
+          const applyQuickPreset = (mode: 'mobile_hub' | 'buttons_only' | 'text_only') => {
+            const starterButtons: SiteButtonLinkItem[] =
+              buttons.length > 0
+                ? buttons
+                : [
+                    {
+                      id: `btn_${Date.now()}_1`,
+                      label: 'Plan a Visit',
+                      subtitle: 'Service times & directions',
+                      href: '/visit',
+                      icon: '👋',
+                      style: 'primary',
+                      openInNewTab: false,
+                    },
+                    {
+                      id: `btn_${Date.now()}_2`,
+                      label: 'Upcoming Events',
+                      subtitle: 'See what is happening this week',
+                      href: '/events',
+                      icon: '📅',
+                      style: 'card',
+                      openInNewTab: false,
+                    },
+                  ];
+
+            if (mode === 'buttons_only') {
+              onChange({
+                ...block,
+                eyebrow: '',
+                heading: '',
+                subheading: '',
+                data: {
+                  ...(block.data || {}),
+                  body: '',
+                  layout: layout === 'inline' ? 'inline' : 'stack',
+                  containerWidth: 'mobile',
+                  padding: 'compact',
+                  align: 'center',
+                  buttons: starterButtons,
+                },
+              });
+            } else if (mode === 'text_only') {
+              onChange({
+                ...block,
+                heading: block.heading || 'Welcome',
+                data: {
+                  ...(block.data || {}),
+                  body:
+                    block.data?.body ||
+                    'Write your custom announcement, welcome note, or mobile info here.',
+                  padding: 'compact',
+                  buttons: [],
+                },
+              });
+            } else {
+              onChange({
+                ...block,
+                heading: block.heading || 'Quick Links',
+                data: {
+                  ...(block.data || {}),
+                  layout: 'stack',
+                  containerWidth: 'mobile',
+                  padding: 'compact',
+                  align: 'center',
+                  buttonSize: 'comfortable',
+                  showArrows: true,
+                  buttons: starterButtons,
+                },
+              });
+            }
+          };
+
+          return (
+            <div className="space-y-3.5">
+              <div className="p-3 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2">
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Quick Presets
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => applyQuickPreset('mobile_hub')}
+                    className="py-1.5 px-1.5 rounded-lg text-[10px] font-bold border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 transition"
+                  >
+                    Mobile Hub
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickPreset('buttons_only')}
+                    className="py-1.5 px-1.5 rounded-lg text-[10px] font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition"
+                  >
+                    Buttons Only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickPreset('text_only')}
+                    className="py-1.5 px-1.5 rounded-lg text-[10px] font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition"
+                  >
+                    Text Only
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-500 leading-snug">
+                  Leave Heading/Text blank for buttons only, or remove all buttons for a custom text section.
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                <div>
+                  <label className={labelCls}>Button Layout</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'stack', label: 'Stacked' },
+                        { id: 'grid_2', label: '2-Col Grid' },
+                        { id: 'inline', label: 'Inline Row' },
+                      ] as Array<{ id: ButtonLinksLayout; label: string }>
+                    ).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('layout', opt.id)}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                          layout === opt.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelCls}>Section Width</label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'mobile', label: 'Mobile' },
+                          { id: 'medium', label: 'Med' },
+                          { id: 'wide', label: 'Wide' },
+                        ] as Array<{ id: ButtonLinksWidth; label: string }>
+                      ).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateData('containerWidth', opt.id)}
+                          className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                            containerWidth === opt.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Alignment</label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'left', label: 'Left' },
+                          { id: 'center', label: 'Center' },
+                          { id: 'right', label: 'Right' },
+                        ] as Array<{ id: ButtonLinksAlign; label: string }>
+                      ).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateData('align', opt.id)}
+                          className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                            align === opt.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelCls}>Button Size</label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'compact', label: 'Sm' },
+                          { id: 'comfortable', label: 'Md' },
+                          { id: 'large', label: 'Lg' },
+                        ] as Array<{ id: ButtonLinksSize; label: string }>
+                      ).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateData('buttonSize', opt.id)}
+                          className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                            buttonSize === opt.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Spacing</label>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'compact', label: 'Compact' },
+                          { id: 'standard', label: 'Standard' },
+                        ] as Array<{ id: ButtonLinksPadding; label: string }>
+                      ).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateData('padding', opt.id)}
+                          className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                            padding === opt.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer pt-0.5">
+                  <span>Show arrow icons on buttons</span>
+                  <input
+                    type="checkbox"
+                    checked={showArrows}
+                    onChange={e => updateData('showArrows', e.target.checked)}
+                  />
+                </label>
+              </div>
+
+              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    Custom Text (Optional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAiRewrite('Custom Section Text', block.data?.body || '', t =>
+                        updateData('body', t)
+                      )
+                    }
+                    disabled={rewritingField === 'Custom Section Text'}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    {rewritingField === 'Custom Section Text' ? (
+                      <Loader2 size={10} className="animate-spin" />
+                    ) : (
+                      <Sparkles size={10} />
+                    )}
+                    AI Polish
+                  </button>
+                </div>
+                <textarea
+                  rows={4}
+                  value={block.data?.body || ''}
+                  onChange={e => updateData('body', e.target.value)}
+                  placeholder="Write custom text, welcome notes, or leave blank for buttons only..."
+                  className={inputCls}
+                />
+                {Boolean(block.data?.body?.trim()) && buttons.length > 0 && (
+                  <div>
+                    <label className={labelCls}>Text Placement</label>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'above', label: 'Above Buttons' },
+                          { id: 'below', label: 'Below Buttons' },
+                        ] as Array<{ id: ButtonLinksTextPosition; label: string }>
+                      ).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateData('textPosition', opt.id)}
+                          className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                            textPosition === opt.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    Buttons ({buttons.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={addButton}
+                    disabled={buttons.length >= 24}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-bold transition"
+                  >
+                    <Plus size={12} /> Add Button
+                  </button>
+                </div>
+
+                {buttons.length === 0 ? (
+                  <div className="p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+                    <p className="text-[11px] text-slate-500">
+                      No buttons yet. This section will display as custom text only until you add buttons.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={addButton}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition"
+                    >
+                      <Plus size={12} /> Add First Button
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {buttons.map((btn, idx) => {
+                      const matchedPage = btn.href
+                        ? enabledPages.find(p => p.slug === btn.href)
+                        : undefined;
+                      return (
+                        <div
+                          key={btn.id || idx}
+                          className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                              Button {idx + 1}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveButtonAt(idx, -1)}
+                                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 text-slate-500"
+                                title="Move up"
+                              >
+                                <ArrowUp size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === buttons.length - 1}
+                                onClick={() => moveButtonAt(idx, 1)}
+                                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 text-slate-500"
+                                title="Move down"
+                              >
+                                <ArrowDown size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateButtons(buttons.filter((_, i) => i !== idx))}
+                                className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-500"
+                                title="Remove button"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-[1fr_64px] gap-1.5">
+                            <div>
+                              <label className={labelCls}>Button Text</label>
+                              <input
+                                type="text"
+                                value={btn.label || ''}
+                                onChange={e => updateButtonAt(idx, { label: e.target.value })}
+                                placeholder="e.g. Plan a Visit"
+                                className={inputCls}
+                              />
+                            </div>
+                            <div>
+                              <label className={labelCls}>Icon</label>
+                              <input
+                                type="text"
+                                value={btn.icon || ''}
+                                onChange={e => updateButtonAt(idx, { icon: e.target.value.slice(0, 8) })}
+                                placeholder="👋"
+                                className={`${inputCls} text-center`}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1">
+                            <button
+                              type="button"
+                              onClick={() => updateButtonAt(idx, { icon: '' })}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition ${
+                                !btn.icon
+                                  ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                              }`}
+                            >
+                              None
+                            </button>
+                            {quickIcons.map(em => (
+                              <button
+                                key={em}
+                                type="button"
+                                onClick={() => updateButtonAt(idx, { icon: em })}
+                                className={`w-6 h-6 rounded text-xs border flex items-center justify-center transition ${
+                                  btn.icon === em
+                                    ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60'
+                                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                }`}
+                                title={`Use ${em}`}
+                              >
+                                {em}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div>
+                            <label className={labelCls}>Subtitle (Optional)</label>
+                            <input
+                              type="text"
+                              value={btn.subtitle || ''}
+                              onChange={e => updateButtonAt(idx, { subtitle: e.target.value })}
+                              placeholder="Short helper text under the label"
+                              className={inputCls}
+                            />
+                          </div>
+
+                          {enabledPages.length > 0 && (
+                            <div>
+                              <label className={labelCls}>Link to Website Page</label>
+                              <select
+                                value={matchedPage ? matchedPage.slug : '__custom__'}
+                                onChange={e => {
+                                  const val = e.target.value;
+                                  if (val === '__custom__') return;
+                                  const picked = enabledPages.find(p => p.slug === val);
+                                  updateButtonAt(idx, {
+                                    href: val,
+                                    openInNewTab: false,
+                                    ...(picked && (!btn.label?.trim() || btn.label === 'New Button')
+                                      ? { label: picked.title }
+                                      : {}),
+                                  });
+                                }}
+                                className={inputCls}
+                              >
+                                <option value="__custom__">Custom URL, phone, or email...</option>
+                                {enabledPages.map(p => (
+                                  <option key={p.id} value={p.slug}>
+                                    {p.title} ({p.slug})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className={labelCls}>Destination Link</label>
+                            <input
+                              type="text"
+                              value={btn.href || ''}
+                              onChange={e => {
+                                const nextHref = e.target.value;
+                                const looksExt = /^https?:\/\//i.test(nextHref.trim());
+                                updateButtonAt(idx, {
+                                  href: nextHref,
+                                  ...(looksExt ? { openInNewTab: true } : {}),
+                                });
+                              }}
+                              placeholder="/events, https://..., tel:..., or mailto:..."
+                              className={inputCls}
+                            />
+                          </div>
+
+                          <div>
+                            <label className={labelCls}>Style</label>
+                            <div className="grid grid-cols-5 gap-1">
+                              {(
+                                [
+                                  { id: 'primary', label: 'Solid' },
+                                  { id: 'secondary', label: 'Accent' },
+                                  { id: 'card', label: 'Card' },
+                                  { id: 'outline', label: 'Outline' },
+                                  { id: 'link', label: 'Link' },
+                                ] as Array<{ id: ButtonLinksStyle; label: string }>
+                              ).map(st => (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  onClick={() => updateButtonAt(idx, { style: st.id })}
+                                  className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                                    (btn.style || 'primary') === st.id
+                                      ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                      : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                                  }`}
+                                >
+                                  {st.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <label className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+                            <span>Open in new tab</span>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(btn.openInNewTab)}
+                              onChange={e => updateButtonAt(idx, { openInNewTab: e.target.checked })}
+                            />
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {block.type === 'rich_text' && (
           <div>
@@ -3315,39 +4196,475 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           </div>
         )}
 
-        {block.type === 'tool_giving' && (
-          <div className="space-y-3">
-            <div>
-              <label className={labelCls}>Giving Portal URL</label>
-              <input
-                type="url"
-                value={block.data?.givingUrl || ''}
-                onChange={e => updateData('givingUrl', e.target.value)}
-                placeholder="https://yourchurch.churchcenter.com/giving"
-                className={inputCls}
-              />
+        {block.type === 'tool_giving' && (() => {
+          const activeLayout = String(block.data?.layout || 'accent_banner');
+          const supportsSideSwap =
+            activeLayout === 'split_story' ||
+            activeLayout === 'dark_spotlight' ||
+            activeLayout === 'editorial_scripture' ||
+            activeLayout === 'bento_impact';
+          const effectiveGivingUrl = String(block.data?.givingUrl || '').trim();
+          const showScripture =
+            typeof block.data?.showScripture === 'boolean'
+              ? block.data.showScripture
+              : activeLayout === 'editorial_scripture' || Boolean(block.data?.scriptureQuote);
+          const customHighlights = Array.isArray(block.data?.highlights)
+            ? block.data.highlights
+            : [];
+          const activeHighlights =
+            customHighlights.length > 0 ? customHighlights : DEFAULT_GIVING_HIGHLIGHTS;
+
+          const renderGivingPreview = (id: string) => {
+            if (id === 'split_story') {
+              return (
+                <div className="w-full h-9 grid grid-cols-12 gap-1 items-center p-1 rounded bg-slate-100/80 dark:bg-slate-800/70">
+                  <div className="col-span-7 space-y-1 px-0.5">
+                    <div className="h-1 w-1/3 rounded-xs bg-indigo-500/70" />
+                    <div className="h-1.5 w-5/6 rounded-xs bg-slate-500/70 dark:bg-slate-300/70" />
+                    <div className="h-1 w-2/3 rounded-xs bg-slate-400/50" />
+                  </div>
+                  <div className="col-span-5 h-full rounded-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 flex flex-col justify-between overflow-hidden">
+                    <div className="h-1 bg-indigo-500" />
+                    <div className="px-1 pb-1">
+                      <div className="h-2 rounded-xs bg-indigo-600/85" />
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            if (id === 'ways_to_give') {
+              return (
+                <div className="w-full h-9 grid grid-cols-3 gap-1 p-1 rounded bg-slate-100/80 dark:bg-slate-800/70">
+                  <div className="rounded-xs bg-indigo-600/85 p-1 flex flex-col justify-between">
+                    <div className="h-1 w-2/3 rounded-xs bg-white/80" />
+                    <div className="h-1.5 rounded-xs bg-white" />
+                  </div>
+                  <div className="rounded-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 p-1 flex flex-col justify-between">
+                    <div className="h-1 w-1/2 rounded-xs bg-slate-400/70" />
+                    <div className="h-1 w-full rounded-xs bg-slate-300/70" />
+                  </div>
+                  <div className="rounded-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 p-1 flex flex-col justify-between">
+                    <div className="h-1 w-1/2 rounded-xs bg-slate-400/70" />
+                    <div className="h-1 w-full rounded-xs bg-slate-300/70" />
+                  </div>
+                </div>
+              );
+            }
+            if (id === 'dark_spotlight') {
+              return (
+                <div className="w-full h-9 rounded bg-slate-900 dark:bg-slate-950 p-1.5 grid grid-cols-12 gap-1.5 items-center">
+                  <div className="col-span-7 space-y-1">
+                    <div className="h-1 w-1/3 rounded-xs bg-amber-400/80" />
+                    <div className="h-1.5 w-5/6 rounded-xs bg-white/85" />
+                    <div className="h-1 w-3/4 rounded-xs bg-white/30" />
+                  </div>
+                  <div className="col-span-5 h-full rounded-xs bg-white/10 border border-white/20 p-1 flex items-center">
+                    <div className="h-2 w-full rounded-xs bg-white" />
+                  </div>
+                </div>
+              );
+            }
+            if (id === 'editorial_scripture') {
+              return (
+                <div className="w-full h-9 rounded bg-white dark:bg-slate-900 border-y border-slate-300 dark:border-slate-600 px-1.5 py-1 grid grid-cols-12 gap-1.5 items-center">
+                  <div className="col-span-7 space-y-1">
+                    <div className="h-1.5 w-4/5 rounded-xs bg-slate-700 dark:bg-slate-200" />
+                    <div className="h-1 w-full rounded-xs bg-slate-400/60" />
+                    <div className="h-1 w-2/3 rounded-xs bg-indigo-500/60" />
+                  </div>
+                  <div className="col-span-5 h-full border-l border-slate-300 dark:border-slate-700 pl-1.5 flex flex-col justify-between py-0.5">
+                    <div className="h-2 w-4/5 rounded-xs bg-indigo-600/85" />
+                    <div className="h-px bg-slate-300 dark:bg-slate-700" />
+                    <div className="h-px bg-slate-300 dark:bg-slate-700" />
+                  </div>
+                </div>
+              );
+            }
+            if (id === 'bento_impact') {
+              return (
+                <div className="w-full h-9 grid grid-cols-12 gap-1 p-1 rounded bg-slate-100/80 dark:bg-slate-800/70">
+                  <div className="col-span-7 rounded-xs bg-indigo-600/85 p-1 flex flex-col justify-between">
+                    <div className="h-1.5 w-3/4 rounded-xs bg-white/85" />
+                    <div className="h-2 w-1/2 rounded-xs bg-white" />
+                  </div>
+                  <div className="col-span-5 grid grid-rows-2 gap-0.5">
+                    <div className="rounded-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600" />
+                    <div className="rounded-xs bg-slate-200 dark:bg-slate-700/80" />
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div className="w-full h-9 rounded bg-indigo-600/85 flex flex-col items-center justify-center gap-1 p-1">
+                <div className="w-2 h-2 rounded-full bg-white/40" />
+                <div className="h-1.5 w-1/2 rounded-xs bg-white/90" />
+                <div className="h-2 w-1/3 rounded-full bg-white" />
+              </div>
+            );
+          };
+
+          return (
+            <div className="space-y-3.5">
+              {/* Visual 6-Design Selector */}
+              <div>
+                <label className={labelCls}>Section Design</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {GIVING_SECTION_LAYOUTS.map(opt => {
+                    const active = activeLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('layout', opt.id)}
+                        className={`p-2 rounded-xl border text-left transition space-y-1.5 ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-1 ring-indigo-500/30'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {renderGivingPreview(opt.id)}
+                        <div>
+                          <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                          <div className="text-[9px] text-slate-500 leading-tight mt-0.5">
+                            {opt.description}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Giving Portal & CTA */}
+              <div className="space-y-2.5">
+                <div>
+                  <label className={labelCls}>Giving Portal URL</label>
+                  <input
+                    type="url"
+                    value={block.data?.givingUrl || ''}
+                    onChange={e => updateData('givingUrl', e.target.value)}
+                    placeholder="https://yourchurch.churchcenter.com/giving"
+                    className={inputCls}
+                  />
+                  {(!effectiveGivingUrl || isChurchCenterGivingUrl(effectiveGivingUrl)) && (
+                    <label className="mt-1.5 flex items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(block.data?.openInModal)}
+                        onChange={e => updateData('openInModal', e.target.checked)}
+                      />
+                      Open in Church Center modal popup
+                    </label>
+                  )}
+                </div>
+
+                <div>
+                  <label className={labelCls}>Primary Button Text</label>
+                  <input
+                    type="text"
+                    value={block.data?.ctaLabel || 'Give Online'}
+                    onChange={e => updateData('ctaLabel', e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelCls}>Footnote / Tax-Deductible Note</label>
+                  <input
+                    type="text"
+                    value={block.data?.secondaryNote || ''}
+                    onChange={e => updateData('secondaryNote', e.target.value)}
+                    placeholder="e.g. Safe, secure online giving. One-time or recurring gifts."
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelCls}>Secondary Button (Opt.)</label>
+                    <input
+                      type="text"
+                      value={block.data?.secondaryCtaLabel || ''}
+                      onChange={e => updateData('secondaryCtaLabel', e.target.value)}
+                      placeholder="e.g. Giving FAQ"
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Secondary Link</label>
+                    <input
+                      type="text"
+                      value={block.data?.secondaryCtaHref || ''}
+                      onChange={e => updateData('secondaryCtaHref', e.target.value)}
+                      placeholder="/about or https://..."
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Layout Toggles */}
+              <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                  <span>Show Security &amp; Trust Badges</span>
+                  <input
+                    type="checkbox"
+                    checked={block.data?.showTrustBadges !== false}
+                    onChange={e => updateData('showTrustBadges', e.target.checked)}
+                  />
+                </label>
+
+                {supportsSideSwap && (
+                  <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer pt-1.5 border-t border-slate-200 dark:border-slate-700">
+                    <span>Swap Left &amp; Right Columns</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(block.data?.reverseColumns)}
+                      onChange={e => updateData('reverseColumns', e.target.checked)}
+                    />
+                  </label>
+                )}
+
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer pt-1.5 border-t border-slate-200 dark:border-slate-700">
+                  <span>Show Scripture Verse</span>
+                  <input
+                    type="checkbox"
+                    checked={showScripture}
+                    onChange={e => updateData('showScripture', e.target.checked)}
+                  />
+                </label>
+              </div>
+
+              {/* Optional Scripture Quote */}
+              {showScripture && (
+                <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    Scripture Callout
+                  </div>
+                  <div>
+                    <label className={labelCls}>Verse Text</label>
+                    <textarea
+                      rows={3}
+                      value={block.data?.scriptureQuote ?? ''}
+                      onChange={e => updateData('scriptureQuote', e.target.value)}
+                      placeholder={DEFAULT_GIVING_SCRIPTURE.quote}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Reference</label>
+                    <input
+                      type="text"
+                      value={block.data?.scriptureRef ?? ''}
+                      onChange={e => updateData('scriptureRef', e.target.value)}
+                      placeholder={DEFAULT_GIVING_SCRIPTURE.ref}
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Additional Giving Channels (Text, In-Person, Mail) */}
+              <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Additional Ways to Give
+                </div>
+                <div>
+                  <label className={labelCls}>Text-to-Give Prompt (Optional)</label>
+                  <input
+                    type="text"
+                    value={block.data?.textToGive || ''}
+                    onChange={e => updateData('textToGive', e.target.value)}
+                    placeholder='e.g. Text "GIVE" to 84321'
+                    className={inputCls}
+                  />
+                </div>
+                {activeLayout === 'ways_to_give' && Boolean(block.data?.textToGive) && (
+                  <div>
+                    <label className={labelCls}>Text-to-Give Note</label>
+                    <input
+                      type="text"
+                      value={block.data?.textToGiveNote || ''}
+                      onChange={e => updateData('textToGiveNote', e.target.value)}
+                      placeholder="Fast, secure mobile giving from your phone."
+                      className={inputCls}
+                    />
+                  </div>
+                )}
+
+                {(activeLayout === 'ways_to_give' ||
+                  activeLayout === 'editorial_scripture' ||
+                  activeLayout === 'bento_impact') && (
+                  <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                      <span>Show In-Person Giving</span>
+                      <input
+                        type="checkbox"
+                        checked={block.data?.showInPerson !== false}
+                        onChange={e => updateData('showInPerson', e.target.checked)}
+                      />
+                    </label>
+                    {activeLayout === 'ways_to_give' && block.data?.showInPerson !== false && (
+                      <>
+                        <input
+                          type="text"
+                          value={block.data?.inPersonTitle || ''}
+                          onChange={e => updateData('inPersonTitle', e.target.value)}
+                          placeholder="Card title (default: In Person)"
+                          className={inputCls}
+                        />
+                        <textarea
+                          rows={2}
+                          value={block.data?.inPersonNote || ''}
+                          onChange={e => updateData('inPersonNote', e.target.value)}
+                          placeholder="Blank auto-uses your Sunday service times."
+                          className={inputCls}
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {activeLayout !== 'accent_banner' && (
+                  <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                      <span>Show By Mail Address</span>
+                      <input
+                        type="checkbox"
+                        checked={block.data?.showMail !== false}
+                        onChange={e => updateData('showMail', e.target.checked)}
+                      />
+                    </label>
+                    {block.data?.showMail !== false && (
+                      <>
+                        {activeLayout === 'ways_to_give' && (
+                          <input
+                            type="text"
+                            value={block.data?.mailPayableTo || ''}
+                            onChange={e => updateData('mailPayableTo', e.target.value)}
+                            placeholder="Make checks payable to... (optional)"
+                            className={inputCls}
+                          />
+                        )}
+                        <input
+                          type="text"
+                          value={block.data?.mailAddress || ''}
+                          onChange={e => updateData('mailAddress', e.target.value)}
+                          placeholder="Blank auto-uses your church street address"
+                          className={inputCls}
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Impact Highlights Editor for Bento Hub */}
+              {activeLayout === 'bento_impact' && (
+                <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                      Impact Highlights ({activeHighlights.length})
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {customHighlights.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => updateData('highlights', [])}
+                          className="text-[10px] font-semibold text-slate-400 hover:text-slate-600"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      {activeHighlights.length < 4 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateData('highlights', [
+                              ...activeHighlights,
+                              {
+                                id: `impact_${Date.now()}`,
+                                title: 'Ministry Partner',
+                                description: 'Describe how generosity fuels this area of ministry.',
+                              },
+                            ])
+                          }
+                          className="inline-flex items-center gap-0.5 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                          <Plus size={12} /> Add
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label className={labelCls}>Impact Card Heading</label>
+                    <input
+                      type="text"
+                      value={block.data?.impactHeading || ''}
+                      onChange={e => updateData('impactHeading', e.target.value)}
+                      placeholder="Where Your Generosity Goes"
+                      className={inputCls}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    {activeHighlights.map((item: any, idx: number) => (
+                      <div
+                        key={item.id || idx}
+                        className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 space-y-1.5"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={item.title || ''}
+                            onChange={e =>
+                              updateData(
+                                'highlights',
+                                activeHighlights.map((h: any, i: number) =>
+                                  i === idx ? { ...h, title: e.target.value } : h
+                                )
+                              )
+                            }
+                            placeholder="Area title"
+                            className={inputCls}
+                          />
+                          {activeHighlights.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateData(
+                                  'highlights',
+                                  activeHighlights.filter((_: any, i: number) => i !== idx)
+                                )
+                              }
+                              className="p-1 text-slate-400 hover:text-red-500 shrink-0"
+                              title="Remove highlight"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={item.description || ''}
+                          onChange={e =>
+                            updateData(
+                              'highlights',
+                              activeHighlights.map((h: any, i: number) =>
+                                i === idx ? { ...h, description: e.target.value } : h
+                              )
+                            )
+                          }
+                          placeholder="Short impact description"
+                          className={inputCls}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-            <div>
-              <label className={labelCls}>Button Text</label>
-              <input
-                type="text"
-                value={block.data?.ctaLabel || 'Give Online'}
-                onChange={e => updateData('ctaLabel', e.target.value)}
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Footnote / Tax-Deductible Note (Optional)</label>
-              <input
-                type="text"
-                value={block.data?.secondaryNote || ''}
-                onChange={e => updateData('secondaryNote', e.target.value)}
-                placeholder="e.g. All gifts are tax-deductible and secure."
-                className={inputCls}
-              />
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {block.type === 'tool_custom_html' && (
           <div className="space-y-3">

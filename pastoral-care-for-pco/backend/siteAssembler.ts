@@ -746,9 +746,11 @@ export function buildBoundNativeToolBlock(params: {
         subheading: 'Thank you for partnering with our mission to share the gospel and care for our community.',
         variant: 'accent',
         data: {
+          layout: 'accent_banner',
           ctaLabel: 'Give Online',
           givingUrl,
           secondaryNote: 'Simple, secure online giving. One-time or recurring gifts.',
+          showTrustBadges: true,
         },
       });
 

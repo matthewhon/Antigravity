@@ -16,7 +16,9 @@ import {
   normalizeAndValidateAddress,
   normalizeAnnouncementBar,
   normalizeCustomHtmlBlockData,
+  normalizeGivingBlockData,
   normalizeMinistriesGridData,
+  normalizeNextStepsBlockData,
   normalizeServiceTimesMapData,
   normalizeSiteCustomCode,
   normalizeYoutubeSettings,
@@ -33,8 +35,10 @@ import {
   hasCustomSiteColors,
   resolveSiteThemeColors,
   resolveSiteThemeId,
+  SITE_BLOCK_CATALOG,
   SITE_COLOR_PRESETS,
   SITE_THEME_LIST,
+  GIVING_SECTION_LAYOUTS,
   MINISTRIES_LIST_LAYOUTS,
   SERVICE_TIMES_MAP_LAYOUTS,
 } from '../constants/siteThemes';
@@ -43,6 +47,9 @@ import {
   buildYoutubeLiveEmbedUrl,
   computeNextServiceOccurrence,
   extractVimeoVideoInfo,
+  formatChurchGivingAddress,
+  isChurchCenterGivingUrl,
+  normalizeButtonLinksBlockData,
   normalizeWidgetPhotoSize,
   getBlockBackgroundConfig,
   getBlockImageFocus,
@@ -910,5 +917,210 @@ assert.equal(sanitizedPhotoSizeBlocks[1].data.photoSize, 320);
 assert.equal(sanitizedPhotoSizeBlocks[2].data.photoSize, 48);
 assert.equal(sanitizedPhotoSizeBlocks[3].data.photoSize, 480);
 assert.equal('photoSize' in sanitizedPhotoSizeBlocks[4].data, false);
+
+// 16. Mobile Buttons & Custom Text (`button_links`) block validation & normalization
+assert.equal(isValidBlockType('button_links'), true);
+assert.equal(supportsSectionCta('button_links'), false);
+assert.equal(supportsBlockBackgroundImage('button_links'), true);
+
+const buttonLinksCatalogEntry = SITE_BLOCK_CATALOG.find(item => item.type === 'button_links');
+assert.ok(buttonLinksCatalogEntry, 'button_links should exist in SITE_BLOCK_CATALOG');
+assert.equal(buttonLinksCatalogEntry!.category, 'content');
+const defaultBtnBlock = buttonLinksCatalogEntry!.createDefault();
+assert.equal(defaultBtnBlock.type, 'button_links');
+assert.equal(defaultBtnBlock.data.layout, 'stack');
+assert.equal(defaultBtnBlock.data.containerWidth, 'mobile');
+assert.equal(defaultBtnBlock.data.padding, 'compact');
+assert.ok(Array.isArray(defaultBtnBlock.data.buttons) && defaultBtnBlock.data.buttons.length >= 2);
+
+const normalizedBtns = normalizeButtonLinksBlockData({
+  body: '  Welcome to our mobile hub!\nTap any option below.  ',
+  textPosition: 'below',
+  layout: 'grid_2',
+  buttonSize: 'large',
+  align: 'left',
+  containerWidth: 'medium',
+  padding: 'standard',
+  showArrows: false,
+  buttons: [
+    { id: 'b1', label: 'Visit Us', href: 'visit', style: 'primary', icon: '👋' },
+    { id: 'b2', label: 'Give', href: 'gracechurch.org/give', style: 'card', subtitle: 'Fast online giving' },
+    { id: 'b3', label: 'Call Office', href: 'tel:9724752847', style: 'outline' },
+    { id: 'b4', label: 'Bad XSS', href: 'javascript:alert(1)', style: 'invalid_style' },
+  ],
+});
+assert.equal(normalizedBtns.layout, 'grid_2');
+assert.equal(normalizedBtns.buttonSize, 'large');
+assert.equal(normalizedBtns.align, 'left');
+assert.equal(normalizedBtns.containerWidth, 'medium');
+assert.equal(normalizedBtns.padding, 'standard');
+assert.equal(normalizedBtns.textPosition, 'below');
+assert.equal(normalizedBtns.showArrows, false);
+assert.equal(normalizedBtns.buttons[0].href, '/visit');
+assert.equal(normalizedBtns.buttons[0].openInNewTab, false);
+assert.equal(normalizedBtns.buttons[1].href, 'https://gracechurch.org/give');
+assert.equal(normalizedBtns.buttons[1].openInNewTab, true);
+assert.equal(normalizedBtns.buttons[1].subtitle, 'Fast online giving');
+assert.equal(normalizedBtns.buttons[2].href, 'tel:9724752847');
+assert.equal(normalizedBtns.buttons[3].href, '');
+assert.equal(normalizedBtns.buttons[3].style, 'primary');
+
+// Buttons-only and Text-only modes pass sanitizeSiteBlocks intact
+const sanitizedButtonLinksBlocks = sanitizeSiteBlocks([
+  {
+    id: 'mob_btns_only',
+    type: 'button_links',
+    visible: true,
+    heading: '',
+    data: {
+      body: '',
+      buttons: [{ id: 'x1', label: 'Events', href: '/events', style: 'primary' }],
+    },
+  },
+  {
+    id: 'mob_text_only',
+    type: 'button_links',
+    visible: true,
+    heading: 'Sunday Info',
+    data: {
+      body: 'Nursery opens 15 minutes before service.',
+      buttons: [],
+    },
+  },
+]);
+assert.equal(sanitizedButtonLinksBlocks.length, 2);
+assert.equal(sanitizedButtonLinksBlocks[0].data.body, '');
+assert.equal(sanitizedButtonLinksBlocks[0].data.buttons.length, 1);
+assert.equal(sanitizedButtonLinksBlocks[1].data.body, 'Nursery opens 15 minutes before service.');
+assert.equal(sanitizedButtonLinksBlocks[1].data.buttons.length, 0);
+
+// 17. Next Steps Pathway (`next_steps`) step editing & sanitization
+const normalizedStepsData = normalizeNextStepsBlockData({
+  steps: [
+    {
+      id: 'ns_1',
+      stepNumber: '01',
+      title: 'Plan a Visit',
+      description: 'Let us welcome your family this Sunday.',
+      ctaLabel: 'Plan Your Visit',
+      ctaHref: 'visit',
+    },
+    {
+      id: 'ns_2',
+      stepNumber: '02',
+      title: 'Join a Serve Team',
+      description: 'Find a ministry team that fits your gifts.',
+      ctaLabel: 'Sign Up Online',
+      ctaHref: 'gracechurch.org/serve',
+    },
+    {
+      id: 'ns_3',
+      stepNumber: '03',
+      title: 'Bad Link Step',
+      description: 'Blocks javascript protocol links.',
+      ctaLabel: 'Click',
+      ctaHref: 'javascript:alert(1)',
+    },
+  ],
+});
+assert.equal(normalizedStepsData.steps.length, 3);
+assert.equal(normalizedStepsData.steps[0].ctaHref, '/visit');
+assert.equal(normalizedStepsData.steps[0].openInNewTab, undefined);
+assert.equal(normalizedStepsData.steps[1].ctaHref, 'https://gracechurch.org/serve');
+assert.equal(normalizedStepsData.steps[1].openInNewTab, true);
+assert.equal(normalizedStepsData.steps[2].ctaHref, '');
+
+const sanitizedNextStepsBlocks = sanitizeSiteBlocks([
+  {
+    id: 'steps_blk_1',
+    type: 'next_steps',
+    visible: true,
+    heading: 'Find Your Next Step',
+    subheading: 'Three simple ways to get plugged in.',
+    data: {
+      steps: Array.from({ length: 15 }, (_, i) => ({
+        id: `s_${i}`,
+        stepNumber: String(i + 1).padStart(2, '0'),
+        title: `Step ${i + 1}`,
+        description: `Description ${i + 1}`,
+        ctaLabel: 'Learn more',
+        ctaHref: '/visit',
+      })),
+      sectionCta: { label: 'Get Connected', href: '/connect' },
+    },
+  },
+]);
+assert.equal(sanitizedNextStepsBlocks[0].data.steps.length, 12);
+assert.equal(sanitizedNextStepsBlocks[0].data.sectionCta.href, '/connect');
+
+// 18. Online Giving Section (`tool_giving`) 6 Layouts & Sanitization
+assert.equal(GIVING_SECTION_LAYOUTS.length, 6);
+for (const layoutId of [
+  'accent_banner',
+  'split_story',
+  'ways_to_give',
+  'dark_spotlight',
+  'editorial_scripture',
+  'bento_impact',
+]) {
+  const normGive = normalizeGivingBlockData({
+    layout: layoutId,
+    givingUrl: 'grace.churchcenter.com/giving',
+    openInModal: true,
+    secondaryCtaLabel: 'Giving FAQ',
+    secondaryCtaHref: '/about',
+    textToGive: 'Text "GIVE" to 84321',
+  });
+  assert.equal(normGive.layout, layoutId);
+  assert.equal(normGive.givingUrl, 'https://grace.churchcenter.com/giving');
+  assert.equal(normGive.openInModal, true);
+  assert.equal(normGive.secondaryCtaHref, '/about');
+  assert.equal(normGive.textToGive, 'Text "GIVE" to 84321');
+}
+
+const sanitizedGivingBlocks = sanitizeSiteBlocks([
+  {
+    id: 'give_1',
+    type: 'tool_giving',
+    visible: true,
+    heading: 'Partner With Us',
+    data: {
+      layout: 'not_a_real_layout',
+      givingUrl: 'javascript:alert(1)',
+      secondaryCtaHref: 'javascript:evil()',
+      reverseColumns: true,
+      showTrustBadges: false,
+      showInPerson: false,
+      showMail: false,
+      highlights: [
+        { id: 'h1', title: 'Local Care', description: 'Serving our city.' },
+        { id: 'h2', title: 'Kids', description: 'Raising the next gen.' },
+        { id: 'h3', title: 'Missions', description: 'Global outreach.' },
+        { id: 'h4', title: 'Youth', description: 'Student ministry.' },
+        { id: 'h5', title: 'Clamped Fifth', description: 'Should be dropped.' },
+      ],
+    },
+  },
+]);
+assert.equal(sanitizedGivingBlocks[0].data.layout, 'accent_banner');
+assert.equal(sanitizedGivingBlocks[0].data.givingUrl, '');
+assert.equal(sanitizedGivingBlocks[0].data.secondaryCtaHref, '');
+assert.equal(sanitizedGivingBlocks[0].data.reverseColumns, true);
+assert.equal(sanitizedGivingBlocks[0].data.showTrustBadges, false);
+assert.equal(sanitizedGivingBlocks[0].data.showInPerson, false);
+assert.equal(sanitizedGivingBlocks[0].data.showMail, false);
+assert.equal(sanitizedGivingBlocks[0].data.highlights.length, 4);
+
+assert.equal(isChurchCenterGivingUrl('https://grace.churchcenter.com/giving'), true);
+assert.equal(isChurchCenterGivingUrl('https://tithe.ly/give'), false);
+assert.equal(
+  formatChurchGivingAddress({
+    street: '100 Main St',
+    city: 'Rowlett',
+    state: 'TX',
+    zip: '75088',
+  }),
+  '100 Main St, Rowlett, TX 75088'
+);
 
 console.log('✓ All siteValidation tests passed!');

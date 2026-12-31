@@ -6,6 +6,12 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --color-slate-850: #151f32;
   --color-slate-950: #020617;
+  /* Named container-query breakpoints for Church Website Studio & Preview templates
+     so Mobile (390px) and Tablet (780px) Studio preview modes trigger true responsive layouts */
+  --container-site-sm: 40rem;
+  --container-site-md: 48rem;
+  --container-site-lg: 64rem;
+  --container-site-xl: 80rem;
 }
 
 /* ─── Tool category accents ─────────────────────────────────────────────────

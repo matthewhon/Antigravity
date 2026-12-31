@@ -28,6 +28,7 @@ import {
   getBlockSectionCta,
   getBlockVideoConfig,
   getImageFocusCssStyle,
+  normalizeButtonLinksBlockData,
   normalizeWidgetPhotoSize,
 } from '../../shared/siteToolHelpers';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
@@ -81,6 +82,7 @@ export interface SiteBlockRendererProps {
   editable?: boolean;
   onSectionHiddenChange?: (hidden: boolean) => void;
   onInlineTextChange?: (blockId: string, field: 'eyebrow' | 'heading' | 'subheading' | 'body', value: string) => void;
+  onUpdateBlockData?: (blockId: string, patch: Record<string, any>) => void;
   onRequestImagePicker?: (blockId: string, targetPath: string) => void;
   onUpdateImageFocus?: (
     blockId: string,
@@ -93,7 +95,7 @@ const EditableText: React.FC<{
   editable?: boolean;
   value?: string;
   placeholder?: string;
-  as?: 'p' | 'h1' | 'h2' | 'span';
+  as?: 'p' | 'h1' | 'h2' | 'h3' | 'span';
   className?: string;
   style?: React.CSSProperties;
   onCommit?: (val: string) => void;
@@ -113,7 +115,9 @@ const EditableText: React.FC<{
       suppressContentEditableWarning
       onBlur={e => {
         const next = e.currentTarget.textContent || '';
-        if (next !== value && onCommit) onCommit(next);
+        if (next !== value && !(!value && placeholder && next === placeholder) && onCommit) {
+          onCommit(next);
+        }
       }}
       data-placeholder={placeholder}
       className={`${className || ''} outline-none rounded-md transition hover:ring-2 hover:ring-indigo-400/60 focus:ring-2 focus:ring-indigo-500 px-1 -mx-1 cursor-text`}
@@ -140,13 +144,13 @@ function getInitials(name: string): string {
 }
 
 function getMinistriesGridColsClass(count: number, columnsPref: string): string {
-  if (columnsPref === '2') return 'grid sm:grid-cols-2 gap-6';
-  if (columnsPref === '3') return 'grid sm:grid-cols-2 lg:grid-cols-3 gap-6';
-  if (columnsPref === '4') return 'grid sm:grid-cols-2 lg:grid-cols-4 gap-6';
+  if (columnsPref === '2') return 'grid @site-sm/site:grid-cols-2 gap-6';
+  if (columnsPref === '3') return 'grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6';
+  if (columnsPref === '4') return 'grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-6';
   if (count <= 1) return 'grid grid-cols-1 max-w-2xl gap-6';
-  if (count === 2) return 'grid sm:grid-cols-2 gap-6';
-  if (count === 4) return 'grid sm:grid-cols-2 lg:grid-cols-4 gap-6';
-  return 'grid sm:grid-cols-2 lg:grid-cols-3 gap-6';
+  if (count === 2) return 'grid @site-sm/site:grid-cols-2 gap-6';
+  if (count === 4) return 'grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-6';
+  return 'grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6';
 }
 
 function getMinistriesRatioClass(ratio: string): string {
@@ -304,13 +308,13 @@ const MinistriesTabbedShowcase: React.FC<MinistriesTabbedShowcaseProps> = ({
                 className="overflow-hidden border shadow-sm"
                 style={cardStyle}
               >
-                <div className={hasMedia ? 'grid lg:grid-cols-12 items-stretch' : 'p-6 sm:p-10'}>
+                <div className={hasMedia ? 'grid @site-lg/site:grid-cols-12 items-stretch' : 'p-6 @site-sm/site:p-10'}>
                   {hasMedia && (
-                    <div className="lg:col-span-6">
-                      {renderMedia(item, idx, `${ratioClass} lg:h-full lg:aspect-auto lg:min-h-[320px]`, 'tab')}
+                    <div className="@site-lg/site:col-span-6">
+                      {renderMedia(item, idx, `${ratioClass} @site-lg/site:h-full @site-lg/site:aspect-auto @site-lg/site:min-h-[320px]`, 'tab')}
                     </div>
                   )}
-                  <div className={`${hasMedia ? 'lg:col-span-6 p-6 sm:p-10' : ''} flex flex-col justify-center`}>
+                  <div className={`${hasMedia ? '@site-lg/site:col-span-6 p-6 @site-sm/site:p-10' : ''} flex flex-col justify-center`}>
                     <div className="flex flex-wrap items-center gap-2 mb-3">
                       <span
                         className="text-[11px] font-bold uppercase tracking-widest tabular-nums opacity-70"
@@ -330,7 +334,7 @@ const MinistriesTabbedShowcase: React.FC<MinistriesTabbedShowcaseProps> = ({
                         </span>
                       )}
                     </div>
-                    <h3 className="text-2xl sm:text-3xl font-bold mb-2" style={headingStyle}>
+                    <h3 className="text-2xl @site-sm/site:text-3xl font-bold mb-2" style={headingStyle}>
                       {item.name}
                     </h3>
                     {item.schedule && (
@@ -385,6 +389,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
   editable,
   onSectionHiddenChange,
   onInlineTextChange,
+  onUpdateBlockData,
   onRequestImagePicker,
   onUpdateImageFocus,
 }) => {
@@ -725,14 +730,14 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         ];
 
         return wrapHero(
-          <div className="space-y-8 pt-4 sm:pt-8">
+          <div className="space-y-8 pt-4 @site-sm/site:pt-8">
             <div className="max-w-3xl space-y-4">
               <EditableText
                 editable={editable}
                 value={block.eyebrow || 'Welcome home'}
                 placeholder="Welcome home"
                 as="p"
-                className="text-2xl sm:text-3xl font-bold leading-none"
+                className="text-2xl @site-sm/site:text-3xl font-bold leading-none"
                 style={{ fontFamily: 'var(--site-font-accent)', color: 'var(--site-primary)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
               />
@@ -741,7 +746,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="A safe place to explore your faith"
                 as="h1"
-                className="text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight"
+                className="text-4xl @site-sm/site:text-6xl font-extrabold leading-[1.06] tracking-tight"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -750,7 +755,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.subheading}
                 placeholder="Join a welcoming church family this Sunday."
                 as="p"
-                className="text-base sm:text-lg leading-relaxed max-w-2xl"
+                className="text-base @site-sm/site:text-lg leading-relaxed max-w-2xl"
                 style={{ color: 'var(--site-muted)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
@@ -794,7 +799,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </div>
             ) : (
               <div
-                className="relative overflow-hidden min-h-[340px] sm:min-h-[450px] flex items-end justify-between p-5 sm:p-8 shadow-xl"
+                className="relative overflow-hidden min-h-[340px] @site-sm/site:min-h-[450px] flex items-end justify-between p-5 @site-sm/site:p-8 shadow-xl"
                 style={{
                   borderRadius: '26px',
                   background: currentImg || heroVideo ? 'var(--site-footer-bg)' : 'linear-gradient(135deg, var(--site-footer-bg), color-mix(in srgb, var(--site-footer-bg) 75%, #ffffff))',
@@ -810,7 +815,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 {swapHeroBtn}
 
                 <div className="relative z-10 w-full flex flex-wrap items-end justify-between gap-4">
-                  <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 rounded-full bg-white/95 backdrop-blur-md text-slate-900 shadow-lg text-xs sm:text-sm font-bold">
+                  <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 rounded-full bg-white/95 backdrop-blur-md text-slate-900 shadow-lg text-xs @site-sm/site:text-sm font-bold">
                     <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--site-primary)' }}>
                       <Clock size={14} /> {svcLine}
                     </span>
@@ -822,7 +827,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   <a
                     href={block.data?.primaryCta?.href || '/visit'}
                     onClick={e => handleLinkClick(e, block.data?.primaryCta?.href || '/visit')}
-                    className="hidden sm:flex w-24 h-24 rounded-full flex-col items-center justify-center text-center p-2 shadow-xl hover:scale-105 transition text-[10px] font-extrabold uppercase tracking-[0.14em] leading-tight"
+                    className="hidden @site-sm/site:flex w-24 h-24 rounded-full flex-col items-center justify-center text-center p-2 shadow-xl hover:scale-105 transition text-[10px] font-extrabold uppercase tracking-[0.14em] leading-tight"
                     style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
                   >
                     <span>Get</span>
@@ -834,7 +839,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             )}
 
             {/* 3-Card Photo Quick-Action Strip */}
-            <div className="grid md:grid-cols-3 gap-4">
+            <div className="grid @site-md/site:grid-cols-3 gap-4">
               {quickCards.map((card, cIdx) => (
                 <a
                   key={cIdx}
@@ -901,8 +906,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
         return wrapHero(
           <div className="w-full">
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-14 sm:pt-14 sm:pb-16 grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              <div className="lg:col-span-6 space-y-5">
+            <div className="max-w-6xl mx-auto px-4 @site-sm/site:px-6 pt-10 pb-14 @site-sm/site:pt-14 @site-sm/site:pb-16 grid @site-lg/site:grid-cols-12 gap-10 @site-lg/site:gap-12 items-center">
+              <div className="@site-lg/site:col-span-6 space-y-5">
                 <EditableText
                   editable={editable}
                   value={block.eyebrow || cityState || 'JOIN US THIS WEEKEND'}
@@ -920,7 +925,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       value={block.heading}
                       placeholder="See you Sunday."
                       as="h1"
-                      className="text-4xl sm:text-6xl font-extrabold leading-[1.05] tracking-tight"
+                      className="text-4xl @site-sm/site:text-6xl font-extrabold leading-[1.05] tracking-tight"
                       style={headingStyle}
                       onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
                     />
@@ -936,7 +941,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   </div>
                 ) : (
                   <h1
-                    className="text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight"
+                    className="text-4xl @site-sm/site:text-6xl font-extrabold leading-[1.06] tracking-tight"
                     style={headingStyle}
                   >
                     {leadWords ? `${leadWords} ` : ''}
@@ -970,7 +975,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.subheading}
                   placeholder="Warm, welcoming worship and community for every generation."
                   as="p"
-                  className="text-base sm:text-lg leading-relaxed max-w-xl pt-1"
+                  className="text-base @site-sm/site:text-lg leading-relaxed max-w-xl pt-1"
                   style={{ color: 'var(--site-muted)' }}
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
@@ -1006,7 +1011,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </div>
 
               {/* Right Column: Arched Photo Stage + Golden Accent Badge + Tilted Polaroid Inset */}
-              <div className="lg:col-span-6 relative flex items-center justify-center">
+              <div className="@site-lg/site:col-span-6 relative flex items-center justify-center">
                 {heroVideo ? (
                   <div
                     className="relative w-full overflow-hidden shadow-xl border"
@@ -1022,7 +1027,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="relative w-full max-w-md mx-auto pb-8 sm:pl-6">
+                  <div className="relative w-full max-w-md mx-auto pb-8 @site-sm/site:pl-6">
                     <div
                       className="relative overflow-hidden aspect-[4/5] max-h-[460px] w-full shadow-2xl border-4 border-white"
                       style={{
@@ -1048,7 +1053,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     {/* Accent Sun Seal */}
                     <div
                       aria-hidden="true"
-                      className="hidden sm:flex absolute -top-2 right-3 w-14 h-14 rounded-full items-center justify-center shadow-lg font-black text-xl"
+                      className="hidden @site-sm/site:flex absolute -top-2 right-3 w-14 h-14 rounded-full items-center justify-center shadow-lg font-black text-xl"
                       style={{ background: 'var(--site-accent)', color: 'var(--site-accent-fg)' }}
                     >
                       ✦
@@ -1057,7 +1062,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     {/* Taped Polaroid Inset */}
                     {insetImg && (
                       <div
-                        className={`absolute left-0 bottom-0 w-40 sm:w-44 bg-white p-2 pb-4 shadow-2xl border border-black/5 transition-transform ${
+                        className={`absolute left-0 bottom-0 w-40 @site-sm/site:w-44 bg-white p-2 pb-4 shadow-2xl border border-black/5 transition-transform ${
                           repositioningKey === 'cl_inset' ? 'rotate-0 z-30' : '-rotate-3 group/pol'
                         }`}
                       >
@@ -1107,7 +1112,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
             {/* Anchored Full-Width Dark 3-Column Sunday Info Bar */}
             <div style={{ background: 'var(--site-footer-bg)', color: 'var(--site-footer-fg)' }}>
-              <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 grid md:grid-cols-3 gap-6 md:divide-x divide-white/15">
+              <div className="max-w-6xl mx-auto px-4 @site-sm/site:px-6 py-7 grid @site-md/site:grid-cols-3 gap-6 @site-md/site:divide-x divide-white/15">
                 <div className="flex items-start gap-3.5">
                   <Clock size={18} className="mt-0.5 shrink-0" style={{ color: 'var(--site-accent)' }} />
                   <div>
@@ -1123,7 +1128,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3.5 md:pl-6">
+                <div className="flex items-start gap-3.5 @site-md/site:pl-6">
                   <MapPin size={18} className="mt-0.5 shrink-0" style={{ color: 'var(--site-accent)' }} />
                   <div>
                     <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: 'var(--site-accent)' }}>
@@ -1145,7 +1150,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-start justify-between gap-3.5 md:pl-6">
+                <div className="flex items-start justify-between gap-3.5 @site-md/site:pl-6">
                   <div>
                     <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: 'var(--site-accent)' }}>
                       Kids &amp; First-Time Guests
@@ -1179,7 +1184,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
         return wrapHero(
           <div
-            className="relative w-full min-h-[580px] sm:min-h-[660px] flex items-center justify-center overflow-hidden text-white"
+            className="relative w-full min-h-[460px] @site-sm/site:min-h-[660px] flex items-center justify-center overflow-hidden text-white"
             style={{ background: 'var(--site-footer-bg)' }}
           >
             {renderHeroBackdrop()}
@@ -1191,12 +1196,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             />
             {swapHeroBtn}
 
-            <div className="relative z-10 max-w-3xl mx-auto px-6 pt-28 sm:pt-32 pb-20 text-center space-y-6">
+            <div className="relative z-10 max-w-3xl mx-auto px-6 pt-28 @site-sm/site:pt-32 pb-20 text-center space-y-6">
               {/* Ornamental Diamond-and-Rule Divider */}
               <div className="flex items-center justify-center gap-4 text-white/80" aria-hidden="true">
-                <span className="h-px w-12 sm:w-16 bg-white/55" />
+                <span className="h-px w-12 @site-sm/site:w-16 bg-white/55" />
                 <span className="text-xs">◆</span>
-                <span className="h-px w-12 sm:w-16 bg-white/55" />
+                <span className="h-px w-12 @site-sm/site:w-16 bg-white/55" />
               </div>
 
               <EditableText
@@ -1204,7 +1209,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Welcome Home"
                 as="h1"
-                className="text-5xl sm:text-7xl font-semibold leading-[1.04] tracking-tight"
+                className="text-4xl @site-sm/site:text-7xl font-semibold leading-[1.04] tracking-tight"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -1214,7 +1219,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.subheading}
                 placeholder="A family of faith rooted in Scripture and love for our community."
                 as="p"
-                className="text-xl sm:text-2xl italic text-white/90 max-w-2xl mx-auto leading-relaxed"
+                className="text-xl @site-sm/site:text-2xl italic text-white/90 max-w-2xl mx-auto leading-relaxed"
                 style={{ fontFamily: 'var(--site-font-heading)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
@@ -1263,7 +1268,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
         return wrapHero(
           <div
-            className="relative w-full min-h-[520px] sm:min-h-[600px] flex items-center overflow-hidden text-white"
+            className="relative w-full min-h-[440px] @site-sm/site:min-h-[600px] flex items-center overflow-hidden text-white"
             style={{ background: 'var(--site-footer-bg)' }}
           >
             {renderHeroBackdrop()}
@@ -1275,7 +1280,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             />
             {swapHeroBtn}
 
-            <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-24">
+            <div className="relative z-10 w-full max-w-6xl mx-auto px-4 @site-sm/site:px-6 py-20 @site-sm/site:py-24">
               <div className="max-w-2xl space-y-5">
                 <EditableText
                   editable={editable}
@@ -1291,7 +1296,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.heading}
                   placeholder="There's a place here for everyone"
                   as="h1"
-                  className="text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight"
+                  className="text-4xl @site-sm/site:text-6xl font-extrabold leading-[1.06] tracking-tight"
                   style={headingStyle}
                   onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
                 />
@@ -1300,11 +1305,11 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.subheading}
                   placeholder="A praying, worshipping church family ready to welcome you this Sunday."
                   as="p"
-                  className="text-base sm:text-lg text-white/90 leading-relaxed max-w-xl"
+                  className="text-base @site-sm/site:text-lg text-white/90 leading-relaxed max-w-xl"
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm font-semibold text-white/85 pt-1">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs @site-sm/site:text-sm font-semibold text-white/85 pt-1">
                   <span className="inline-flex items-center gap-1.5">
                     <Clock size={14} style={{ color: 'color-mix(in srgb, var(--site-primary) 42%, #ffffff)' }} /> {timesSummary}
                   </span>
@@ -1348,7 +1353,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       if (hv === 'fullbleed_community') {
         return wrapHero(
           <div
-            className="relative w-full min-h-[560px] sm:min-h-[640px] flex items-center justify-center overflow-hidden text-white"
+            className="relative w-full min-h-[460px] @site-sm/site:min-h-[640px] flex items-center justify-center overflow-hidden text-white"
             style={{ background: 'var(--site-footer-bg)' }}
           >
             {renderHeroBackdrop()}
@@ -1360,7 +1365,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             />
             {swapHeroBtn}
 
-            <div className="relative z-10 max-w-4xl mx-auto px-6 pt-28 sm:pt-32 pb-20 text-center space-y-5">
+            <div className="relative z-10 max-w-4xl mx-auto px-6 pt-28 @site-sm/site:pt-32 pb-20 text-center space-y-5">
               <div>
                 <EditableText
                   editable={editable}
@@ -1377,7 +1382,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Love God, Love People"
                 as="h1"
-                className="text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight drop-shadow-sm"
+                className="text-4xl @site-sm/site:text-6xl font-extrabold leading-[1.06] tracking-tight drop-shadow-sm"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -1387,7 +1392,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.subheading}
                 placeholder="A vibrant church community gathering every week in worship and outreach."
                 as="p"
-                className="text-base sm:text-xl text-white/90 max-w-2xl mx-auto leading-relaxed"
+                className="text-base @site-sm/site:text-xl text-white/90 max-w-2xl mx-auto leading-relaxed"
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
 
@@ -1441,8 +1446,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       if (hv === 'editorial_above') {
         return wrapHero(
           <div className="space-y-8 pt-4">
-            <div className="grid lg:grid-cols-12 gap-8 pb-8 border-b" style={{ borderColor: 'var(--site-border)' }}>
-              <div className="lg:col-span-4 lg:border-r lg:pr-6 space-y-3" style={{ borderColor: 'var(--site-border)' }}>
+            <div className="grid @site-lg/site:grid-cols-12 gap-8 pb-8 border-b" style={{ borderColor: 'var(--site-border)' }}>
+              <div className="@site-lg/site:col-span-4 @site-lg/site:border-r @site-lg/site:pr-6 space-y-3" style={{ borderColor: 'var(--site-border)' }}>
                 <p className="text-sm italic font-medium" style={{ fontFamily: 'var(--site-font-heading)', color: 'var(--site-primary)' }}>
                   Service Times
                 </p>
@@ -1461,7 +1466,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 )}
               </div>
 
-              <div className="lg:col-span-8 space-y-4">
+              <div className="@site-lg/site:col-span-8 space-y-4">
                 <EditableText
                   editable={editable}
                   value={block.eyebrow || cityState}
@@ -1476,7 +1481,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.heading}
                   placeholder="An old church with an open door."
                   as="h1"
-                  className="text-4xl sm:text-6xl font-semibold leading-[1.08]"
+                  className="text-4xl @site-sm/site:text-6xl font-semibold leading-[1.08]"
                   style={headingStyle}
                   onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
                 />
@@ -1485,7 +1490,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.subheading}
                   placeholder="Welcome prose..."
                   as="p"
-                  className="text-base sm:text-lg max-w-2xl leading-relaxed"
+                  className="text-base @site-sm/site:text-lg max-w-2xl leading-relaxed"
                   style={{ color: 'var(--site-muted)' }}
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
@@ -1538,8 +1543,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       if (hv === 'split_polaroid') {
         const pImgs = [heroImages[0], heroImages[1] || heroImages[0], heroImages[2] || heroImages[0]].filter(Boolean);
         return wrapHero(
-          <div className="grid lg:grid-cols-12 gap-10 items-center py-6">
-            <div className="lg:col-span-6 space-y-5">
+          <div className="grid @site-lg/site:grid-cols-12 gap-10 items-center py-6">
+            <div className="@site-lg/site:col-span-6 space-y-5">
               <EditableText
                 editable={editable}
                 value={block.eyebrow || cityState}
@@ -1554,7 +1559,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="There's always room at the table."
                 as="h1"
-                className="text-4xl sm:text-6xl font-semibold italic leading-[1.08]"
+                className="text-4xl @site-sm/site:text-6xl font-semibold italic leading-[1.08]"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -1584,7 +1589,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               )}
             </div>
 
-            <div className={`lg:col-span-6 relative overflow-hidden ${heroVideo ? 'min-h-[320px]' : 'p-6 sm:p-10 min-h-[380px] flex items-center justify-center'}`} style={{ background: 'var(--site-primary)', borderRadius: 'var(--site-radius-card)' }}>
+            <div className={`@site-lg/site:col-span-6 relative overflow-hidden ${heroVideo ? 'min-h-[320px]' : 'p-6 @site-sm/site:p-10 min-h-[380px] flex items-center justify-center'}`} style={{ background: 'var(--site-primary)', borderRadius: 'var(--site-radius-card)' }}>
               {swapHeroBtn}
               {heroVideo ? (
                 heroVideo.mode === 'playable' ? (
@@ -1595,7 +1600,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   </div>
                 )
               ) : pImgs.length > 0 ? (
-                <div className="relative w-full max-w-md h-72 sm:h-80">
+                <div className="relative w-full max-w-md h-72 @site-sm/site:h-80">
                   {[
                     {
                       src: pImgs[0],
@@ -1688,9 +1693,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // 3. BENTO — Asymmetric Bento Box Hub Hero (Photo / Video Left + 3 Live Utility Tiles Right)
       if (hv === 'bento_hub') {
         return wrapHero(
-          <div className="grid lg:grid-cols-12 gap-4">
+          <div className="grid @site-lg/site:grid-cols-12 gap-4">
             <div
-              className="lg:col-span-7 relative overflow-hidden min-h-[430px] flex items-end p-7 sm:p-10 shadow-sm"
+              className="@site-lg/site:col-span-7 relative overflow-hidden min-h-[430px] flex items-end p-7 @site-sm/site:p-10 shadow-sm"
               style={{
                 borderRadius: 'var(--site-radius-card)',
                 background: currentImg || heroVideo ? '#0f172a' : 'linear-gradient(135deg, var(--site-primary), #0f172a)',
@@ -1713,7 +1718,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.heading}
                   placeholder="Find What You're Looking For"
                   as="h1"
-                  className="text-3xl sm:text-5xl font-extrabold leading-[1.08]"
+                  className="text-3xl @site-sm/site:text-5xl font-extrabold leading-[1.08]"
                   style={headingStyle}
                   onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
                 />
@@ -1722,7 +1727,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.subheading}
                   placeholder="Subheadline..."
                   as="p"
-                  className="text-sm sm:text-base text-white/85 leading-relaxed"
+                  className="text-sm @site-sm/site:text-base text-white/85 leading-relaxed"
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
                 <div className="flex flex-wrap gap-2.5 pt-2">
@@ -1741,7 +1746,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-5 grid grid-rows-3 gap-4">
+            <div className="@site-lg/site:col-span-5 grid grid-rows-3 gap-4">
               {/* Tile 1: This Sunday Service Times */}
               <div className="p-5 border flex flex-col justify-between shadow-xs" style={cardStyle}>
                 <div className="flex items-center justify-between">
@@ -1836,7 +1841,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="SLOW DOWN. BE STILL."
                 as="h1"
-                className="text-5xl sm:text-7xl font-bold leading-[0.98] tracking-tight"
+                className="text-4xl @site-sm/site:text-7xl font-bold leading-[0.98] tracking-tight"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -1845,7 +1850,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.subheading}
                 placeholder="Short statement..."
                 as="p"
-                className="text-base sm:text-lg max-w-xl"
+                className="text-base @site-sm/site:text-lg max-w-xl"
                 style={{ color: 'var(--site-muted)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
@@ -1863,8 +1868,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </div>
             </div>
 
-            <div className="grid lg:grid-cols-12 border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
-              <div className="lg:col-span-5 py-8 lg:pr-8 lg:border-r flex flex-col justify-between gap-6" style={{ borderColor: 'var(--site-border)' }}>
+            <div className="grid @site-lg/site:grid-cols-12 border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
+              <div className="@site-lg/site:col-span-5 py-8 @site-lg/site:pr-8 @site-lg/site:border-r flex flex-col justify-between gap-6" style={{ borderColor: 'var(--site-border)' }}>
                 <div className="space-y-4">
                   <div className="text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color: 'var(--site-primary)' }}>
                     Gathering Times
@@ -1880,7 +1885,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   <p className="text-xs font-semibold uppercase tracking-wider">{formatFullAddress(churchInfo)}</p>
                 )}
               </div>
-              <div className="lg:col-span-7 relative min-h-[300px] bg-slate-100 overflow-hidden">
+              <div className="@site-lg/site:col-span-7 relative min-h-[300px] bg-slate-100 overflow-hidden">
                 {heroVideo ? (
                   heroVideo.mode === 'playable' ? (
                     <BlockPlayableVideoPlayer video={heroVideo} title={block.heading || 'Hero Video'} aboveFold />
@@ -1912,7 +1917,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       if (hv === 'panoramic_below_cta') {
         return wrapHero(
           <div className="space-y-8">
-            <div className="relative overflow-hidden min-h-[380px] sm:min-h-[460px] flex items-end p-8 sm:p-14" style={{ borderRadius: 'var(--site-radius-card)', background: '#254457' }}>
+            <div className="relative overflow-hidden min-h-[360px] @site-sm/site:min-h-[460px] flex items-end p-5 @site-sm/site:p-14" style={{ borderRadius: 'var(--site-radius-card)', background: '#254457' }}>
               {renderHeroBackdrop()}
               <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
               {swapHeroBtn}
@@ -1921,14 +1926,14 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Rest for the weary."
                 as="h1"
-                className="relative z-10 text-4xl sm:text-6xl font-medium text-white max-w-3xl leading-[1.08]"
+                className="relative z-10 text-4xl @site-sm/site:text-6xl font-medium text-white max-w-3xl leading-[1.08]"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
             </div>
 
-            <div className="grid md:grid-cols-12 gap-6 items-end px-1">
-              <div className="md:col-span-8 space-y-2.5">
+            <div className="grid @site-md/site:grid-cols-12 gap-6 items-end px-1">
+              <div className="@site-md/site:col-span-8 space-y-2.5">
                 <EditableText
                   editable={editable}
                   value={block.eyebrow || cityState}
@@ -1943,12 +1948,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.subheading}
                   placeholder="A calm place to encounter grace..."
                   as="p"
-                  className="text-lg sm:text-xl leading-relaxed"
+                  className="text-lg @site-sm/site:text-xl leading-relaxed"
                   style={{ color: 'var(--site-muted)' }}
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
               </div>
-              <div className="md:col-span-4 flex flex-wrap md:justify-end gap-3">
+              <div className="@site-md/site:col-span-4 flex flex-wrap @site-md/site:justify-end gap-3">
                 {block.data?.primaryCta?.label && (
                   <a href={block.data.primaryCta.href || '/visit'} onClick={e => handleLinkClick(e, block.data.primaryCta.href)} className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-semibold hover:opacity-90 transition" style={primaryBtn}>
                     {block.data.primaryCta.label} <ArrowRight size={15} />
@@ -1964,21 +1969,21 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // 6. EDITORIAL — Full-Bleed Moody Hero + Vertical Side Rails + Floating Bottom-Right Corner Box
       if (hv === 'floating_corner_rails') {
         return wrapHero(
-          <div className="relative overflow-hidden min-h-[480px] sm:min-h-[560px] flex items-center bg-[#111111] text-white">
+          <div className="relative overflow-hidden min-h-[480px] @site-sm/site:min-h-[560px] flex items-center bg-[#111111] text-white">
             {renderHeroBackdrop('opacity-80')}
             <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/40 to-black/25" />
             {swapHeroBtn}
 
             {/* Left & Right Rotated Vertical Rails */}
-            <div className="hidden lg:flex absolute left-4 top-1/2 -translate-y-1/2 z-10 text-[10px] font-bold tracking-[0.3em] uppercase text-white/60 [writing-mode:vertical-rl] rotate-180">
+            <div className="hidden @site-lg/site:flex absolute left-4 top-1/2 -translate-y-1/2 z-10 text-[10px] font-bold tracking-[0.3em] uppercase text-white/60 [writing-mode:vertical-rl] rotate-180">
               FOLLOW · {cityState || 'LOCAL CHURCH'}
             </div>
-            <div className="hidden lg:flex absolute right-4 top-1/2 -translate-y-1/2 z-10 text-[10px] font-bold tracking-[0.3em] uppercase text-white/60 [writing-mode:vertical-rl]">
+            <div className="hidden @site-lg/site:flex absolute right-4 top-1/2 -translate-y-1/2 z-10 text-[10px] font-bold tracking-[0.3em] uppercase text-white/60 [writing-mode:vertical-rl]">
               DISCOVER ↓
             </div>
 
-            <div className="relative z-10 w-full max-w-5xl mx-auto px-8 sm:px-14 py-16 grid lg:grid-cols-12 gap-8 items-end">
-              <div className="lg:col-span-7 space-y-5">
+            <div className="relative z-10 w-full max-w-5xl mx-auto px-5 @site-sm/site:px-14 py-12 @site-sm/site:py-16 grid @site-lg/site:grid-cols-12 gap-8 items-end">
+              <div className="@site-lg/site:col-span-7 space-y-5">
                 <EditableText
                   editable={editable}
                   value={block.eyebrow}
@@ -1992,7 +1997,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.heading}
                   placeholder="Faith for curious people."
                   as="h1"
-                  className="text-4xl sm:text-6xl font-bold leading-[1.04]"
+                  className="text-4xl @site-sm/site:text-6xl font-bold leading-[1.04]"
                   style={headingStyle}
                   onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
                 />
@@ -2015,7 +2020,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </div>
 
               {/* Floating Bottom-Right Stone Info Box */}
-              <div className="lg:col-span-5 lg:justify-self-end w-full max-w-xs p-6 shadow-2xl" style={{ background: 'var(--site-bg)', color: 'var(--site-text)' }}>
+              <div className="@site-lg/site:col-span-5 @site-lg/site:justify-self-end w-full max-w-xs p-6 shadow-2xl" style={{ background: 'var(--site-bg)', color: 'var(--site-text)' }}>
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] opacity-60 mb-2">Join Us</div>
                 {serviceTimes.slice(0, 2).map(s => (
                   <div key={s.id} className="text-sm font-bold">{s.day} · {s.time}</div>
@@ -2035,7 +2040,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         return wrapHero(
           <div className="overflow-hidden" style={{ borderRadius: 'var(--site-radius-card)' }}>
             <div
-              className="relative min-h-[470px] sm:min-h-[560px] flex items-center text-white px-6 sm:px-14 py-16"
+              className="relative min-h-[470px] @site-sm/site:min-h-[560px] flex items-center text-white px-6 @site-sm/site:px-14 py-16"
               style={{ background: 'var(--site-footer-bg)' }}
             >
               {renderHeroBackdrop('opacity-55')}
@@ -2061,7 +2066,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.heading}
                   placeholder="COME ALIVE IN JESUS."
                   as="h1"
-                  className="text-5xl sm:text-7xl font-bold leading-[0.98]"
+                  className="text-4xl @site-sm/site:text-7xl font-bold leading-[0.98]"
                   style={headingStyle}
                   onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
                 />
@@ -2070,7 +2075,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.subheading}
                   placeholder="High-energy church welcome..."
                   as="p"
-                  className="text-base sm:text-lg text-white/85 leading-relaxed"
+                  className="text-base @site-sm/site:text-lg text-white/85 leading-relaxed"
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
                 <div className="flex flex-wrap gap-3 pt-2">
@@ -2100,11 +2105,11 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // 8. MEADOW — Lower-Left Italic Landscape Hero + Anchored Bottom Location Bar
       if (hv === 'lower_left_bar') {
         return wrapHero(
-          <div className="relative overflow-hidden min-h-[470px] sm:min-h-[550px] flex flex-col justify-end shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: 'var(--site-footer-bg)' }}>
+          <div className="relative overflow-hidden min-h-[470px] @site-sm/site:min-h-[550px] flex flex-col justify-end shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: 'var(--site-footer-bg)' }}>
             {renderHeroBackdrop()}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/15" />
             {swapHeroBtn}
-            <div className="relative z-10 p-7 sm:p-12 max-w-2xl text-white space-y-3">
+            <div className="relative z-10 p-7 @site-sm/site:p-12 max-w-2xl text-white space-y-3">
               <EditableText
                 editable={editable}
                 value={block.eyebrow || cityState}
@@ -2118,7 +2123,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Welcome home."
                 as="h1"
-                className="text-4xl sm:text-6xl font-semibold italic leading-[1.06]"
+                className="text-4xl @site-sm/site:text-6xl font-semibold italic leading-[1.06]"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -2139,7 +2144,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 {watchHeroVideoBtn}
               </div>
             </div>
-            <div className="relative z-10 px-7 sm:px-12 py-3.5 bg-black/45 backdrop-blur-md border-t border-white/15 text-white/90 text-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="relative z-10 px-7 @site-sm/site:px-12 py-3.5 bg-black/45 backdrop-blur-md border-t border-white/15 text-white/90 text-xs flex flex-wrap items-center justify-between gap-3">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <Clock size={13} /> {serviceTimes.slice(0, 2).map(s => `${s.day} ${s.time}`).join(' · ') || 'Join us Sunday'}
               </span>
@@ -2156,11 +2161,11 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // 9. CORNERSTONE — Centered Symmetrical Traditional Hero with Dual Frosted Time Pills
       if (hv === 'centered_pills') {
         return wrapHero(
-          <div className="relative overflow-hidden min-h-[460px] sm:min-h-[540px] flex items-center shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: 'var(--site-footer-bg)' }}>
+          <div className="relative overflow-hidden min-h-[460px] @site-sm/site:min-h-[540px] flex items-center shadow-lg" style={{ borderRadius: 'var(--site-radius-card)', background: 'var(--site-footer-bg)' }}>
             {renderHeroBackdrop()}
             <div className="absolute inset-0" style={{ background: 'color-mix(in srgb, var(--site-footer-bg) 65%, transparent)' }} />
             {swapHeroBtn}
-            <div className="relative z-10 max-w-3xl mx-auto px-6 sm:px-12 py-16 text-center text-white">
+            <div className="relative z-10 max-w-3xl mx-auto px-6 @site-sm/site:px-12 py-16 text-center text-white">
               <div className="flex flex-wrap items-center justify-center gap-2.5 mb-5">
                 {(serviceTimes.length > 0 ? serviceTimes.slice(0, 2) : [{ id: 'd', day: 'Sundays', time: '9:00 & 11:00 AM', label: '' }]).map(s => (
                   <span key={s.id} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold">
@@ -2173,7 +2178,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Come worship with us"
                 as="h1"
-                className="text-4xl sm:text-6xl font-bold leading-[1.12] mb-5"
+                className="text-4xl @site-sm/site:text-6xl font-bold leading-[1.12] mb-5"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -2182,7 +2187,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.subheading}
                 placeholder="A church for every generation..."
                 as="p"
-                className="text-base sm:text-lg text-white/90 max-w-2xl mx-auto mb-8 leading-relaxed"
+                className="text-base @site-sm/site:text-lg text-white/90 max-w-2xl mx-auto mb-8 leading-relaxed"
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
               <div className="flex flex-wrap items-center justify-center gap-3.5">
@@ -2206,7 +2211,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // 10. BEACON (Default) — Framed Rounded Card Slideshow / Video Hero
       return wrapHero(
         <div
-          className="relative overflow-hidden min-h-[440px] sm:min-h-[540px] flex items-center shadow-xl"
+          className="relative overflow-hidden min-h-[440px] @site-sm/site:min-h-[540px] flex items-center shadow-xl"
           style={{
             borderRadius: 'var(--site-radius-card)',
             background: currentImg || heroVideo ? '#0f172a' : 'linear-gradient(135deg, var(--site-primary), #111827)',
@@ -2216,7 +2221,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/45 to-black/30" />
           {swapHeroBtn}
 
-          <div className="relative z-10 max-w-4xl mx-auto px-6 sm:px-12 py-16 text-center text-white">
+          <div className="relative z-10 max-w-4xl mx-auto px-6 @site-sm/site:px-12 py-16 text-center text-white">
             <EditableText
               editable={editable}
               value={block.eyebrow}
@@ -2230,7 +2235,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               value={block.heading}
               placeholder="Find What You're Looking For"
               as="h1"
-              className="text-4xl sm:text-6xl font-bold leading-[1.06] mb-5 drop-shadow-sm"
+              className="text-4xl @site-sm/site:text-6xl font-bold leading-[1.06] mb-5 drop-shadow-sm"
               style={headingStyle}
               onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
             />
@@ -2239,7 +2244,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               value={block.subheading}
               placeholder="Welcome message for visitors..."
               as="p"
-              className="text-base sm:text-xl text-white/90 max-w-2xl mx-auto mb-8 leading-relaxed"
+              className="text-base @site-sm/site:text-xl text-white/90 max-w-2xl mx-auto mb-8 leading-relaxed"
               onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
             />
             <div className="flex flex-wrap items-center justify-center gap-3.5">
@@ -2279,8 +2284,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
       if (isEditorialBook) {
         return (
-          <div className="grid lg:grid-cols-12 gap-8 pt-6 border-t" style={{ borderColor: 'var(--site-border)' }}>
-            <div className="lg:col-span-4 space-y-2">
+          <div className="grid @site-lg/site:grid-cols-12 gap-8 pt-6 border-t" style={{ borderColor: 'var(--site-border)' }}>
+            <div className="@site-lg/site:col-span-4 space-y-2">
               <EditableText
                 editable={editable}
                 value={block.eyebrow}
@@ -2295,18 +2300,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="What's It Like Here?"
                 as="h2"
-                className="text-3xl sm:text-4xl font-bold leading-tight"
+                className="text-3xl @site-sm/site:text-4xl font-bold leading-tight"
                 style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
             </div>
-            <div className="lg:col-span-8 space-y-6">
+            <div className="@site-lg/site:col-span-8 space-y-6">
               <EditableText
                 editable={editable}
                 value={block.data?.body}
                 placeholder="Share your church's heart..."
                 as="p"
-                className="text-base sm:text-lg leading-relaxed whitespace-pre-line"
+                className="text-base @site-sm/site:text-lg leading-relaxed whitespace-pre-line"
                 style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'body', v)}
               />
@@ -2386,8 +2391,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       }
 
       return (
-        <div className="grid lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-6 space-y-4">
+        <div className="grid @site-lg/site:grid-cols-12 gap-10 items-center">
+          <div className="@site-lg/site:col-span-6 space-y-4">
             <EditableText
               editable={editable}
               value={block.eyebrow}
@@ -2402,7 +2407,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               value={block.heading}
               placeholder="What's It Like Here?"
               as="h2"
-              className="text-3xl sm:text-4xl font-bold leading-tight"
+              className="text-3xl @site-sm/site:text-4xl font-bold leading-tight"
               style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
               onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
             />
@@ -2433,7 +2438,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             )}
           </div>
 
-          <div className="lg:col-span-6 relative">
+          <div className="@site-lg/site:col-span-6 relative">
             {storyVideo ? (
               storyVideo.mode === 'ambient' ? (
                 <div
@@ -2674,7 +2679,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       if (layout === 'map_backdrop') {
         const floatingCard = (
           <div
-            className="p-6 sm:p-8 border shadow-2xl space-y-5 backdrop-blur-md"
+            className="p-6 @site-sm/site:p-8 border shadow-2xl space-y-5 backdrop-blur-md"
             style={{
               ...cardStyle,
               background: 'color-mix(in srgb, var(--site-surface) 96%, transparent)',
@@ -2695,7 +2700,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Join Us This Sunday"
                 as="h2"
-                className="text-2xl sm:text-3xl font-bold mb-2"
+                className="text-2xl @site-sm/site:text-3xl font-bold mb-2"
                 style={headingStyle}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -2763,12 +2768,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             style={{ borderRadius: 'var(--site-radius-card)', borderColor: 'var(--site-border)' }}
           >
             {/* Mobile: stacked cleanly; Desktop: map fills backdrop with floating card */}
-            <div className="lg:hidden">{floatingCard}</div>
-            <div className="lg:hidden border-t" style={{ borderColor: 'var(--site-border)' }}>
+            <div className="@site-lg/site:hidden">{floatingCard}</div>
+            <div className="@site-lg/site:hidden border-t" style={{ borderColor: 'var(--site-border)' }}>
               {renderMapIframe(Math.min(mapHeightPx, 300), 'w-full block border-0')}
             </div>
 
-            <div className="hidden lg:block relative" style={{ minHeight: stageMinH }}>
+            <div className="hidden @site-lg/site:block relative" style={{ minHeight: stageMinH }}>
               <div className="absolute inset-0">
                 {renderMapIframe(stageMinH, 'w-full h-full block border-0')}
               </div>
@@ -2789,13 +2794,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       if (layout === 'stacked_banner') {
         const colsClass =
           serviceTimes.length <= 1
-            ? 'sm:grid-cols-2'
+            ? '@site-sm/site:grid-cols-2'
             : serviceTimes.length === 2
-            ? 'sm:grid-cols-3'
-            : 'sm:grid-cols-2 lg:grid-cols-4';
+            ? '@site-sm/site:grid-cols-3'
+            : '@site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4';
         return (
           <div className="space-y-6">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="flex flex-col @site-md/site:flex-row @site-md/site:items-end justify-between gap-4">
               <div className="max-w-2xl">
                 <EditableText
                   editable={editable}
@@ -2811,7 +2816,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.heading}
                   placeholder="Join Us This Sunday"
                   as="h2"
-                  className="text-3xl sm:text-4xl font-bold mb-2"
+                  className="text-3xl @site-sm/site:text-4xl font-bold mb-2"
                   style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
                   onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
                 />
@@ -2820,7 +2825,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   value={block.subheading}
                   placeholder="We would love to welcome you this weekend."
                   as="p"
-                  className="text-sm sm:text-base"
+                  className="text-sm @site-sm/site:text-base"
                   style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
                   onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
                 />
@@ -2830,7 +2835,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
             <div className={`grid ${colsClass} gap-4`}>
               {serviceTimes.map(svc => (
-                <div key={svc.id} className="p-5 sm:p-6 border shadow-xs flex flex-col justify-between" style={cardStyle}>
+                <div key={svc.id} className="p-5 @site-sm/site:p-6 border shadow-xs flex flex-col justify-between" style={cardStyle}>
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <span className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: accentColor }}>
                       {svc.day}
@@ -2850,7 +2855,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 </div>
               ))}
 
-              <div className="p-5 sm:p-6 border shadow-xs flex flex-col justify-between" style={cardStyle}>
+              <div className="p-5 @site-sm/site:p-6 border shadow-xs flex flex-col justify-between" style={cardStyle}>
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <span className="text-[11px] font-extrabold uppercase tracking-[0.16em]" style={{ color: accentColor }}>
                     Location
@@ -2880,7 +2885,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 {renderMapIframe(mapHeightPx, 'w-full block border-0')}
                 {(formattedAddr || directionsUrl) && (
                   <div
-                    className="px-5 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
+                    className="px-5 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 text-xs @site-sm/site:text-sm"
                     style={{ borderColor: 'var(--site-border)', background: 'var(--site-surface)' }}
                   >
                     <span className="inline-flex items-center gap-2 font-semibold">
@@ -2909,7 +2914,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // ── Layout 4: Dark Campus Spotlight (High-Contrast Dark Container + Accent Time Tiles + Map) ──
       if (layout === 'dark_spotlight') {
         const infoCol = (
-          <div className={`${showMap ? 'lg:col-span-6' : 'lg:col-span-12 max-w-3xl'} p-7 sm:p-10 flex flex-col justify-between gap-6`}>
+          <div className={`${showMap ? '@site-lg/site:col-span-6' : '@site-lg/site:col-span-12 max-w-3xl'} p-7 @site-sm/site:p-10 flex flex-col justify-between gap-6`}>
             <div>
               <EditableText
                 editable={editable}
@@ -2925,7 +2930,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Join Us This Sunday"
                 as="h2"
-                className="text-3xl sm:text-4xl font-bold mb-3"
+                className="text-3xl @site-sm/site:text-4xl font-bold mb-3"
                 style={{ ...headingStyle, color: 'var(--site-footer-fg)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -2934,12 +2939,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.subheading}
                 placeholder="We would love to welcome you this weekend."
                 as="p"
-                className="text-sm sm:text-base opacity-80 mb-6"
+                className="text-sm @site-sm/site:text-base opacity-80 mb-6"
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
 
               {serviceTimes.length > 0 && (
-                <div className="grid sm:grid-cols-2 gap-3 mb-6">
+                <div className="grid @site-sm/site:grid-cols-2 gap-3 mb-6">
                   {serviceTimes.map(svc => (
                     <div
                       key={svc.id}
@@ -2987,7 +2992,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         );
 
         const mapCol = showMap ? (
-          <div className="lg:col-span-6 p-3 sm:p-4 flex">
+          <div className="@site-lg/site:col-span-6 p-3 @site-sm/site:p-4 flex">
             <div
               className="w-full overflow-hidden border"
               style={{
@@ -3002,7 +3007,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
         return (
           <div
-            className="overflow-hidden shadow-xl grid lg:grid-cols-12 items-stretch"
+            className="overflow-hidden shadow-xl grid @site-lg/site:grid-cols-12 items-stretch"
             style={{
               background: 'var(--site-footer-bg)',
               color: 'var(--site-footer-fg)',
@@ -3027,7 +3032,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // ── Layout 5: Editorial Ruled Schedule (Unboxed Hairline Rows + Tall Side Map) ──
       if (layout === 'editorial_rows') {
         const infoCol = (
-          <div className={`${showMap ? 'lg:col-span-7' : 'lg:col-span-12 max-w-4xl'} flex flex-col justify-between gap-7`}>
+          <div className={`${showMap ? '@site-lg/site:col-span-7' : '@site-lg/site:col-span-12 max-w-4xl'} flex flex-col justify-between gap-7`}>
             <div>
               <EditableText
                 editable={editable}
@@ -3043,7 +3048,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Join Us This Sunday"
                 as="h2"
-                className="text-3xl sm:text-5xl font-bold leading-tight mb-3"
+                className="text-3xl @site-sm/site:text-5xl font-bold leading-tight mb-3"
                 style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -3062,19 +3067,19 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   {serviceTimes.map(svc => (
                     <div
                       key={svc.id}
-                      className="py-4 grid sm:grid-cols-12 gap-2 items-baseline"
+                      className="py-4 grid @site-sm/site:grid-cols-12 gap-2 items-baseline"
                       style={{ borderColor: 'var(--site-border)' }}
                     >
                       <div
-                        className="sm:col-span-3 text-xs font-extrabold uppercase tracking-[0.14em]"
+                        className="@site-sm/site:col-span-3 text-xs font-extrabold uppercase tracking-[0.14em]"
                         style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
                       >
                         {svc.day}
                       </div>
-                      <div className="sm:col-span-4 text-xl font-bold" style={headingStyle}>
+                      <div className="@site-sm/site:col-span-4 text-xl font-bold" style={headingStyle}>
                         {svc.time}
                       </div>
-                      <div className="sm:col-span-5 text-sm" style={{ color: 'var(--site-section-muted, var(--site-muted))' }}>
+                      <div className="@site-sm/site:col-span-5 text-sm" style={{ color: 'var(--site-section-muted, var(--site-muted))' }}>
                         {svc.label}
                       </div>
                     </div>
@@ -3082,7 +3087,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 </div>
               )}
 
-              <div className="grid sm:grid-cols-2 gap-4 text-sm">
+              <div className="grid @site-sm/site:grid-cols-2 gap-4 text-sm">
                 {formattedAddr && (
                   <div>
                     <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-65 mb-1">
@@ -3116,13 +3121,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         );
 
         const mapCol = showMap ? (
-          <div className="lg:col-span-5 overflow-hidden border shadow-xs" style={cardStyle}>
+          <div className="@site-lg/site:col-span-5 overflow-hidden border shadow-xs" style={cardStyle}>
             {renderMapIframe(Math.max(mapHeightPx, 360), 'w-full h-full block border-0')}
           </div>
         ) : null;
 
         return (
-          <div className="grid lg:grid-cols-12 gap-10 items-stretch">
+          <div className="grid @site-lg/site:grid-cols-12 gap-10 items-stretch">
             {reverse ? (
               <>
                 {mapCol}
@@ -3157,7 +3162,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.heading}
                 placeholder="Join Us This Sunday"
                 as="h2"
-                className="text-3xl sm:text-4xl font-bold mb-2"
+                className="text-3xl @site-sm/site:text-4xl font-bold mb-2"
                 style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
               />
@@ -3166,16 +3171,16 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 value={block.subheading}
                 placeholder="We would love to welcome you this weekend."
                 as="p"
-                className="text-sm sm:text-base"
+                className="text-sm @site-sm/site:text-base"
                 style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
             </div>
 
-            <div className="grid lg:grid-cols-12 gap-4 items-stretch">
+            <div className="grid @site-lg/site:grid-cols-12 gap-4 items-stretch">
               {/* Tile 1: Primary Service Times Card */}
               <div
-                className={`${showMap ? 'lg:col-span-5' : 'lg:col-span-6'} p-6 sm:p-8 shadow-sm flex flex-col justify-between gap-6`}
+                className={`${showMap ? '@site-lg/site:col-span-5' : '@site-lg/site:col-span-6'} p-6 @site-sm/site:p-8 shadow-sm flex flex-col justify-between gap-6`}
                 style={{
                   background: 'var(--site-primary)',
                   color: 'var(--site-primary-fg)',
@@ -3223,8 +3228,8 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </div>
 
               {/* Right Column: Info Mini-Tiles + Map Tile */}
-              <div className={`${showMap ? 'lg:col-span-7' : 'lg:col-span-6'} flex flex-col gap-4`}>
-                <div className={`grid ${showExpectNote && expectNoteText ? 'sm:grid-cols-2' : 'grid-cols-1'} gap-4`}>
+              <div className={`${showMap ? '@site-lg/site:col-span-7' : '@site-lg/site:col-span-6'} flex flex-col gap-4`}>
+                <div className={`grid ${showExpectNote && expectNoteText ? '@site-sm/site:grid-cols-2' : 'grid-cols-1'} gap-4`}>
                   <div className="p-5 border shadow-xs flex flex-col justify-between gap-3" style={cardStyle}>
                     <div>
                       <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] mb-1.5" style={{ color: accentColor }}>
@@ -3278,7 +3283,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       // ── Layout 1 (Default): Classic Split Cards ──
       const infoCard = (
         <div
-          className={`${showMap ? 'lg:col-span-6' : 'lg:col-span-12 max-w-3xl mx-auto'} p-7 sm:p-9 border shadow-sm flex flex-col justify-between`}
+          className={`${showMap ? '@site-lg/site:col-span-6' : '@site-lg/site:col-span-12 max-w-3xl mx-auto'} p-7 @site-sm/site:p-9 border shadow-sm flex flex-col justify-between`}
           style={cardStyle}
         >
           <div>
@@ -3296,7 +3301,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               value={block.heading}
               placeholder="Join Us This Sunday"
               as="h2"
-              className="text-3xl sm:text-4xl font-bold mb-3"
+              className="text-3xl @site-sm/site:text-4xl font-bold mb-3"
               style={headingStyle}
               onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
             />
@@ -3357,13 +3362,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       );
 
       const mapCard = showMap ? (
-        <div className="lg:col-span-6 overflow-hidden border shadow-sm" style={cardStyle}>
+        <div className="@site-lg/site:col-span-6 overflow-hidden border shadow-sm" style={cardStyle}>
           {renderMapIframe(mapHeightPx, 'w-full h-full block border-0')}
         </div>
       ) : null;
 
       return (
-        <div className="grid lg:grid-cols-12 gap-8 items-stretch">
+        <div className="grid @site-lg/site:grid-cols-12 gap-8 items-stretch">
           {reverse ? (
             <>
               {mapCard}
@@ -3391,7 +3396,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       const itemAccentColor = isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)';
 
       const header = (
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+        <div className="flex flex-col @site-sm/site:flex-row @site-sm/site:items-end justify-between gap-4 mb-8">
           <div className="max-w-2xl">
             <EditableText
               editable={editable}
@@ -3407,7 +3412,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               value={block.heading}
               placeholder="Find Out More"
               as="h2"
-              className="text-3xl sm:text-4xl font-bold"
+              className="text-3xl @site-sm/site:text-4xl font-bold"
               style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
               onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
             />
@@ -3576,7 +3581,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 keyPrefix,
                 photoSize ? { height: `${photoSize}px` } : undefined
               )}
-            <div className="p-5 sm:p-6 flex-1 flex flex-col">
+            <div className="p-5 @site-sm/site:p-6 flex-1 flex flex-col">
               {item.ageGroup && (
                 <span
                   className="self-start text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-2"
@@ -3610,7 +3615,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         return (
           <div>
             {header}
-            <div className="space-y-8 sm:space-y-12">
+            <div className="space-y-8 @site-sm/site:space-y-12">
               {items.map((item, idx) => {
                 const hasMedia = showImages && (Boolean(item.imageUrl) || Boolean(editable));
                 const flipDesktop = alternateSides && idx % 2 === 1;
@@ -3618,7 +3623,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   return (
                     <article
                       key={item.id || idx}
-                      className="p-6 sm:p-8 border shadow-xs"
+                      className="p-6 @site-sm/site:p-8 border shadow-xs"
                       style={cardStyle}
                     >
                       <div className="flex flex-wrap items-center gap-2.5 mb-2">
@@ -3637,7 +3642,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                           </span>
                         )}
                       </div>
-                      <h3 className="text-2xl sm:text-3xl font-bold mb-2" style={headingStyle}>
+                      <h3 className="text-2xl @site-sm/site:text-3xl font-bold mb-2" style={headingStyle}>
                         {item.name}
                       </h3>
                       {item.schedule && (
@@ -3655,15 +3660,15 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 return (
                   <article
                     key={item.id || idx}
-                    className="grid lg:grid-cols-12 gap-6 lg:gap-10 items-center"
+                    className="grid @site-lg/site:grid-cols-12 gap-6 @site-lg/site:gap-10 items-center"
                   >
-                    <div className={`lg:col-span-6 ${flipDesktop ? 'lg:order-2' : ''}`}>
+                    <div className={`@site-lg/site:col-span-6 ${flipDesktop ? '@site-lg/site:order-2' : ''}`}>
                       {renderItemMedia(item, idx, `${ratioClass} shadow-md`, 'altrow', {
                         borderRadius: 'var(--site-radius-card)',
                         ...(photoSize ? { height: `${photoSize}px` } : {}),
                       })}
                     </div>
-                    <div className={`lg:col-span-6 space-y-3 ${flipDesktop ? 'lg:order-1' : ''}`}>
+                    <div className={`@site-lg/site:col-span-6 space-y-3 ${flipDesktop ? '@site-lg/site:order-1' : ''}`}>
                       <div className="flex flex-wrap items-center gap-2.5">
                         {item.ageGroup && (
                           <span
@@ -3686,7 +3691,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                         )}
                       </div>
                       <h3
-                        className="text-2xl sm:text-3xl font-bold leading-tight"
+                        className="text-2xl @site-sm/site:text-3xl font-bold leading-tight"
                         style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
                       >
                         {item.name}
@@ -3719,19 +3724,19 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 className="overflow-hidden border shadow-sm mb-6"
                 style={cardStyle}
               >
-                <div className={leadHasMedia ? 'grid lg:grid-cols-12 items-stretch' : 'p-6 sm:p-10'}>
+                <div className={leadHasMedia ? 'grid @site-lg/site:grid-cols-12 items-stretch' : 'p-6 @site-sm/site:p-10'}>
                   {leadHasMedia && (
-                    <div className="lg:col-span-6">
+                    <div className="@site-lg/site:col-span-6">
                       {renderItemMedia(
                         lead,
                         0,
-                        photoSize ? '' : `${ratioClass} lg:h-full lg:aspect-auto lg:min-h-[300px]`,
+                        photoSize ? '' : `${ratioClass} @site-lg/site:h-full @site-lg/site:aspect-auto @site-lg/site:min-h-[300px]`,
                         'spot',
                         photoSize ? { height: `${Math.min(520, Math.round(photoSize * 1.15))}px` } : undefined
                       )}
                     </div>
                   )}
-                  <div className={`${leadHasMedia ? 'lg:col-span-6 p-6 sm:p-10' : ''} flex flex-col justify-center`}>
+                  <div className={`${leadHasMedia ? '@site-lg/site:col-span-6 p-6 @site-sm/site:p-10' : ''} flex flex-col justify-center`}>
                     {lead.ageGroup && (
                       <span
                         className="self-start text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-3"
@@ -3743,7 +3748,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                         {lead.ageGroup}
                       </span>
                     )}
-                    <h3 className="text-2xl sm:text-3xl font-bold mb-2" style={headingStyle}>
+                    <h3 className="text-2xl @site-sm/site:text-3xl font-bold mb-2" style={headingStyle}>
                       {lead.name}
                     </h3>
                     {lead.schedule && (
@@ -3773,25 +3778,25 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         return (
           <div>
             {header}
-            <div className="grid md:grid-cols-2 gap-5">
+            <div className="grid @site-md/site:grid-cols-2 gap-5">
               {items.map((item, idx) => {
                 const hasImg = showImages && Boolean(item.imageUrl);
                 return (
                   <article
                     key={item.id || idx}
-                    className="p-5 sm:p-6 border flex flex-col sm:flex-row items-start gap-5 shadow-xs"
+                    className="p-5 @site-sm/site:p-6 border flex flex-col @site-sm/site:flex-row items-start gap-5 shadow-xs"
                     style={cardStyle}
                   >
                     {showImages && (
                       hasImg || editable ? (
                         <div
-                          className={`${photoSize ? 'w-full' : 'w-full sm:w-28 md:w-32'} shrink-0`}
+                          className={`${photoSize ? 'w-full' : 'w-full @site-sm/site:w-28 @site-md/site:w-32'} shrink-0`}
                           style={photoSize ? { maxWidth: `${Math.round(photoSize * 0.65)}px` } : undefined}
                         >
                           {renderItemMedia(
                             item,
                             idx,
-                            photoSize ? '' : 'aspect-[4/3] sm:aspect-square',
+                            photoSize ? '' : 'aspect-[4/3] @site-sm/site:aspect-square',
                             'hcard',
                             {
                               borderRadius: 'calc(var(--site-radius-card) * 0.65)',
@@ -3844,10 +3849,10 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               {items.map((item, idx) => (
                 <div
                   key={item.id || idx}
-                  className="py-6 grid md:grid-cols-12 gap-4 items-start"
+                  className="py-6 grid @site-md/site:grid-cols-12 gap-4 items-start"
                   style={{ borderColor: 'var(--site-border)' }}
                 >
-                  <div className="md:col-span-4 flex items-start gap-3">
+                  <div className="@site-md/site:col-span-4 flex items-start gap-3">
                     <span
                       className="text-xs font-bold tabular-nums pt-1.5 shrink-0"
                       style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
@@ -3888,12 +3893,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     </div>
                   </div>
                   <div
-                    className="md:col-span-5 text-sm leading-relaxed whitespace-pre-line"
+                    className="@site-md/site:col-span-5 text-sm leading-relaxed whitespace-pre-line"
                     style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
                   >
                     {item.description}
                   </div>
-                  <div className="md:col-span-3 md:text-right flex flex-col md:items-end gap-1.5">
+                  <div className="@site-md/site:col-span-3 @site-md/site:text-right flex flex-col @site-md/site:items-end gap-1.5">
                     {item.schedule && (
                       <span className="text-xs font-semibold" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}>
                         {item.schedule}
@@ -3963,10 +3968,10 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         ];
         const stripCols =
           items.length === 2
-            ? 'sm:grid-cols-2'
+            ? '@site-sm/site:grid-cols-2'
             : items.length === 3 || items.length === 5 || items.length === 6
-            ? 'sm:grid-cols-2 lg:grid-cols-3'
-            : 'sm:grid-cols-2 lg:grid-cols-4';
+            ? '@site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3'
+            : '@site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4';
         return (
           <div>
             {header}
@@ -4008,7 +4013,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         return (
           <div>
             {header}
-            <div className="grid sm:grid-cols-2 gap-5">
+            <div className="grid @site-sm/site:grid-cols-2 gap-5">
               {items.map((item, idx) => (
                 <article key={item.id || idx} className="p-6 border flex items-start gap-5 shadow-xs" style={cardStyle}>
                   {showImages && (
@@ -4063,17 +4068,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             {header}
             <div className="divide-y border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
               {items.map((item, idx) => (
-                <div key={item.id || idx} className="py-6 grid md:grid-cols-12 gap-4 items-baseline" style={{ borderColor: 'var(--site-border)' }}>
-                  <div className="md:col-span-4 flex items-baseline gap-3">
+                <div key={item.id || idx} className="py-6 grid @site-md/site:grid-cols-12 gap-4 items-baseline" style={{ borderColor: 'var(--site-border)' }}>
+                  <div className="@site-md/site:col-span-4 flex items-baseline gap-3">
                     <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--site-primary)' }}>
                       {String(idx + 1).padStart(2, '0')}
                     </span>
                     <h3 className="font-bold text-xl" style={headingStyle}>{item.name}</h3>
                   </div>
-                  <div className="md:col-span-5 text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
+                  <div className="@site-md/site:col-span-5 text-sm leading-relaxed" style={{ color: 'var(--site-muted)' }}>
                     {item.description}
                   </div>
-                  <div className="md:col-span-3 md:text-right flex flex-col md:items-end gap-1 text-xs font-semibold" style={{ color: 'var(--site-primary)' }}>
+                  <div className="@site-md/site:col-span-3 @site-md/site:text-right flex flex-col @site-md/site:items-end gap-1 text-xs font-semibold" style={{ color: 'var(--site-primary)' }}>
                     <span>{[item.ageGroup, item.schedule].filter(Boolean).join(' · ') || 'Every Week'}</span>
                     {renderItemCta(item, 'link')}
                   </div>
@@ -4102,9 +4107,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         <div>
           <div className="max-w-2xl mb-8">
             <EditableText editable={editable} value={block.eyebrow} placeholder="LEADERSHIP" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Meet Our Team" as="h2" className="text-3xl sm:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Meet Our Team" as="h2" className="text-3xl @site-sm/site:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6">
             {items.map((person, idx) => (
               <div key={person.id || idx} className="p-6 border flex items-start gap-4 shadow-sm" style={cardStyle}>
                 <div
@@ -4148,7 +4153,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         <div className="max-w-4xl mx-auto">
           <div className="mb-8">
             <EditableText editable={editable} value={block.eyebrow} placeholder="WHAT WE BELIEVE" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Our Core Beliefs" as="h2" className="text-3xl sm:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Our Core Beliefs" as="h2" className="text-3xl @site-sm/site:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
           </div>
           <div className="space-y-3">
             {items.map((b, idx) => (
@@ -4171,48 +4176,141 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     case 'next_steps': {
       const steps: any[] = Array.isArray(block.data?.steps) ? block.data.steps : [];
       const isRowStyle = cv === 'hairline_editorial' || cv === 'swiss_rules';
+      const canInlineEditStep = Boolean(editable && onUpdateBlockData);
+      const commitStepField = (idx: number, field: 'title' | 'description', value: string) => {
+        if (!onUpdateBlockData) return;
+        const nextSteps = steps.map((item, i) => (i === idx ? { ...item, [field]: value } : item));
+        onUpdateBlockData(block.id, { steps: nextSteps });
+      };
+      const gridColsClass =
+        steps.length === 1
+          ? 'max-w-md'
+          : steps.length === 2
+          ? 'grid @site-md/site:grid-cols-2 gap-6'
+          : steps.length === 4
+          ? 'grid @site-md/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-6'
+          : 'grid @site-md/site:grid-cols-3 gap-6';
       return (
         <div>
           <div className="mb-8">
             <EditableText editable={editable} value={block.eyebrow} placeholder="GET INVOLVED" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Find Your Next Step" as="h2" className="text-3xl sm:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Find Your Next Step" as="h2" className="text-3xl @site-sm/site:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            {block.subheading && (
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="Subheading..."
+                as="p"
+                className="mt-2 max-w-2xl text-sm @site-sm/site:text-base"
+                style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+            )}
           </div>
-          {isRowStyle ? (
+          {steps.length === 0 ? (
+            editable ? (
+              <div
+                className="p-8 rounded-2xl border-2 border-dashed text-center text-sm"
+                style={{ borderColor: 'var(--site-border)', color: 'var(--site-section-muted, var(--site-muted))' }}
+              >
+                No steps yet. Click this section and use <strong>Add Step</strong> in the right-hand inspector to add steps.
+              </div>
+            ) : null
+          ) : isRowStyle ? (
             <div className="divide-y border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
-              {steps.map((st, idx) => (
-                <div key={st.id || idx} className="py-6 grid md:grid-cols-12 gap-4 items-center" style={{ borderColor: 'var(--site-border)' }}>
-                  <div className="md:col-span-4 flex items-baseline gap-3">
-                    <span className="text-xs font-bold" style={{ color: 'var(--site-primary)' }}>{st.stepNumber || `0${idx + 1}`}</span>
-                    <h3 className="text-2xl font-bold" style={headingStyle}>{st.title}</h3>
+              {steps.map((st, idx) => {
+                const ctaLabel = typeof st.ctaLabel === 'string' ? st.ctaLabel.trim() : '';
+                const openNewTab = Boolean(st.openInNewTab);
+                return (
+                  <div key={st.id || idx} className="py-6 grid @site-md/site:grid-cols-12 gap-4 items-center" style={{ borderColor: 'var(--site-border)' }}>
+                    <div className="@site-md/site:col-span-4 flex items-baseline gap-3">
+                      <span className="text-xs font-bold shrink-0" style={{ color: 'var(--site-primary)' }}>{st.stepNumber || `0${idx + 1}`}</span>
+                      <EditableText
+                        editable={canInlineEditStep}
+                        value={st.title}
+                        placeholder={`Step ${idx + 1} Title`}
+                        as="h3"
+                        className="text-2xl font-bold"
+                        style={headingStyle}
+                        onCommit={v => commitStepField(idx, 'title', v)}
+                      />
+                    </div>
+                    <EditableText
+                      editable={canInlineEditStep}
+                      value={st.description}
+                      placeholder="Describe this step..."
+                      as="p"
+                      className="@site-md/site:col-span-5 text-sm"
+                      style={{ color: 'var(--site-muted)' }}
+                      onCommit={v => commitStepField(idx, 'description', v)}
+                    />
+                    <div className="@site-md/site:col-span-3 @site-md/site:text-right">
+                      {ctaLabel && (
+                        <a
+                          href={st.ctaHref || '/visit'}
+                          target={openNewTab && !editable ? '_blank' : undefined}
+                          rel={openNewTab && !editable ? 'noopener noreferrer' : undefined}
+                          onClick={e => {
+                            if (editable || !openNewTab) handleLinkClick(e, st.ctaHref || '/visit');
+                          }}
+                          className="inline-flex items-center gap-1.5 text-sm font-bold"
+                          style={{ color: 'var(--site-primary)' }}
+                        >
+                          {ctaLabel} <ArrowRight size={15} />
+                        </a>
+                      )}
+                    </div>
                   </div>
-                  <p className="md:col-span-5 text-sm" style={{ color: 'var(--site-muted)' }}>{st.description}</p>
-                  <div className="md:col-span-3 md:text-right">
-                    <a href={st.ctaHref || '/visit'} onClick={e => handleLinkClick(e, st.ctaHref)} className="inline-flex items-center gap-1.5 text-sm font-bold" style={{ color: 'var(--site-primary)' }}>
-                      {st.ctaLabel || 'Learn more'} <ArrowRight size={15} />
-                    </a>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
-            <div className="grid md:grid-cols-3 gap-6">
-              {steps.map((st, idx) => (
-                <div key={st.id || idx} className="p-7 border flex flex-col shadow-sm" style={cardStyle}>
-                  <span
-                    className={`${isDarkCardSurface ? 'text-4xl font-extrabold mb-3' : 'text-xs font-bold uppercase tracking-widest mb-3'}`}
-                    style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)', fontFamily: isDarkCardSurface ? 'var(--site-font-heading)' : undefined }}
-                  >
-                    {isDarkCardSurface ? (st.stepNumber || `0${idx + 1}`) : `Step ${st.stepNumber || `0${idx + 1}`}`}
-                  </span>
-                  <h3 className="text-xl font-bold mb-2">{st.title}</h3>
-                  <p className="text-sm leading-relaxed mb-6 flex-1" style={{ color: cardMutedColor }}>
-                    {st.description}
-                  </p>
-                  <a href={st.ctaHref || '/visit'} onClick={e => handleLinkClick(e, st.ctaHref)} className="inline-flex items-center gap-1.5 text-sm font-bold" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>
-                    {st.ctaLabel || 'Learn more'} <ArrowRight size={15} />
-                  </a>
-                </div>
-              ))}
+            <div className={gridColsClass}>
+              {steps.map((st, idx) => {
+                const ctaLabel = typeof st.ctaLabel === 'string' ? st.ctaLabel.trim() : '';
+                const openNewTab = Boolean(st.openInNewTab);
+                return (
+                  <div key={st.id || idx} className="p-7 border flex flex-col shadow-sm" style={cardStyle}>
+                    <span
+                      className={`${isDarkCardSurface ? 'text-4xl font-extrabold mb-3' : 'text-xs font-bold uppercase tracking-widest mb-3'}`}
+                      style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)', fontFamily: isDarkCardSurface ? 'var(--site-font-heading)' : undefined }}
+                    >
+                      {isDarkCardSurface ? (st.stepNumber || `0${idx + 1}`) : `Step ${st.stepNumber || `0${idx + 1}`}`}
+                    </span>
+                    <EditableText
+                      editable={canInlineEditStep}
+                      value={st.title}
+                      placeholder={`Step ${idx + 1} Title`}
+                      as="h3"
+                      className="text-xl font-bold mb-2"
+                      onCommit={v => commitStepField(idx, 'title', v)}
+                    />
+                    <EditableText
+                      editable={canInlineEditStep}
+                      value={st.description}
+                      placeholder="Describe this step..."
+                      as="p"
+                      className="text-sm leading-relaxed mb-6 flex-1"
+                      style={{ color: cardMutedColor }}
+                      onCommit={v => commitStepField(idx, 'description', v)}
+                    />
+                    {ctaLabel && (
+                      <a
+                        href={st.ctaHref || '/visit'}
+                        target={openNewTab && !editable ? '_blank' : undefined}
+                        rel={openNewTab && !editable ? 'noopener noreferrer' : undefined}
+                        onClick={e => {
+                          if (editable || !openNewTab) handleLinkClick(e, st.ctaHref || '/visit');
+                        }}
+                        className="inline-flex items-center gap-1.5 text-sm font-bold"
+                        style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}
+                      >
+                        {ctaLabel} <ArrowRight size={15} />
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -4234,7 +4332,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
       return (
         <div
-          className={`p-8 sm:p-14 text-center relative overflow-hidden isolate ${
+          className={`p-8 @site-sm/site:p-14 text-center relative overflow-hidden isolate ${
             hasSectionBg ? '' : 'border shadow-sm'
           }`}
           style={
@@ -4278,7 +4376,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           )}
           <div className="relative z-10">
             <EditableText editable={editable} value={block.eyebrow} placeholder="TAKE ACTION" as="p" className="text-xs font-bold uppercase tracking-[0.16em] opacity-85 mb-2" onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Ready to Connect?" as="h2" className="text-3xl sm:text-4xl font-bold mb-3" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+            <EditableText editable={editable} value={block.heading} placeholder="Ready to Connect?" as="h2" className="text-3xl @site-sm/site:text-4xl font-bold mb-3" style={headingStyle} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
             <EditableText editable={editable} value={block.subheading} placeholder="Subheading message..." as="p" className="max-w-xl mx-auto text-base opacity-90 mb-6" onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)} />
             {block.data?.primaryCta?.label && (
               <a
@@ -4295,6 +4393,315 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               </a>
             )}
           </div>
+        </div>
+      );
+    }
+
+    case 'button_links': {
+      const cfg = normalizeButtonLinksBlockData(block.data);
+      const sectionBg = getBlockBackgroundConfig(block);
+      const hasSectionBg = Boolean(sectionBg && sectionBg.placement === 'section');
+      const isDarkSurface = Boolean(
+        (hasSectionBg && !sectionBg!.isLightOverlay) ||
+          block.variant === 'dark' ||
+          (!hasSectionBg && block.variant === 'accent')
+      );
+
+      const widthCls =
+        cfg.containerWidth === 'wide'
+          ? 'max-w-5xl mx-auto'
+          : cfg.containerWidth === 'medium'
+          ? 'max-w-2xl mx-auto'
+          : 'max-w-md mx-auto';
+      const textAlignCls =
+        cfg.align === 'left'
+          ? 'text-left'
+          : cfg.align === 'right'
+          ? 'text-right'
+          : 'text-center';
+      const inlineJustifyCls =
+        cfg.align === 'left'
+          ? 'justify-start'
+          : cfg.align === 'right'
+          ? 'justify-end'
+          : 'justify-center';
+
+      const visibleButtons = editable
+        ? cfg.buttons
+        : cfg.buttons.filter(b => b.label.trim().length > 0 && b.href.trim().length > 0);
+      const hasHeaderText = Boolean(
+        block.eyebrow?.trim() || block.heading?.trim() || block.subheading?.trim()
+      );
+      const hasBodyText = Boolean(cfg.body.trim());
+      const hasAnyText = hasHeaderText || hasBodyText;
+
+      const sizeCls =
+        cfg.buttonSize === 'compact'
+          ? 'min-h-[44px] px-4 py-2.5 text-sm'
+          : cfg.buttonSize === 'large'
+          ? 'min-h-[60px] px-5 py-4 text-base'
+          : 'min-h-[52px] px-5 py-3 text-sm';
+
+      const getButtonStyle = (styleKey: string): React.CSSProperties => {
+        if (styleKey === 'link') {
+          return {
+            color: isDarkSurface ? '#ffffff' : 'var(--site-section-eyebrow, var(--site-primary))',
+            background: 'transparent',
+            borderColor: 'transparent',
+          };
+        }
+        if (styleKey === 'outline') {
+          return isDarkSurface
+            ? {
+                background: 'transparent',
+                color: '#ffffff',
+                border: '2px solid rgba(255,255,255,0.82)',
+                borderRadius: 'var(--site-radius-btn)',
+              }
+            : {
+                background: 'transparent',
+                color: 'var(--site-primary)',
+                border: '2px solid var(--site-primary)',
+                borderRadius: 'var(--site-radius-btn)',
+              };
+        }
+        if (styleKey === 'secondary') {
+          return isDarkSurface
+            ? {
+                background: 'rgba(255,255,255,0.16)',
+                color: '#ffffff',
+                border: '1px solid rgba(255,255,255,0.24)',
+                borderRadius: 'var(--site-radius-btn)',
+              }
+            : {
+                background: 'var(--site-accent)',
+                color: 'var(--site-accent-fg)',
+                border: '1px solid transparent',
+                borderRadius: 'var(--site-radius-btn)',
+              };
+        }
+        if (styleKey === 'card') {
+          return isDarkSurface
+            ? {
+                background: 'rgba(255,255,255,0.11)',
+                color: '#ffffff',
+                border: '1px solid rgba(255,255,255,0.24)',
+                borderRadius: 'var(--site-radius-btn)',
+              }
+            : {
+                background: 'var(--site-surface)',
+                color: 'var(--site-text)',
+                border: '1px solid var(--site-border)',
+                borderRadius: 'var(--site-radius-btn)',
+              };
+        }
+        return isDarkSurface
+          ? {
+              background: '#ffffff',
+              color: '#0f172a',
+              border: '1px solid transparent',
+              borderRadius: 'var(--site-radius-btn)',
+            }
+          : {
+              ...primaryBtn,
+              border: '1px solid transparent',
+            };
+      };
+
+      const renderTextGroup = () => {
+        if (!hasAnyText) return null;
+        return (
+          <div className={`${textAlignCls} space-y-2`}>
+            {block.eyebrow?.trim() && (
+              <EditableText
+                editable={editable}
+                value={block.eyebrow}
+                as="p"
+                className="text-xs font-bold uppercase tracking-[0.16em]"
+                style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+            )}
+            {block.heading?.trim() && (
+              <EditableText
+                editable={editable}
+                value={block.heading}
+                as="h2"
+                className="text-2xl @site-sm/site:text-3xl font-bold leading-tight"
+                style={{
+                  ...headingStyle,
+                  color: 'var(--site-section-fg, inherit)',
+                  textWrap: 'balance',
+                }}
+                onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+              />
+            )}
+            {block.subheading?.trim() && (
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                as="p"
+                className="text-sm @site-sm/site:text-base leading-relaxed"
+                style={{
+                  color: 'var(--site-section-muted, var(--site-muted))',
+                  textWrap: 'pretty',
+                }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+            )}
+            {hasBodyText &&
+              (editable ? (
+                <EditableText
+                  editable={editable}
+                  value={cfg.body}
+                  as="p"
+                  className="text-sm @site-sm/site:text-base leading-relaxed whitespace-pre-line break-words pt-1"
+                  style={{
+                    color: 'var(--site-section-muted, var(--site-muted))',
+                    textWrap: 'pretty',
+                  }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'body', v)}
+                />
+              ) : (
+                <div
+                  className="space-y-2.5 pt-1 text-sm @site-sm/site:text-base leading-relaxed break-words"
+                  style={{
+                    color: 'var(--site-section-muted, var(--site-muted))',
+                    textWrap: 'pretty',
+                  }}
+                >
+                  {cfg.body
+                    .split(/\n{2,}/)
+                    .map(p => p.trim())
+                    .filter(Boolean)
+                    .map((para, i) => (
+                      <p key={i} className="whitespace-pre-line">
+                        {para}
+                      </p>
+                    ))}
+                </div>
+              ))}
+          </div>
+        );
+      };
+
+      const renderButtonsGroup = () => {
+        if (visibleButtons.length === 0) return null;
+        const containerCls =
+          cfg.layout === 'inline'
+            ? `flex flex-wrap gap-2.5 ${inlineJustifyCls}`
+            : cfg.layout === 'grid_2'
+            ? 'grid grid-cols-2 gap-2.5'
+            : 'grid grid-cols-1 gap-2.5';
+
+        return (
+          <div className={containerCls}>
+            {visibleButtons.map((btn, idx) => {
+              const styleKey = btn.style || 'primary';
+              const isExternalHref = /^https?:\/\//i.test(btn.href || '');
+              const openNewTab = Boolean(btn.openInNewTab);
+              const displayLabel = btn.label.trim() || `Button ${idx + 1}`;
+              const isInline = cfg.layout === 'inline';
+              const isGrid = cfg.layout === 'grid_2';
+              const isCardOrStackSplit =
+                !isInline && !isGrid && (Boolean(btn.subtitle) || Boolean(btn.icon) || cfg.align === 'left');
+              const justifyCls = isCardOrStackSplit
+                ? 'justify-between text-left'
+                : cfg.align === 'left'
+                ? 'justify-start text-left'
+                : cfg.align === 'right'
+                ? 'justify-end text-right'
+                : 'justify-center text-center';
+
+              return (
+                <a
+                  key={btn.id || idx}
+                  href={btn.href || '#'}
+                  target={openNewTab ? '_blank' : undefined}
+                  rel={openNewTab ? 'noopener noreferrer' : undefined}
+                  onClick={e => {
+                    if (editable) {
+                      e.preventDefault();
+                      return;
+                    }
+                    if (!btn.href) {
+                      e.preventDefault();
+                      return;
+                    }
+                    if (!openNewTab) {
+                      handleLinkClick(e, btn.href);
+                    }
+                  }}
+                  className={`${
+                    isInline ? 'inline-flex' : 'flex w-full'
+                  } items-center gap-3 font-bold transition hover:opacity-90 active:scale-[0.99] min-w-0 break-words ${
+                    styleKey === 'card' ? 'shadow-xs' : styleKey === 'primary' ? 'shadow-xs' : ''
+                  } ${sizeCls} ${justifyCls}`}
+                  style={getButtonStyle(styleKey)}
+                >
+                  <span
+                    className={`flex items-center gap-2.5 min-w-0 ${
+                      isCardOrStackSplit ? 'flex-1' : ''
+                    } ${isGrid && cfg.align === 'center' ? 'flex-col gap-1 text-center w-full' : ''}`}
+                  >
+                    {btn.icon && (
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 text-lg leading-none select-none"
+                      >
+                        {btn.icon}
+                      </span>
+                    )}
+                    <span className="min-w-0">
+                      <span className="block leading-snug">{displayLabel}</span>
+                      {btn.subtitle && (
+                        <span className="block text-xs font-normal opacity-80 leading-snug mt-0.5">
+                          {btn.subtitle}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  {cfg.showArrows && !isGrid && (
+                    <span aria-hidden="true" className="shrink-0 opacity-75">
+                      {openNewTab || isExternalHref ? (
+                        <ExternalLink size={15} />
+                      ) : (
+                        <ArrowRight size={15} />
+                      )}
+                    </span>
+                  )}
+                </a>
+              );
+            })}
+          </div>
+        );
+      };
+
+      if (!hasAnyText && visibleButtons.length === 0) {
+        if (!editable) return null;
+        return (
+          <div className={`${widthCls} p-6 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs opacity-75`}>
+            Add buttons or custom text in the right-hand inspector panel.
+          </div>
+        );
+      }
+
+      const textNode = renderTextGroup();
+      const buttonsNode = renderButtonsGroup();
+
+      return (
+        <div className={`${widthCls} space-y-4`}>
+          {cfg.textPosition === 'below' ? (
+            <>
+              {buttonsNode}
+              {textNode}
+            </>
+          ) : (
+            <>
+              {textNode}
+              {buttonsNode}
+            </>
+          )}
         </div>
       );
     }

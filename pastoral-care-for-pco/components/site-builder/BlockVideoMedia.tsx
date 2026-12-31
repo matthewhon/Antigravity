@@ -1,6 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Pause, Play, Video, X } from 'lucide-react';
 import type { ParsedBlockVideo } from '../../shared/siteToolHelpers';
+
+function isLowBandwidthConnection(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const conn = (navigator as any).connection || (navigator as any).mozConnection || (navigator as any).webkitConnection;
+  if (!conn) return false;
+  return Boolean(conn.saveData || /^(slow-2g|2g|3g)$/i.test(String(conn.effectiveType || '')));
+}
 
 interface AmbientVideoProps {
   video: ParsedBlockVideo;
@@ -24,11 +32,16 @@ export const BlockAmbientVideoLayer: React.FC<AmbientVideoProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [saveData, setSaveData] = useState(false);
+  const [narrowTouch, setNarrowTouch] = useState(false);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
+    if (typeof window === 'undefined') return;
+    setSaveData(isLowBandwidthConnection());
+    if (!window.matchMedia) return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const touchMq = window.matchMedia('(max-width: 640px) and (pointer: coarse)');
     const sync = (matches: boolean) => {
       setReducedMotion(matches);
       if (matches && videoRef.current) {
@@ -36,11 +49,21 @@ export const BlockAmbientVideoLayer: React.FC<AmbientVideoProps> = ({
         setPaused(true);
       }
     };
+    const syncTouch = (matches: boolean) => setNarrowTouch(matches);
     sync(mq.matches);
+    syncTouch(touchMq.matches);
     const handler = (e: MediaQueryListEvent) => sync(e.matches);
+    const touchHandler = (e: MediaQueryListEvent) => syncTouch(e.matches);
     mq.addEventListener?.('change', handler);
-    return () => mq.removeEventListener?.('change', handler);
+    touchMq.addEventListener?.('change', touchHandler);
+    return () => {
+      mq.removeEventListener?.('change', handler);
+      touchMq.removeEventListener?.('change', touchHandler);
+    };
   }, []);
+
+  const disableDirectAutoplay = reducedMotion || saveData;
+  const disableIframeAmbient = reducedMotion || saveData || narrowTouch;
 
   const togglePause = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -55,7 +78,7 @@ export const BlockAmbientVideoLayer: React.FC<AmbientVideoProps> = ({
     }
   };
 
-  if (reducedMotion && video.posterUrl) {
+  if (disableDirectAutoplay && video.posterUrl) {
     return (
       <img
         src={video.posterUrl}
@@ -63,6 +86,7 @@ export const BlockAmbientVideoLayer: React.FC<AmbientVideoProps> = ({
         aria-hidden="true"
         fetchPriority={aboveFold ? 'high' : undefined}
         loading={aboveFold ? undefined : 'lazy'}
+        decoding="async"
         className={`absolute inset-0 w-full h-full object-cover ${opacityClass} ${className}`}
       />
     );
@@ -75,14 +99,13 @@ export const BlockAmbientVideoLayer: React.FC<AmbientVideoProps> = ({
           ref={videoRef}
           src={video.directUrl}
           poster={video.posterUrl}
-          autoPlay={!reducedMotion}
+          autoPlay={!disableDirectAutoplay}
           muted
           loop
           playsInline
           width={aboveFold ? 1280 : 800}
           height={aboveFold ? 720 : 450}
-          preload={aboveFold ? 'auto' : 'metadata'}
-          {...(aboveFold ? {} : ({ loading: 'lazy' } as any))}
+          preload={aboveFold ? 'metadata' : 'none'}
           aria-hidden="true"
           className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${opacityClass} ${className}`}
         />
@@ -92,9 +115,9 @@ export const BlockAmbientVideoLayer: React.FC<AmbientVideoProps> = ({
             onClick={togglePause}
             aria-label={paused ? 'Play background video' : 'Pause background video'}
             title={paused ? 'Play background video' : 'Pause background video'}
-            className="absolute bottom-3.5 right-3.5 z-20 w-8 h-8 rounded-full bg-black/55 hover:bg-black/80 text-white backdrop-blur-xs flex items-center justify-center transition"
+            className="absolute bottom-3.5 right-3.5 z-20 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-xs flex items-center justify-center transition"
           >
-            {paused ? <Play size={13} fill="currentColor" className="ml-0.5" /> : <Pause size={13} />}
+            {paused ? <Play size={14} fill="currentColor" className="ml-0.5" /> : <Pause size={14} />}
           </button>
         )}
       </>
@@ -112,10 +135,11 @@ export const BlockAmbientVideoLayer: React.FC<AmbientVideoProps> = ({
           alt=""
           fetchPriority={aboveFold ? 'high' : undefined}
           loading={aboveFold ? undefined : 'lazy'}
+          decoding="async"
           className="absolute inset-0 w-full h-full object-cover"
         />
       )}
-      {!reducedMotion && (
+      {!disableIframeAmbient && (
         <iframe
           title="Background video"
           src={embedUrl}
@@ -172,7 +196,6 @@ export const BlockPlayableVideoPlayer: React.FC<PlayableVideoProps> = ({
           width={aboveFold ? 1280 : 800}
           height={aboveFold ? 720 : 450}
           preload="metadata"
-          {...(aboveFold ? {} : ({ loading: 'lazy' } as any))}
           className="w-full h-full object-cover block"
         />
       </div>
@@ -242,51 +265,66 @@ interface VideoModalProps {
   onClose: () => void;
 }
 
-export const BlockVideoModal: React.FC<VideoModalProps> = ({ video, title = 'Video', onClose }) => (
-  <div
-    role="dialog"
-    aria-modal="true"
-    aria-label={title}
-    className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
-    onClick={onClose}
-  >
+export const BlockVideoModal: React.FC<VideoModalProps> = ({ video, title = 'Video', onClose }) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const modalNode = (
     <div
-      className="w-full max-w-4xl bg-black rounded-2xl overflow-hidden shadow-2xl border border-white/15"
-      onClick={e => e.stopPropagation()}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
     >
-      <div className="px-4 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-3">
-        <strong className="text-xs sm:text-sm truncate">{title}</strong>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close video"
-          className="p-1.5 rounded-lg hover:bg-white/15"
-        >
-          <X size={16} />
-        </button>
-      </div>
-      <div className="aspect-video w-full bg-black">
-        {video.provider === 'direct' && video.directUrl ? (
-          <video
-            controls
-            autoPlay
-            playsInline
-            src={video.directUrl}
-            poster={video.posterUrl}
-            width={1280}
-            height={720}
-            className="w-full h-full object-contain block"
-          />
-        ) : video.embedPlayableUrl ? (
-          <iframe
-            title={title}
-            src={video.embedPlayableUrl}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-            className="w-full h-full border-0 block"
-          />
-        ) : null}
+      <div
+        className="w-full max-w-4xl bg-black rounded-2xl overflow-hidden shadow-2xl border border-white/15"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="px-4 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-3">
+          <strong className="text-xs sm:text-sm truncate">{title}</strong>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close video"
+            className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg hover:bg-white/15"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <div className="aspect-video w-full bg-black">
+          {video.provider === 'direct' && video.directUrl ? (
+            <video
+              controls
+              autoPlay
+              playsInline
+              src={video.directUrl}
+              poster={video.posterUrl}
+              width={1280}
+              height={720}
+              className="w-full h-full object-contain block"
+            />
+          ) : video.embedPlayableUrl ? (
+            <iframe
+              title={title}
+              src={video.embedPlayableUrl}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              className="w-full h-full border-0 block"
+            />
+          ) : null}
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
+};

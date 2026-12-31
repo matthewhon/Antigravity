@@ -4,7 +4,7 @@
  * accessible dropdown support (e.g. "Watch ▾" nested submenu links),
  * and responsive mobile drawer navigation.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Menu, X, Heart, ArrowRight, ChevronDown } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
 import { hasDropdownOwnLandingHref, hasHomeInNavigation } from '../../shared/siteNavigation';
@@ -40,21 +40,31 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   previewInEditor = false,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [openMobileSubs, setOpenMobileSubs] = useState<Record<string, boolean>>({});
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!openDropdownId) return;
+    if (!openDropdownId && !mobileOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenDropdownId(null);
+      if (e.key === 'Escape') {
+        setOpenDropdownId(null);
+        setMobileOpen(false);
+      }
     };
-    const onClickOutside = () => setOpenDropdownId(null);
+    const onClickOutside = (e: MouseEvent) => {
+      setOpenDropdownId(null);
+      if (mobileOpen && headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setMobileOpen(false);
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('click', onClickOutside);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('click', onClickOutside);
     };
-  }, [openDropdownId]);
+  }, [openDropdownId, mobileOpen]);
 
   const theme = getSiteTheme(themeId);
   const hv = theme.layout.headerVariant;
@@ -222,8 +232,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
   const renderMobileDrawer = (overrideStyle?: { bg: string; fg: string }) =>
     mobileOpen ? (
-      <div
-        className="md:hidden relative z-10 border-b px-4 py-4 space-y-1.5 shadow-xl"
+      <nav
+        aria-label="Mobile navigation"
+        className="@site-md/site:hidden relative z-10 border-b px-4 py-4 space-y-1 shadow-xl max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain"
         style={{
           background: overrideStyle
             ? overrideStyle.bg
@@ -236,6 +247,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             ? 'var(--site-text)'
             : 'var(--site-header-fg)',
           borderColor: 'var(--site-border)',
+          paddingBottom: 'max(1rem, env(safe-area-inset-bottom, 0px))',
         }}
       >
         {!hasHomeNavItem && (
@@ -243,7 +255,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             href="/"
             aria-current={activeSlug === '/' ? 'page' : undefined}
             onClick={e => handleClick(e, '/')}
-            className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
+            className="flex items-center min-h-11 px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
           >
             Home
           </a>
@@ -252,44 +264,70 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           const hasChildren = Array.isArray(item.children) && item.children.length > 0;
           if (hasChildren) {
             const hasOwnLanding = hasDropdownOwnLandingHref(item);
+            const isChildActive = item.children!.some(c => !c.isExternal && activeSlug === c.href);
+            const isSelfActive = hasOwnLanding && !item.isExternal && activeSlug === item.href;
+            const isSubOpen =
+              openMobileSubs[item.id] !== undefined ? openMobileSubs[item.id] : isChildActive || isSelfActive;
+            const subPanelId = `mobile-sub-${item.id}`;
             return (
               <div key={item.id} className="space-y-1">
                 {hasOwnLanding ? (
-                  <a
-                    href={item.href}
-                    aria-current={!item.isExternal && activeSlug === item.href ? 'page' : undefined}
-                    onClick={e => handleClick(e, item.href, item.isExternal)}
-                    target={item.isExternal ? '_blank' : undefined}
-                    rel={item.isExternal ? 'noopener noreferrer' : undefined}
-                    className="block px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wider opacity-85 hover:opacity-100"
-                  >
-                    {item.label}
-                  </a>
+                  <div className="flex items-center gap-1">
+                    <a
+                      href={item.href}
+                      aria-current={isSelfActive ? 'page' : undefined}
+                      onClick={e => handleClick(e, item.href, item.isExternal)}
+                      target={item.isExternal ? '_blank' : undefined}
+                      rel={item.isExternal ? 'noopener noreferrer' : undefined}
+                      className="flex-1 flex items-center min-h-11 px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
+                    >
+                      {item.label}
+                    </a>
+                    <button
+                      type="button"
+                      aria-expanded={isSubOpen}
+                      aria-controls={subPanelId}
+                      aria-label={`Toggle ${item.label} submenu`}
+                      onClick={() => setOpenMobileSubs(prev => ({ ...prev, [item.id]: !isSubOpen }))}
+                      className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg hover:bg-black/10 transition"
+                    >
+                      <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${isSubOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                  </div>
                 ) : (
-                  <div className="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wider opacity-70">
-                    {item.label}
+                  <button
+                    type="button"
+                    aria-expanded={isSubOpen}
+                    aria-controls={subPanelId}
+                    onClick={() => setOpenMobileSubs(prev => ({ ...prev, [item.id]: !isSubOpen }))}
+                    className="w-full flex items-center justify-between min-h-11 px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10 transition text-left"
+                  >
+                    <span>{item.label}</span>
+                    <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${isSubOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                )}
+                {isSubOpen && (
+                  <div id={subPanelId} className="pl-3 space-y-1 border-l border-current/20 ml-3">
+                    {item.children!.map(child => (
+                      <a
+                        key={child.id}
+                        href={child.href}
+                        aria-current={!child.isExternal && activeSlug === child.href ? 'page' : undefined}
+                        onClick={e => handleClick(e, child.href, child.isExternal)}
+                        target={child.isExternal ? '_blank' : undefined}
+                        rel={child.isExternal ? 'noopener noreferrer' : undefined}
+                        className="flex flex-col justify-center min-h-11 px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
+                      >
+                        <span className="block">{child.label}</span>
+                        {child.description && (
+                          <span className="block text-[11px] font-normal opacity-70 mt-0.5">
+                            {child.description}
+                          </span>
+                        )}
+                      </a>
+                    ))}
                   </div>
                 )}
-                <div className="pl-3 space-y-1 border-l border-current/20 ml-3">
-                  {item.children!.map(child => (
-                    <a
-                      key={child.id}
-                      href={child.href}
-                      aria-current={!child.isExternal && activeSlug === child.href ? 'page' : undefined}
-                      onClick={e => handleClick(e, child.href, child.isExternal)}
-                      target={child.isExternal ? '_blank' : undefined}
-                      rel={child.isExternal ? 'noopener noreferrer' : undefined}
-                      className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
-                    >
-                      <span className="block">{child.label}</span>
-                      {child.description && (
-                        <span className="block text-[11px] font-normal opacity-70 mt-0.5">
-                          {child.description}
-                        </span>
-                      )}
-                    </a>
-                  ))}
-                </div>
               </div>
             );
           }
@@ -301,7 +339,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               onClick={e => handleClick(e, item.href, item.isExternal)}
               target={item.isExternal ? '_blank' : undefined}
               rel={item.isExternal ? 'noopener noreferrer' : undefined}
-              className="block px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
+              className="flex items-center min-h-11 px-3 py-2 rounded-lg text-sm font-semibold hover:bg-black/10"
             >
               {item.label}
             </a>
@@ -313,19 +351,19 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
             target={giveLink.isExternal ? '_blank' : undefined}
             rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
-            className="inline-flex items-center gap-2 px-4 py-2.5 mt-2 text-sm font-bold rounded-lg"
+            className="inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2.5 mt-2 text-sm font-bold rounded-lg"
             style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
           >
-            {showCtaHeart && <Heart size={14} />}
+            {showCtaHeart && <Heart size={14} aria-hidden="true" />}
             {giveLink.label}
           </a>
         )}
-      </div>
+      </nav>
     ) : null;
 
   const renderBrandMark = () => {
     if (brand.logoUrl) {
-      return <img src={brand.logoUrl} alt={brand.churchName} className="h-9 max-w-[155px] object-contain" />;
+      return <img src={brand.logoUrl} alt={brand.churchName} className="h-8 @site-sm/site:h-9 max-w-[136px] @site-sm/site:max-w-[155px] object-contain" />;
     }
     return (
       <span className="inline-flex items-center gap-2.5 min-w-0">
@@ -339,7 +377,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           {getMonogram(brand.churchName)}
         </span>
         <span
-          className="font-bold text-base sm:text-lg tracking-tight truncate"
+          className="font-bold text-base @site-sm/site:text-lg tracking-tight truncate"
           style={{
             fontFamily: 'var(--site-font-heading)',
             textTransform: 'var(--site-heading-transform)' as any,
@@ -357,9 +395,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
       style={{ background: 'var(--site-ann-bg)', color: 'var(--site-ann-fg)' }}
     >
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
-        <span className="mx-auto sm:mx-0 truncate uppercase tracking-[0.12em]">{announcementText}</span>
+        <span className="mx-auto @site-sm/site:mx-0 truncate uppercase tracking-[0.12em]">{announcementText}</span>
         {cityState && (
-          <span className="hidden sm:inline opacity-80 uppercase tracking-[0.12em] shrink-0">{cityState}</span>
+          <span className="hidden @site-sm/site:inline opacity-80 uppercase tracking-[0.12em] shrink-0">{cityState}</span>
         )}
       </div>
     </div>
@@ -368,32 +406,41 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   // ── 1. Bento: Floating Translucent Pill Navbar ───────────────────
   if (hv === 'floating_pill') {
     return (
-      <header className={`${previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'} px-4 pt-3 pb-1`}>
+      <header ref={headerRef} className={`${previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'} px-3 @site-sm/site:px-4 pt-3 pb-1`}>
         <div
-          className="relative z-20 max-w-5xl mx-auto px-5 h-14 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-4"
+          className="relative z-20 max-w-5xl mx-auto px-3.5 @site-sm/site:px-5 min-h-14 py-1.5 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-3 @site-sm/site:gap-4"
           style={{ background: 'rgba(255,255,255,0.92)', borderColor: 'var(--site-border)', color: 'var(--site-text)' }}
         >
           <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0">
             {renderBrandMark()}
           </a>
-          <nav className="hidden md:flex items-center gap-5" aria-label="Primary">
+          <nav className="hidden @site-md/site:flex items-center gap-5" aria-label="Primary">
             {regularLinks.map(item => renderNavItem(item, 'text-xs px-2 py-1 rounded-full hover:bg-slate-100'))}
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {giveLink && (
               <a
                 href={giveLink.href}
                 target={giveLink.isExternal ? '_blank' : undefined}
                 rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
                 onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
+                className="hidden @site-sm/site:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
                 style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
               >
-                {showCtaHeart && <Heart size={12} />} {giveLink.label}
+                {showCtaHeart && <Heart size={12} aria-hidden="true" />} {giveLink.label}
               </a>
             )}
-            <button type="button" onClick={() => setMobileOpen(o => !o)} aria-label="Toggle menu" className="md:hidden p-1.5 rounded-full hover:bg-black/5">
-              {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                setMobileOpen(o => !o);
+              }}
+              aria-label="Toggle menu"
+              aria-expanded={mobileOpen}
+              className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-black/5"
+            >
+              {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -408,7 +455,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     const leftLinks = regularLinks.slice(0, mid);
     const rightLinks = regularLinks.slice(mid);
     return (
-      <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
+      <header ref={headerRef} className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
         <div className="px-4 py-1.5 text-[11px] border-b" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
           <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
             <span className="truncate">{announcementText}</span>
@@ -420,33 +467,47 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           </div>
         </div>
         {announcementBar}
-        <div className="relative z-20 border-b px-4 sm:px-6" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-header-fg)' }}>
-          <div className="max-w-6xl mx-auto h-18 py-3 grid grid-cols-3 items-center gap-4">
-            <nav className="hidden md:flex items-center gap-5" aria-label="Primary left">
+        <div className="relative z-20 border-b px-4 @site-sm/site:px-6" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-header-fg)' }}>
+          <div className="max-w-6xl mx-auto min-h-16 py-2.5 grid grid-cols-3 items-center gap-3 @site-sm/site:gap-4">
+            <nav className="hidden @site-md/site:flex items-center gap-5" aria-label="Primary left">
               {leftLinks.map(item => renderNavItem(item, 'text-xs tracking-wide'))}
             </nav>
-            <div className="col-span-2 md:col-span-1 flex md:justify-center">
-              <a href="/" onClick={e => handleClick(e, '/')} className="inline-flex items-center gap-2.5">
+            <div className="col-span-2 @site-md/site:col-span-1 flex @site-md/site:justify-center min-w-0">
+              <a href="/" onClick={e => handleClick(e, '/')} className="inline-flex items-center gap-2.5 min-w-0">
                 {brand.logoUrl ? (
                   <img src={brand.logoUrl} alt={brand.churchName} className="h-9 max-w-[140px] object-contain" />
                 ) : (
-                  <span className="w-10 h-10 rounded-full border-2 flex items-center justify-center text-sm font-bold" style={{ borderColor: 'var(--site-primary)', color: 'var(--site-primary)', fontFamily: 'var(--site-font-heading)' }}>
-                    {getMonogram(brand.churchName)}
-                  </span>
+                  <>
+                    <span className="w-10 h-10 rounded-full border-2 flex items-center justify-center text-sm font-bold shrink-0" style={{ borderColor: 'var(--site-primary)', color: 'var(--site-primary)', fontFamily: 'var(--site-font-heading)' }}>
+                      {getMonogram(brand.churchName)}
+                    </span>
+                    <span className="@site-md/site:hidden font-bold text-base truncate" style={{ fontFamily: 'var(--site-font-heading)' }}>
+                      {brand.churchName}
+                    </span>
+                  </>
                 )}
               </a>
             </div>
-            <div className="flex items-center justify-end gap-5">
-              <nav className="hidden md:flex items-center gap-5" aria-label="Primary right">
+            <div className="flex items-center justify-end gap-4 shrink-0">
+              <nav className="hidden @site-md/site:flex items-center gap-5" aria-label="Primary right">
                 {rightLinks.map(item => renderNavItem(item, 'text-xs tracking-wide'))}
               </nav>
               {giveLink && (
-                <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="hidden sm:inline-flex items-center px-4 py-1.5 text-xs font-bold transition" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)', borderRadius: '2px' }}>
+                <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="hidden @site-sm/site:inline-flex items-center px-4 py-1.5 text-xs font-bold transition" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)', borderRadius: '2px' }}>
                   {giveLink.label}
                 </a>
               )}
-              <button type="button" onClick={() => setMobileOpen(o => !o)} className="md:hidden p-1.5">
-                {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  setMobileOpen(o => !o);
+                }}
+                aria-label="Toggle menu"
+                aria-expanded={mobileOpen}
+                className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg hover:bg-black/5"
+              >
+                {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
               </button>
             </div>
           </div>
@@ -459,23 +520,32 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   // ── 3. Monolith: Swiss Pure White Nav + Flush-Right 0px Give Block ──
   if (hv === 'swiss_flush') {
     return (
-      <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
+      <header ref={headerRef} className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
         {announcementBar}
         <div className="relative z-20 border-b flex items-stretch justify-between" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-text)' }}>
-          <div className="flex-1 max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex-1 max-w-6xl mx-auto px-4 @site-sm/site:px-6 min-h-16 py-2 flex items-center justify-between gap-4 min-w-0">
             <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0">
               {renderBrandMark()}
             </a>
-            <nav className="hidden md:flex items-center gap-6" aria-label="Primary">
+            <nav className="hidden @site-md/site:flex items-center gap-6" aria-label="Primary">
               {regularLinks.map(item => renderNavItem(item, 'text-xs font-bold uppercase tracking-[0.1em]'))}
             </nav>
-            <button type="button" onClick={() => setMobileOpen(o => !o)} className="md:hidden p-2">
-              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                setMobileOpen(o => !o);
+              }}
+              aria-label="Toggle menu"
+              aria-expanded={mobileOpen}
+              className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg hover:bg-black/5 shrink-0"
+            >
+              {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
             </button>
           </div>
           {giveLink && (
-            <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="hidden sm:inline-flex items-center gap-2 px-6 text-xs font-extrabold uppercase tracking-[0.12em] shrink-0 hover:opacity-90 transition" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)', borderRadius: '0px' }}>
-              {giveLink.label} <ArrowRight size={13} />
+            <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="hidden @site-md/site:inline-flex items-center gap-2 px-6 text-xs font-extrabold uppercase tracking-[0.12em] shrink-0 hover:opacity-90 transition" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)', borderRadius: '0px' }}>
+              {giveLink.label} <ArrowRight size={13} aria-hidden="true" />
             </a>
           )}
         </div>
@@ -489,6 +559,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     const overHero = Boolean(hasHeroBelow);
     return (
       <header
+        ref={headerRef}
         className={
           overHero
             ? 'absolute top-0 inset-x-0 z-30 text-white'
@@ -500,30 +571,30 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             : { background: 'var(--site-footer-bg)', borderColor: 'rgba(255,255,255,0.12)' }
         }
       >
-        <div className="relative z-20 max-w-6xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
+        <div className="relative z-20 max-w-6xl mx-auto px-4 @site-sm/site:px-6 min-h-18 py-2.5 flex items-center justify-between gap-4">
           <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0 inline-flex items-center gap-2.5">
             {brand.logoUrl ? (
-              <img src={brand.logoUrl} alt={brand.churchName} className="h-9 max-w-[160px] object-contain" />
+              <img src={brand.logoUrl} alt={brand.churchName} className="h-8 @site-sm/site:h-9 max-w-[140px] @site-sm/site:max-w-[160px] object-contain" />
             ) : (
               <span
-                className="font-semibold text-xl sm:text-2xl tracking-wide truncate text-white"
+                className="font-semibold text-lg @site-sm/site:text-2xl tracking-wide truncate text-white"
                 style={{ fontFamily: 'var(--site-font-heading)' }}
               >
                 {brand.churchName}
               </span>
             )}
           </a>
-          <nav className="hidden md:flex items-center gap-7" aria-label="Primary">
+          <nav className="hidden @site-md/site:flex items-center gap-7" aria-label="Primary">
             {regularLinks.map(item => renderNavItem(item, 'text-xs uppercase tracking-[0.12em] text-white/90 hover:text-white'))}
           </nav>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             {giveLink && (
               <a
                 href={giveLink.href}
                 target={giveLink.isExternal ? '_blank' : undefined}
                 rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
                 onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
-                className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.14em] border border-white/80 text-white hover:bg-white hover:text-[#243028] transition"
+                className="hidden @site-md/site:inline-flex items-center gap-1.5 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.14em] border border-white/80 text-white hover:bg-white hover:text-[#243028] transition"
                 style={{ borderRadius: 'var(--site-radius-btn)' }}
               >
                 {giveLink.label}
@@ -531,11 +602,15 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             )}
             <button
               type="button"
-              onClick={() => setMobileOpen(o => !o)}
+              onClick={e => {
+                e.stopPropagation();
+                setMobileOpen(o => !o);
+              }}
               aria-label="Toggle menu"
-              className="md:hidden p-2 rounded hover:bg-white/10 text-white"
+              aria-expanded={mobileOpen}
+              className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center rounded hover:bg-white/10 text-white"
             >
-              {mobileOpen ? <X size={21} /> : <Menu size={21} />}
+              {mobileOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -549,14 +624,15 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     const overHero = Boolean(hasHeroBelow);
     return (
       <header
+        ref={headerRef}
         className={
           overHero
-            ? 'absolute top-0 inset-x-0 z-30 px-4 pt-4'
-            : `${previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'} px-4 pt-3 pb-2`
+            ? 'absolute top-0 inset-x-0 z-30 px-3 @site-sm/site:px-4 pt-3 @site-sm/site:pt-4'
+            : `${previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'} px-3 @site-sm/site:px-4 pt-3 pb-2`
         }
       >
         <div
-          className="relative z-20 max-w-6xl mx-auto px-5 h-15 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-4 transition"
+          className="relative z-20 max-w-6xl mx-auto px-3.5 @site-sm/site:px-5 min-h-14 py-1.5 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-3 @site-sm/site:gap-4 transition"
           style={
             overHero
               ? {
@@ -574,7 +650,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0">
             {renderBrandMark()}
           </a>
-          <nav className="hidden md:flex items-center gap-5" aria-label="Primary">
+          <nav className="hidden @site-md/site:flex items-center gap-5" aria-label="Primary">
             {regularLinks.map(item =>
               renderNavItem(
                 item,
@@ -584,26 +660,30 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               )
             )}
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {giveLink && (
               <a
                 href={giveLink.href}
                 target={giveLink.isExternal ? '_blank' : undefined}
                 rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
                 onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
+                className="hidden @site-sm/site:inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
                 style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
               >
-                {showCtaHeart && <Heart size={12} />} {giveLink.label}
+                {showCtaHeart && <Heart size={12} aria-hidden="true" />} {giveLink.label}
               </a>
             )}
             <button
               type="button"
-              onClick={() => setMobileOpen(o => !o)}
+              onClick={e => {
+                e.stopPropagation();
+                setMobileOpen(o => !o);
+              }}
               aria-label="Toggle menu"
-              className="md:hidden p-1.5 rounded-full hover:bg-black/10"
+              aria-expanded={mobileOpen}
+              className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-black/10"
             >
-              {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+              {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -615,7 +695,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   // ── 3d. Parish: Warm Cream Header with Refined Serif 2-Line Mark & Terracotta Pill ──
   if (hv === 'parish_cream') {
     return (
-      <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
+      <header ref={headerRef} className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
         <div
           className="relative z-20 border-b"
           style={{
@@ -624,10 +704,10 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             borderColor: 'var(--site-border)',
           }}
         >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-19 py-3 flex items-center justify-between gap-4">
+          <div className="max-w-6xl mx-auto px-4 @site-sm/site:px-6 min-h-17 py-2.5 flex items-center justify-between gap-3 @site-sm/site:gap-4">
             <a href="/" onClick={e => handleClick(e, '/')} className="flex items-center gap-3 min-w-0">
               {brand.logoUrl ? (
-                <img src={brand.logoUrl} alt={brand.churchName} className="h-10 max-w-[165px] object-contain" />
+                <img src={brand.logoUrl} alt={brand.churchName} className="h-9 @site-sm/site:h-10 max-w-[140px] @site-sm/site:max-w-[165px] object-contain" />
               ) : (
                 <div className="flex items-center gap-3 min-w-0">
                   <span
@@ -642,7 +722,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                   </span>
                   <div className="leading-tight min-w-0">
                     <div
-                      className="font-semibold text-base sm:text-lg truncate"
+                      className="font-semibold text-base @site-sm/site:text-lg truncate"
                       style={{ fontFamily: 'var(--site-font-accent)' }}
                     >
                       {brand.churchName}
@@ -657,30 +737,34 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               )}
             </a>
 
-            <nav className="hidden md:flex items-center gap-7" aria-label="Primary">
+            <nav className="hidden @site-md/site:flex items-center gap-7" aria-label="Primary">
               {regularLinks.map(item => renderNavItem(item, 'text-sm font-medium'))}
             </nav>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 shrink-0">
               {giveLink && (
                 <a
                   href={giveLink.href}
                   target={giveLink.isExternal ? '_blank' : undefined}
                   rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
                   onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
+                  className="hidden @site-sm/site:inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
                   style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
                 >
-                  {showCtaHeart && <Heart size={12} />} {giveLink.label}
+                  {showCtaHeart && <Heart size={12} aria-hidden="true" />} {giveLink.label}
                 </a>
               )}
               <button
                 type="button"
-                onClick={() => setMobileOpen(o => !o)}
+                onClick={e => {
+                  e.stopPropagation();
+                  setMobileOpen(o => !o);
+                }}
                 aria-label="Toggle menu"
-                className="md:hidden p-2 rounded-lg hover:bg-black/5"
+                aria-expanded={mobileOpen}
+                className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg hover:bg-black/5"
               >
-                {mobileOpen ? <X size={21} /> : <Menu size={21} />}
+                {mobileOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
               </button>
             </div>
           </div>
@@ -694,7 +778,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   if (hv === 'northshore_clean' || hv === 'cream_editorial') {
     const isCitylight = hv === 'cream_editorial';
     return (
-      <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
+      <header ref={headerRef} className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
         <div
           className="relative z-20 border-b backdrop-blur-md"
           style={{
@@ -703,10 +787,10 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             borderColor: 'var(--site-border)',
           }}
         >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-18 py-3 flex items-center justify-between gap-4">
+          <div className="max-w-6xl mx-auto px-4 @site-sm/site:px-6 min-h-17 py-2.5 flex items-center justify-between gap-3 @site-sm/site:gap-4">
             <a href="/" onClick={e => handleClick(e, '/')} className="flex items-center gap-2.5 min-w-0">
               {brand.logoUrl ? (
-                <img src={brand.logoUrl} alt={brand.churchName} className="h-9 max-w-[165px] object-contain" />
+                <img src={brand.logoUrl} alt={brand.churchName} className="h-8 @site-sm/site:h-9 max-w-[140px] @site-sm/site:max-w-[165px] object-contain" />
               ) : (
                 <span className="inline-flex items-center gap-2.5 min-w-0">
                   <span
@@ -719,7 +803,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                     {getMonogram(brand.churchName)}
                   </span>
                   <span
-                    className="font-extrabold text-base sm:text-lg tracking-tight truncate"
+                    className="font-extrabold text-base @site-sm/site:text-lg tracking-tight truncate"
                     style={{ fontFamily: 'var(--site-font-heading)' }}
                   >
                     {brand.churchName}
@@ -728,31 +812,35 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               )}
             </a>
 
-            <nav className="hidden md:flex items-center gap-6" aria-label="Primary">
+            <nav className="hidden @site-md/site:flex items-center gap-6" aria-label="Primary">
               {regularLinks.map(item => renderNavItem(item, 'text-sm font-semibold'))}
             </nav>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 shrink-0">
               {giveLink && (
                 <a
                   href={giveLink.href}
                   target={giveLink.isExternal ? '_blank' : undefined}
                   rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
                   onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
+                  className="hidden @site-sm/site:inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-bold shadow-xs hover:opacity-90 transition"
                   style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
                 >
-                  {isCitylight || !showCtaHeart ? null : <Heart size={12} />}
+                  {isCitylight || !showCtaHeart ? null : <Heart size={12} aria-hidden="true" />}
                   {giveLink.label}
                 </a>
               )}
               <button
                 type="button"
-                onClick={() => setMobileOpen(o => !o)}
+                onClick={e => {
+                  e.stopPropagation();
+                  setMobileOpen(o => !o);
+                }}
                 aria-label="Toggle menu"
-                className="md:hidden p-2 rounded-lg hover:bg-black/5"
+                aria-expanded={mobileOpen}
+                className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg hover:bg-black/5"
               >
-                {mobileOpen ? <X size={21} /> : <Menu size={21} />}
+                {mobileOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
               </button>
             </div>
           </div>
@@ -769,7 +857,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const isDarkFull = hv === 'dark_full';
 
   return (
-    <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
+    <header ref={headerRef} className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
       {showTopAnn && announcementBar}
 
       <div
@@ -780,7 +868,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           borderColor: isDarkFull || hv === 'solid_brand' ? 'rgba(255,255,255,0.12)' : 'var(--site-border)',
         }}
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-17 py-3 flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto px-4 @site-sm/site:px-6 min-h-16 py-2.5 flex items-center justify-between gap-3 @site-sm/site:gap-4">
           <a href="/" onClick={e => handleClick(e, '/')} className="flex items-center gap-3 min-w-0">
             {isStackedParchment && !brand.logoUrl ? (
               <div className="flex items-center gap-2.5 min-w-0">
@@ -801,20 +889,20 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             )}
           </a>
 
-          <nav className="hidden md:flex items-center gap-6" aria-label="Primary">
+          <nav className="hidden @site-md/site:flex items-center gap-6" aria-label="Primary">
             {regularLinks.map(item =>
               renderNavItem(item, isDarkFull ? 'text-xs uppercase tracking-[0.1em]' : 'text-sm')
             )}
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             {giveLink && (
               <a
                 href={giveLink.href}
                 target={giveLink.isExternal ? '_blank' : undefined}
                 rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
                 onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold transition hover:opacity-90"
+                className="hidden @site-sm/site:inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold transition hover:opacity-90"
                 style={
                   hv === 'solid_brand'
                     ? {
@@ -830,11 +918,20 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                       }
                 }
               >
-                {showCtaHeart && <Heart size={12} />} {giveLink.label}
+                {showCtaHeart && <Heart size={12} aria-hidden="true" />} {giveLink.label}
               </a>
             )}
-            <button type="button" onClick={() => setMobileOpen(o => !o)} aria-label="Toggle menu" className="md:hidden p-2 rounded-lg hover:bg-black/10 transition">
-              {mobileOpen ? <X size={21} /> : <Menu size={21} />}
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                setMobileOpen(o => !o);
+              }}
+              aria-label="Toggle menu"
+              aria-expanded={mobileOpen}
+              className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg hover:bg-black/10 transition"
+            >
+              {mobileOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
             </button>
           </div>
         </div>

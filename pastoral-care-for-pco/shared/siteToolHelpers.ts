@@ -4,13 +4,23 @@
  * and Announcement Bar expiration checks).
  */
 import type {
+  ButtonLinksAlign,
+  ButtonLinksLayout,
+  ButtonLinksPadding,
+  ButtonLinksSize,
+  ButtonLinksStyle,
+  ButtonLinksTextPosition,
+  ButtonLinksWidth,
+  GivingImpactItem,
   PledgeCampaignCustomButton,
   PledgeCampaignGraphicStyle,
   PledgeCampaignProgressBasis,
   PledgeCampaignViewMode,
+  SiteAddress,
   SiteAnnouncementBar,
   SiteBlock,
   SiteBlockType,
+  SiteButtonLinkItem,
   SiteImageFocus,
   SiteSectionCta,
   SiteSectionCtaAlign,
@@ -341,6 +351,7 @@ export function supportsBlockBackgroundImage(type: SiteBlockType): boolean {
 const NO_SECTION_CTA_BLOCK_TYPES = new Set<SiteBlockType>([
   'hero',
   'cta_banner',
+  'button_links',
   'split_feature',
   'service_times_map',
   'tool_giving',
@@ -949,4 +960,127 @@ export function normalizeWidgetPhotoSize(
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return undefined;
   return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+export interface NormalizedButtonLinksData {
+  body: string;
+  textPosition: ButtonLinksTextPosition;
+  layout: ButtonLinksLayout;
+  buttonSize: ButtonLinksSize;
+  align: ButtonLinksAlign;
+  containerWidth: ButtonLinksWidth;
+  padding: ButtonLinksPadding;
+  showArrows: boolean;
+  buttons: SiteButtonLinkItem[];
+}
+
+const VALID_BUTTON_LINK_STYLES = new Set<ButtonLinksStyle>([
+  'primary',
+  'secondary',
+  'outline',
+  'card',
+  'link',
+]);
+
+/**
+ * Normalizes data fields for `button_links` ("Buttons & Custom Text") blocks
+ * so both Studio preview and published SSR render identically and safely.
+ */
+export function normalizeButtonLinksBlockData(
+  raw: unknown
+): Record<string, any> & NormalizedButtonLinksData {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  const layout: ButtonLinksLayout =
+    obj.layout === 'grid_2' || obj.layout === 'inline' ? obj.layout : 'stack';
+  const buttonSize: ButtonLinksSize =
+    obj.buttonSize === 'compact' || obj.buttonSize === 'large' ? obj.buttonSize : 'comfortable';
+  const align: ButtonLinksAlign =
+    obj.align === 'left' || obj.align === 'right' ? obj.align : 'center';
+  const containerWidth: ButtonLinksWidth =
+    obj.containerWidth === 'medium' || obj.containerWidth === 'wide' ? obj.containerWidth : 'mobile';
+  const padding: ButtonLinksPadding = obj.padding === 'standard' ? 'standard' : 'compact';
+  const textPosition: ButtonLinksTextPosition = obj.textPosition === 'below' ? 'below' : 'above';
+  const body = typeof obj.body === 'string' ? obj.body.slice(0, 4000) : '';
+  const showArrows = obj.showArrows !== false;
+
+  const rawButtons = Array.isArray(obj.buttons) ? obj.buttons : [];
+  const buttons: SiteButtonLinkItem[] = rawButtons
+    .filter((it: any) => it && typeof it === 'object')
+    .slice(0, 24)
+    .map((it: any, idx: number): SiteButtonLinkItem => {
+      const id =
+        typeof it.id === 'string' && it.id.trim()
+          ? it.id.trim().slice(0, 64)
+          : `btn_${idx + 1}`;
+      const label = typeof it.label === 'string' ? it.label.slice(0, 80) : '';
+      const subtitle = typeof it.subtitle === 'string' ? it.subtitle.slice(0, 140) : '';
+      const icon = typeof it.icon === 'string' ? it.icon.trim().slice(0, 16) : '';
+      const href = sanitizeSectionCtaHref(it.href);
+      const style: ButtonLinksStyle = VALID_BUTTON_LINK_STYLES.has(it.style)
+        ? (it.style as ButtonLinksStyle)
+        : 'primary';
+      const openInNewTab =
+        typeof it.openInNewTab === 'boolean' ? it.openInNewTab : /^https?:\/\//i.test(href);
+      return {
+        id,
+        label,
+        ...(subtitle ? { subtitle } : {}),
+        href,
+        ...(icon ? { icon } : {}),
+        style,
+        openInNewTab,
+      };
+    });
+
+  return {
+    ...obj,
+    body,
+    textPosition,
+    layout,
+    buttonSize,
+    align,
+    containerWidth,
+    padding,
+    showArrows,
+    buttons,
+  };
+}
+
+export const DEFAULT_GIVING_SCRIPTURE = {
+  quote:
+    'Each of you should give what you have decided in your heart to give, not reluctantly or under compulsion, for God loves a cheerful giver.',
+  ref: '2 Corinthians 9:7',
+};
+
+export const DEFAULT_GIVING_HIGHLIGHTS: GivingImpactItem[] = [
+  {
+    id: 'impact_local',
+    title: 'Local Community Care',
+    description: 'Supporting families in need, benevolence care, and local outreach partners.',
+  },
+  {
+    id: 'impact_nextgen',
+    title: 'Next Generation',
+    description: 'Investing in kids, students, and young adults growing in faith each week.',
+  },
+  {
+    id: 'impact_global',
+    title: 'Global Mission',
+    description: 'Partnering with missionaries, church planters, and relief efforts worldwide.',
+  },
+];
+
+export function isChurchCenterGivingUrl(url?: string | null): boolean {
+  return typeof url === 'string' && /churchcenter\.com/i.test(url.trim());
+}
+
+export function formatChurchGivingAddress(address?: Partial<SiteAddress> | null): string {
+  if (!address || typeof address !== 'object') return '';
+  const street = typeof address.street === 'string' ? address.street.trim() : '';
+  const city = typeof address.city === 'string' ? address.city.trim() : '';
+  const state = typeof address.state === 'string' ? address.state.trim() : '';
+  const zip = typeof address.zip === 'string' ? address.zip.trim() : '';
+  const cityState = [city, state].filter(Boolean).join(', ');
+  const cityStateZip = [cityState, zip].filter(Boolean).join(' ');
+  return [street, cityStateZip].filter(Boolean).join(', ');
 }
