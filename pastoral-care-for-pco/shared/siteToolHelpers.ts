@@ -1084,3 +1084,361 @@ export function formatChurchGivingAddress(address?: Partial<SiteAddress> | null)
   const cityStateZip = [cityState, zip].filter(Boolean).join(' ');
   return [street, cityStateZip].filter(Boolean).join(', ');
 }
+
+export const DIRECT_EXTERNAL_IFRAME_SANDBOX =
+  'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-presentation allow-storage-access-by-user-activation';
+
+export const DIRECT_EXTERNAL_IFRAME_ALLOW =
+  'accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; payment; web-share';
+
+export type DirectIframeReferrerPolicy =
+  | 'no-referrer'
+  | 'no-referrer-when-downgrade'
+  | 'origin'
+  | 'origin-when-cross-origin'
+  | 'strict-origin'
+  | 'strict-origin-when-cross-origin';
+
+export interface ParsedDirectExternalIframe {
+  src: string;
+  title?: string;
+  width?: string;
+  maxWidth?: string;
+  heightPx?: number;
+  aspectPaddingBottom?: string;
+  aspectRatio?: string;
+  borderRadius?: string;
+  align: 'left' | 'center' | 'right';
+  referrerPolicy: DirectIframeReferrerPolicy;
+}
+
+const ALLOWED_DIRECT_IFRAME_REFERRER_POLICIES = new Set<DirectIframeReferrerPolicy>([
+  'no-referrer',
+  'no-referrer-when-downgrade',
+  'origin',
+  'origin-when-cross-origin',
+  'strict-origin',
+  'strict-origin-when-cross-origin',
+]);
+
+function decodeHtmlAttrEntities(val: string): string {
+  return val.replace(/&(?:amp|lt|gt|quot|apos|#39|#x27|#(\d+)|#x([0-9a-f]+));/gi, (match, dec, hex) => {
+    const lower = match.toLowerCase();
+    if (lower === '&amp;') return '&';
+    if (lower === '&lt;') return '<';
+    if (lower === '&gt;') return '>';
+    if (lower === '&quot;') return '"';
+    if (lower === '&apos;' || lower === '&#39;' || lower === '&#x27;') return "'";
+    const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : NaN;
+    return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : match;
+  });
+}
+
+function parseSafeHtmlTagAttributes(attrStr: string): Record<string, string> | null {
+  const attrs: Record<string, string> = {};
+  let i = 0;
+  const len = attrStr.length;
+  while (i < len) {
+    while (i < len && /\s/.test(attrStr[i])) i++;
+    if (i >= len) break;
+    const nameStart = i;
+    while (i < len && /[A-Za-z0-9_:-]/.test(attrStr[i])) i++;
+    if (i === nameStart) return null;
+    const name = attrStr.slice(nameStart, i).toLowerCase();
+    if (name.startsWith('on') || name === 'srcdoc' || name === 'sandbox') {
+      return null;
+    }
+    while (i < len && /\s/.test(attrStr[i])) i++;
+    if (i < len && attrStr[i] === '=') {
+      i++;
+      while (i < len && /\s/.test(attrStr[i])) i++;
+      if (i >= len) return null;
+      const quote = attrStr[i];
+      let val = '';
+      if (quote === '"' || quote === "'") {
+        i++;
+        const valStart = i;
+        while (i < len && attrStr[i] !== quote) i++;
+        if (i >= len) return null;
+        val = attrStr.slice(valStart, i);
+        i++;
+      } else {
+        const valStart = i;
+        while (i < len && !/[\s"'=<>`]/.test(attrStr[i])) i++;
+        if (i === valStart) return null;
+        val = attrStr.slice(valStart, i);
+      }
+      attrs[name] = decodeHtmlAttrEntities(val);
+    } else {
+      attrs[name] = '';
+    }
+  }
+  return attrs;
+}
+
+function parseInlineStyleMap(raw?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw) return out;
+  for (const decl of raw.split(';')) {
+    const colonIdx = decl.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const prop = decl.slice(0, colonIdx).trim().toLowerCase();
+    const val = decl
+      .slice(colonIdx + 1)
+      .replace(/!important\s*$/i, '')
+      .trim();
+    if (prop && val) out[prop] = val;
+  }
+  return out;
+}
+
+function parseClampedPx(raw?: string, min = 100, max = 2400): number | undefined {
+  if (!raw) return undefined;
+  const m = raw.trim().match(/^(\d+(?:\.\d+)?)\s*(?:px)?$/i);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function parseSafeWidthCss(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  const pct = trimmed.match(/^(\d+(?:\.\d+)?)%$/);
+  if (pct) {
+    const n = Number(pct[1]);
+    if (Number.isFinite(n) && n > 0 && n <= 100) return `${n}%`;
+    return undefined;
+  }
+  const px = parseClampedPx(trimmed, 120, 2400);
+  return px ? `${px}px` : undefined;
+}
+
+function parseSafeAspectPadding(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const m = raw.trim().match(/^(\d+(?:\.\d+)?)%$/);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n < 10 || n > 250) return undefined;
+  return `${n}%`;
+}
+
+function parseSafeAspectRatio(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const m = raw.trim().match(/^(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?$/);
+  if (!m) return undefined;
+  const a = Number(m[1]);
+  const b = m[2] !== undefined ? Number(m[2]) : 1;
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) return undefined;
+  return m[2] !== undefined ? `${a} / ${b}` : String(a);
+}
+
+function parseSafeBorderRadius(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const m = raw.trim().match(/^(\d+(?:\.\d+)?)(px|rem|em|%)$/i);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n < 0 || n > 999) return undefined;
+  return `${n}${m[2].toLowerCase()}`;
+}
+
+function isPrivateOrLocalEmbedHost(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!clean) return true;
+  if (
+    clean === 'localhost' ||
+    clean.endsWith('.localhost') ||
+    clean.endsWith('.local') ||
+    clean.endsWith('.internal') ||
+    clean === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+  if (clean.includes(':')) {
+    if (clean === '::' || clean === '::1') return true;
+    if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) return true;
+    if (clean.startsWith('::ffff:')) {
+      return isPrivateOrLocalEmbedHost(clean.slice(7));
+    }
+    return false;
+  }
+  if (!clean.includes('.')) return true;
+  if (/^[\d.]+$/.test(clean)) {
+    const parts = clean.split('.').map(p => Number(p));
+    if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
+function validateCrossOriginHttpsEmbedUrl(rawUrl: string, currentOrigin?: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
+  if (parsed.origin === 'null') return null;
+  if (isPrivateOrLocalEmbedHost(parsed.hostname)) return null;
+
+  if (currentOrigin && currentOrigin.trim()) {
+    try {
+      const originCtor = (
+        globalThis as {
+          Origin?: {
+            from: (value: unknown) => {
+              opaque?: boolean;
+              isSameOrigin: (other: unknown) => boolean;
+            };
+          };
+        }
+      ).Origin;
+      if (originCtor && typeof originCtor.from === 'function') {
+        const targetOrigin = originCtor.from(parsed);
+        const pageOrigin = originCtor.from(currentOrigin);
+        if (targetOrigin.opaque || pageOrigin.opaque || targetOrigin.isSameOrigin(pageOrigin)) {
+          return null;
+        }
+      } else {
+        const pageUrl = new URL(currentOrigin);
+        if (pageUrl.origin === 'null' || parsed.origin === pageUrl.origin) {
+          return null;
+        }
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return parsed.toString();
+}
+
+/**
+ * Detects standalone cross-origin HTTPS `<iframe>` embeds (optionally wrapped in up to two
+ * simple layout containers like a responsive 16:9 `<div>` or `<center>`).
+ *
+ * Rendering these directly rather than inside a `srcdoc` iframe without `allow-same-origin`
+ * prevents third-party embeds (such as BreezeChMS calendars or Google Forms/Calendars) from
+ * inheriting an opaque (`null`) origin that breaks their own cookies and same-origin AJAX calls,
+ * while strictly verifying cross-origin HTTPS isolation and reconstructing the element safely.
+ */
+export function extractDirectExternalIframeEmbed(
+  rawHtml: string,
+  currentOrigin?: string
+): ParsedDirectExternalIframe | null {
+  if (typeof rawHtml !== 'string' || !rawHtml.trim()) return null;
+  // Strip standard HTML comments outside tags
+  let body = rawHtml.replace(/<!--[\s\S]*?-->/g, '').trim();
+  if (!body) return null;
+
+  let wrapperAspectPadding: string | undefined;
+  let wrapperAspectRatio: string | undefined;
+  let wrapperBorderRadius: string | undefined;
+  let wrapperWidth: string | undefined;
+  let wrapperMaxWidth: string | undefined;
+  let wrapperHeightPx: number | undefined;
+  let align: 'left' | 'center' | 'right' | undefined;
+
+  // Unwrap up to 2 simple container tags (e.g. centered/responsive <div> wrappers)
+  for (let depth = 0; depth < 2; depth++) {
+    const wrapMatch = body.match(/^<(div|p|center|section|figure)\b([^<>]*)>([\s\S]*)<\/\1>$/i);
+    if (!wrapMatch) break;
+    const tagName = wrapMatch[1].toLowerCase();
+    const wrapAttrs = parseSafeHtmlTagAttributes(wrapMatch[2] || '');
+    if (!wrapAttrs) return null;
+
+    if (tagName === 'center') align = 'center';
+    const wStyle = parseInlineStyleMap(wrapAttrs.style);
+    if (wStyle['text-align'] === 'left' || wStyle['text-align'] === 'center' || wStyle['text-align'] === 'right') {
+      align = wStyle['text-align'];
+    } else if (
+      wStyle['justify-content'] === 'center' ||
+      wStyle['margin-inline'] === 'auto' ||
+      (wStyle['margin-left'] === 'auto' && wStyle['margin-right'] === 'auto') ||
+      /\bauto\b/i.test(wStyle.margin || '')
+    ) {
+      align = 'center';
+    }
+
+    const isRatioBox =
+      wStyle.position === 'relative' || wStyle.height === '0' || wStyle.height === '0px';
+    if (isRatioBox && !wrapperAspectPadding) {
+      wrapperAspectPadding =
+        parseSafeAspectPadding(wStyle['padding-bottom']) ||
+        parseSafeAspectPadding(wStyle['padding-top']);
+    }
+    if (!wrapperAspectRatio) {
+      wrapperAspectRatio = parseSafeAspectRatio(wStyle['aspect-ratio']);
+    }
+    if (!wrapperBorderRadius) {
+      wrapperBorderRadius = parseSafeBorderRadius(wStyle['border-radius']);
+    }
+    if (!wrapperWidth) {
+      wrapperWidth = parseSafeWidthCss(wStyle.width);
+    }
+    if (!wrapperMaxWidth) {
+      wrapperMaxWidth = parseSafeWidthCss(wStyle['max-width']);
+    }
+    if (!wrapperHeightPx && wStyle.height !== '0' && wStyle.height !== '0px') {
+      wrapperHeightPx = parseClampedPx(wStyle.height);
+    }
+
+    body = wrapMatch[3].trim();
+  }
+
+  // Remaining content must be strictly a single <iframe> with no nested HTML tags
+  const iframeMatch = body.match(/^<iframe\b([^<>]*)>([^<]*)<\/iframe>$/i);
+  if (!iframeMatch) return null;
+
+  const iframeAttrs = parseSafeHtmlTagAttributes(iframeMatch[1] || '');
+  if (!iframeAttrs || !iframeAttrs.src) return null;
+
+  const safeSrc = validateCrossOriginHttpsEmbedUrl(iframeAttrs.src, currentOrigin);
+  if (!safeSrc) return null;
+
+  const iStyle = parseInlineStyleMap(iframeAttrs.style);
+  const iframeWidth =
+    parseSafeWidthCss(iStyle.width) || parseSafeWidthCss(iframeAttrs.width) || wrapperWidth;
+  const maxWidth = parseSafeWidthCss(iStyle['max-width']) || wrapperMaxWidth;
+  const heightPx =
+    parseClampedPx(iStyle.height) ||
+    parseClampedPx(iframeAttrs.height) ||
+    parseClampedPx(iStyle['min-height']) ||
+    wrapperHeightPx;
+  const aspectRatio = parseSafeAspectRatio(iStyle['aspect-ratio']) || wrapperAspectRatio;
+  const borderRadius = parseSafeBorderRadius(iStyle['border-radius']) || wrapperBorderRadius;
+
+  const rawTitle = typeof iframeAttrs.title === 'string' ? iframeAttrs.title.trim().slice(0, 120) : '';
+  const rawRefPolicy = (iframeAttrs.referrerpolicy || '').trim().toLowerCase() as DirectIframeReferrerPolicy;
+  const referrerPolicy: DirectIframeReferrerPolicy = ALLOWED_DIRECT_IFRAME_REFERRER_POLICIES.has(rawRefPolicy)
+    ? rawRefPolicy
+    : 'strict-origin-when-cross-origin';
+
+  const resolvedWidth = iframeWidth || '100%';
+  const resolvedAlign: 'left' | 'center' | 'right' =
+    align || (resolvedWidth.endsWith('px') ? 'center' : 'left');
+
+  return {
+    src: safeSrc,
+    ...(rawTitle ? { title: rawTitle } : {}),
+    width: resolvedWidth,
+    ...(maxWidth ? { maxWidth } : {}),
+    ...(heightPx ? { heightPx } : {}),
+    ...(wrapperAspectPadding ? { aspectPaddingBottom: wrapperAspectPadding } : {}),
+    ...(aspectRatio ? { aspectRatio } : {}),
+    ...(borderRadius ? { borderRadius } : {}),
+    align: resolvedAlign,
+    referrerPolicy,
+  };
+}

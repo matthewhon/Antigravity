@@ -936,7 +936,318 @@ function resolveSsrThemeColors(themeId?: string, brand?: any) {
   };
 }
 
-function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
+const SSR_DIRECT_IFRAME_SANDBOX =
+  'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-presentation allow-storage-access-by-user-activation';
+const SSR_DIRECT_IFRAME_ALLOW =
+  'accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; payment; web-share';
+const SSR_ALLOWED_REFERRER_POLICIES = new Set([
+  'no-referrer',
+  'no-referrer-when-downgrade',
+  'origin',
+  'origin-when-cross-origin',
+  'strict-origin',
+  'strict-origin-when-cross-origin',
+]);
+
+interface SsrDirectExternalIframe {
+  src: string;
+  title?: string;
+  width: string;
+  maxWidth?: string;
+  heightPx?: number;
+  aspectPaddingBottom?: string;
+  aspectRatio?: string;
+  borderRadius?: string;
+  align: 'left' | 'center' | 'right';
+  referrerPolicy: string;
+}
+
+function decodeSsrHtmlAttrEntities(val: string): string {
+  return val.replace(/&(?:amp|lt|gt|quot|apos|#39|#x27|#(\d+)|#x([0-9a-f]+));/gi, (match, dec, hex) => {
+    const lower = match.toLowerCase();
+    if (lower === '&amp;') return '&';
+    if (lower === '&lt;') return '<';
+    if (lower === '&gt;') return '>';
+    if (lower === '&quot;') return '"';
+    if (lower === '&apos;' || lower === '&#39;' || lower === '&#x27;') return "'";
+    const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : NaN;
+    return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : match;
+  });
+}
+
+function parseSsrSafeTagAttrs(attrStr: string): Record<string, string> | null {
+  const attrs: Record<string, string> = {};
+  let i = 0;
+  const len = attrStr.length;
+  while (i < len) {
+    while (i < len && /\s/.test(attrStr[i])) i++;
+    if (i >= len) break;
+    const nameStart = i;
+    while (i < len && /[A-Za-z0-9_:-]/.test(attrStr[i])) i++;
+    if (i === nameStart) return null;
+    const name = attrStr.slice(nameStart, i).toLowerCase();
+    if (name.startsWith('on') || name === 'srcdoc' || name === 'sandbox') return null;
+    while (i < len && /\s/.test(attrStr[i])) i++;
+    if (i < len && attrStr[i] === '=') {
+      i++;
+      while (i < len && /\s/.test(attrStr[i])) i++;
+      if (i >= len) return null;
+      const quote = attrStr[i];
+      let val = '';
+      if (quote === '"' || quote === "'") {
+        i++;
+        const valStart = i;
+        while (i < len && attrStr[i] !== quote) i++;
+        if (i >= len) return null;
+        val = attrStr.slice(valStart, i);
+        i++;
+      } else {
+        const valStart = i;
+        while (i < len && !/[\s"'=<>`]/.test(attrStr[i])) i++;
+        if (i === valStart) return null;
+        val = attrStr.slice(valStart, i);
+      }
+      attrs[name] = decodeSsrHtmlAttrEntities(val);
+    } else {
+      attrs[name] = '';
+    }
+  }
+  return attrs;
+}
+
+function parseSsrStyleMap(raw?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw) return out;
+  for (const decl of raw.split(';')) {
+    const colonIdx = decl.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const prop = decl.slice(0, colonIdx).trim().toLowerCase();
+    const val = decl
+      .slice(colonIdx + 1)
+      .replace(/!important\s*$/i, '')
+      .trim();
+    if (prop && val) out[prop] = val;
+  }
+  return out;
+}
+
+function parseSsrClampedPx(raw?: string, min = 100, max = 2400): number | undefined {
+  if (!raw) return undefined;
+  const m = raw.trim().match(/^(\d+(?:\.\d+)?)\s*(?:px)?$/i);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function parseSsrSafeWidthCss(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  const pct = trimmed.match(/^(\d+(?:\.\d+)?)%$/);
+  if (pct) {
+    const n = Number(pct[1]);
+    if (Number.isFinite(n) && n > 0 && n <= 100) return `${n}%`;
+    return undefined;
+  }
+  const px = parseSsrClampedPx(trimmed, 120, 2400);
+  return px ? `${px}px` : undefined;
+}
+
+function isSsrPrivateOrLocalHost(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!clean) return true;
+  if (
+    clean === 'localhost' ||
+    clean.endsWith('.localhost') ||
+    clean.endsWith('.local') ||
+    clean.endsWith('.internal') ||
+    clean === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+  if (clean.includes(':')) {
+    if (clean === '::' || clean === '::1') return true;
+    if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) return true;
+    if (clean.startsWith('::ffff:')) return isSsrPrivateOrLocalHost(clean.slice(7));
+    return false;
+  }
+  if (!clean.includes('.')) return true;
+  if (/^[\d.]+$/.test(clean)) {
+    const parts = clean.split('.').map(p => Number(p));
+    if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
+function extractSsrDirectExternalIframe(rawHtml: string, currentHost?: string): SsrDirectExternalIframe | null {
+  if (typeof rawHtml !== 'string' || !rawHtml.trim()) return null;
+  let body = rawHtml.replace(/<!--[\s\S]*?-->/g, '').trim();
+  if (!body) return null;
+
+  let wrapperAspectPadding: string | undefined;
+  let wrapperAspectRatio: string | undefined;
+  let wrapperBorderRadius: string | undefined;
+  let wrapperWidth: string | undefined;
+  let wrapperMaxWidth: string | undefined;
+  let wrapperHeightPx: number | undefined;
+  let align: 'left' | 'center' | 'right' | undefined;
+
+  for (let depth = 0; depth < 2; depth++) {
+    const wrapMatch = body.match(/^<(div|p|center|section|figure)\b([^<>]*)>([\s\S]*)<\/\1>$/i);
+    if (!wrapMatch) break;
+    const tagName = wrapMatch[1].toLowerCase();
+    const wrapAttrs = parseSsrSafeTagAttrs(wrapMatch[2] || '');
+    if (!wrapAttrs) return null;
+
+    if (tagName === 'center') align = 'center';
+    const wStyle = parseSsrStyleMap(wrapAttrs.style);
+    if (wStyle['text-align'] === 'left' || wStyle['text-align'] === 'center' || wStyle['text-align'] === 'right') {
+      align = wStyle['text-align'];
+    } else if (
+      wStyle['justify-content'] === 'center' ||
+      wStyle['margin-inline'] === 'auto' ||
+      (wStyle['margin-left'] === 'auto' && wStyle['margin-right'] === 'auto') ||
+      /\bauto\b/i.test(wStyle.margin || '')
+    ) {
+      align = 'center';
+    }
+
+    const isRatioBox = wStyle.position === 'relative' || wStyle.height === '0' || wStyle.height === '0px';
+    if (isRatioBox && !wrapperAspectPadding) {
+      const padRaw = wStyle['padding-bottom'] || wStyle['padding-top'];
+      const pm = padRaw?.trim().match(/^(\d+(?:\.\d+)?)%$/);
+      if (pm) {
+        const pn = Number(pm[1]);
+        if (Number.isFinite(pn) && pn >= 10 && pn <= 250) wrapperAspectPadding = `${pn}%`;
+      }
+    }
+    if (!wrapperAspectRatio && wStyle['aspect-ratio']) {
+      const am = wStyle['aspect-ratio'].trim().match(/^(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?$/);
+      if (am) {
+        const a = Number(am[1]);
+        const b = am[2] !== undefined ? Number(am[2]) : 1;
+        if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) {
+          wrapperAspectRatio = am[2] !== undefined ? `${a} / ${b}` : String(a);
+        }
+      }
+    }
+    if (!wrapperBorderRadius && wStyle['border-radius']) {
+      const rm = wStyle['border-radius'].trim().match(/^(\d+(?:\.\d+)?)(px|rem|em|%)$/i);
+      if (rm && Number(rm[1]) >= 0 && Number(rm[1]) <= 999) {
+        wrapperBorderRadius = `${Number(rm[1])}${rm[2].toLowerCase()}`;
+      }
+    }
+    if (!wrapperWidth) wrapperWidth = parseSsrSafeWidthCss(wStyle.width);
+    if (!wrapperMaxWidth) wrapperMaxWidth = parseSsrSafeWidthCss(wStyle['max-width']);
+    if (!wrapperHeightPx && wStyle.height !== '0' && wStyle.height !== '0px') {
+      wrapperHeightPx = parseSsrClampedPx(wStyle.height);
+    }
+
+    body = wrapMatch[3].trim();
+  }
+
+  const iframeMatch = body.match(/^<iframe\b([^<>]*)>([^<]*)<\/iframe>$/i);
+  if (!iframeMatch) return null;
+
+  const iframeAttrs = parseSsrSafeTagAttrs(iframeMatch[1] || '');
+  if (!iframeAttrs || !iframeAttrs.src) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(iframeAttrs.src.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.origin === 'null') {
+    return null;
+  }
+  if (isSsrPrivateOrLocalHost(parsed.hostname)) return null;
+
+  if (currentHost && currentHost.trim()) {
+    try {
+      const currentOrigin = /^https?:\/\//i.test(currentHost.trim())
+        ? currentHost.trim()
+        : `https://${currentHost.trim()}`;
+      const originCtor = (
+        globalThis as {
+          Origin?: {
+            from: (value: unknown) => {
+              opaque?: boolean;
+              isSameOrigin: (other: unknown) => boolean;
+            };
+          };
+        }
+      ).Origin;
+      if (originCtor && typeof originCtor.from === 'function') {
+        const targetOrigin = originCtor.from(parsed);
+        const pageOrigin = originCtor.from(currentOrigin);
+        if (targetOrigin.opaque || pageOrigin.opaque || targetOrigin.isSameOrigin(pageOrigin)) {
+          return null;
+        }
+      } else {
+        const pageUrl = new URL(currentOrigin);
+        if (pageUrl.origin === 'null' || parsed.origin === pageUrl.origin) return null;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const iStyle = parseSsrStyleMap(iframeAttrs.style);
+  const width = parseSsrSafeWidthCss(iStyle.width) || parseSsrSafeWidthCss(iframeAttrs.width) || wrapperWidth || '100%';
+  const maxWidth = parseSsrSafeWidthCss(iStyle['max-width']) || wrapperMaxWidth;
+  const heightPx =
+    parseSsrClampedPx(iStyle.height) ||
+    parseSsrClampedPx(iframeAttrs.height) ||
+    parseSsrClampedPx(iStyle['min-height']) ||
+    wrapperHeightPx;
+  let aspectRatio = wrapperAspectRatio;
+  if (iStyle['aspect-ratio']) {
+    const am = iStyle['aspect-ratio'].trim().match(/^(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?$/);
+    if (am) {
+      const a = Number(am[1]);
+      const b = am[2] !== undefined ? Number(am[2]) : 1;
+      if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) {
+        aspectRatio = am[2] !== undefined ? `${a} / ${b}` : String(a);
+      }
+    }
+  }
+  let borderRadius = wrapperBorderRadius;
+  if (iStyle['border-radius']) {
+    const rm = iStyle['border-radius'].trim().match(/^(\d+(?:\.\d+)?)(px|rem|em|%)$/i);
+    if (rm && Number(rm[1]) >= 0 && Number(rm[1]) <= 999) {
+      borderRadius = `${Number(rm[1])}${rm[2].toLowerCase()}`;
+    }
+  }
+
+  const rawTitle = typeof iframeAttrs.title === 'string' ? iframeAttrs.title.trim().slice(0, 120) : '';
+  const rawRefPolicy = (iframeAttrs.referrerpolicy || '').trim().toLowerCase();
+  const referrerPolicy = SSR_ALLOWED_REFERRER_POLICIES.has(rawRefPolicy)
+    ? rawRefPolicy
+    : 'strict-origin-when-cross-origin';
+  const resolvedAlign: 'left' | 'center' | 'right' = align || (width.endsWith('px') ? 'center' : 'left');
+
+  return {
+    src: parsed.toString(),
+    ...(rawTitle ? { title: rawTitle } : {}),
+    width,
+    ...(maxWidth ? { maxWidth } : {}),
+    ...(heightPx ? { heightPx } : {}),
+    ...(wrapperAspectPadding ? { aspectPaddingBottom: wrapperAspectPadding } : {}),
+    ...(aspectRatio ? { aspectRatio } : {}),
+    ...(borderRadius ? { borderRadius } : {}),
+    align: resolvedAlign,
+    referrerPolicy,
+  };
+}
+
+function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''): string {
   const theme = resolveSsrTheme(snapshot.themeId);
   const hv = theme.heroVariant;
   const cv = theme.cardVariant;
@@ -3155,6 +3466,61 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
           </div>`;
       }
 
+      const directIframe = extractSsrDirectExternalIframe(rawHtml, host);
+      if (directIframe) {
+        const alignMargin =
+          directIframe.align === 'center'
+            ? 'margin:0 auto;'
+            : directIframe.align === 'right'
+            ? 'margin:0 0 0 auto;'
+            : '';
+        const radiusCss = directIframe.borderRadius ? `border-radius:${directIframe.borderRadius};` : '';
+        const resolvedTitle = directIframe.title || label;
+
+        let directInnerHtml: string;
+        if (autoHeight && (directIframe.aspectPaddingBottom || directIframe.aspectRatio)) {
+          const ratioCss = directIframe.aspectPaddingBottom
+            ? `padding-bottom:${directIframe.aspectPaddingBottom};height:0;`
+            : `aspect-ratio:${directIframe.aspectRatio};`;
+          directInnerHtml = `
+            <div style="position:relative;width:${directIframe.width};max-width:${directIframe.maxWidth || '100%'};${ratioCss}overflow:hidden;${alignMargin}${radiusCss}">
+              <iframe
+                class="s-custom-html-direct-frame"
+                title="${escapeHtml(resolvedTitle)}"
+                src="${escapeHtml(directIframe.src)}"
+                sandbox="${SSR_DIRECT_IFRAME_SANDBOX}"
+                referrerpolicy="${escapeHtml(directIframe.referrerPolicy)}"
+                loading="lazy"
+                allow="${SSR_DIRECT_IFRAME_ALLOW}"
+                allowfullscreen
+                style="position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:transparent"
+              ></iframe>
+            </div>`;
+        } else {
+          const effectiveH = autoHeight ? directIframe.heightPx ?? minH : minH;
+          directInnerHtml = `
+            <iframe
+              class="s-custom-html-direct-frame"
+              title="${escapeHtml(resolvedTitle)}"
+              src="${escapeHtml(directIframe.src)}"
+              sandbox="${SSR_DIRECT_IFRAME_SANDBOX}"
+              referrerpolicy="${escapeHtml(directIframe.referrerPolicy)}"
+              loading="lazy"
+              allow="${SSR_DIRECT_IFRAME_ALLOW}"
+              allowfullscreen
+              style="width:${directIframe.width};max-width:${directIframe.maxWidth || '100%'};min-height:${Math.min(effectiveH, 120)}px;height:${effectiveH}px;border:0;display:block;background:transparent;${alignMargin}${radiusCss}"
+            ></iframe>`;
+        }
+
+        return `
+          <div style="${widthStyle}">
+            ${headerHtml}
+            <div class="${framed ? 's-card' : ''}" style="${framed ? 'padding:20px;overflow:hidden' : 'overflow:hidden'}">
+              ${directInnerHtml}
+            </div>
+          </div>`;
+      }
+
       const colors = resolveSsrThemeColors(snapshot.themeId, snapshot.brand);
       const primary = colors.primary;
       const textColor = block.variant === 'dark' ? colors.footerFg : colors.text;
@@ -4332,7 +4698,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     <main>
       ${blocks
         .map(b => {
-          const inner = renderBlockHtml(b, snapshot, basePrefix);
+          const inner = renderBlockHtml(b, snapshot, basePrefix, hostname);
           if (!inner.trim()) return '';
           const isHero = b.type === 'hero';
           if (isHero && isFullBleedHeroTheme) {

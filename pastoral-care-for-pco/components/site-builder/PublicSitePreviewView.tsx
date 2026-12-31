@@ -9,6 +9,17 @@ import { resolveSiteThemeId, SITE_COLOR_PRESETS, SITE_THEME_LIST } from '../../c
 import type { SiteColorOverrides, SitePublishedSnapshot, SiteThemeId } from '../../types/siteBuilder';
 import { SiteRenderer } from './SiteRenderer';
 
+const normalizePreviewSlug = (raw?: string): string => {
+  let val = String(raw || '').trim().split(/[?#]/)[0];
+  try {
+    val = decodeURIComponent(val);
+  } catch {
+    // ignore malformed encoding
+  }
+  const trimmed = val.replace(/^\/+/, '').replace(/\/+$/, '');
+  return trimmed ? `/${trimmed}` : '/';
+};
+
 export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: string }> = ({
   token,
   initialSubPath = '/',
@@ -16,11 +27,20 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
   const [snapshot, setSnapshot] = useState<SitePublishedSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeSlug, setActiveSlug] = useState(initialSubPath || '/');
+  const [activeSlug, setActiveSlug] = useState(() => normalizePreviewSlug(initialSubPath));
   const [themeOverride, setThemeOverride] = useState<SiteThemeId | undefined>(undefined);
   const [colorOverride, setColorOverride] = useState<SiteColorOverrides | null | undefined>(undefined);
   const [showThemes, setShowThemes] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const m = window.location.pathname.match(/^\/site-preview\/[^/]+(\/.*)?$/);
+      if (m) setActiveSlug(normalizePreviewSlug(m[1] || '/'));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -95,8 +115,13 @@ export const PublicSitePreviewView: React.FC<{ token: string; initialSubPath?: s
         themeOverride={themeOverride}
         floatingBottomClass="bottom-[max(7.25rem,calc(6.5rem+env(safe-area-inset-bottom)))] sm:bottom-24"
         onNavigate={slug => {
-          setActiveSlug(slug);
-          const nextPath = `/site-preview/${token}${slug === '/' ? '' : slug}`;
+          const clean = normalizePreviewSlug(slug);
+          setActiveSlug(clean);
+          const encodedSubPath =
+            clean === '/'
+              ? ''
+              : '/' + clean.slice(1).split('/').map(seg => encodeURIComponent(seg)).join('/');
+          const nextPath = `/site-preview/${encodeURIComponent(token)}${encodedSubPath}`;
           window.history.pushState({}, '', nextPath);
         }}
       />

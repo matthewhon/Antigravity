@@ -43,6 +43,9 @@ import { sanitizeHtml } from '../../services/sanitizeHtml';
 import {
   DEFAULT_GIVING_HIGHLIGHTS,
   DEFAULT_GIVING_SCRIPTURE,
+  DIRECT_EXTERNAL_IFRAME_ALLOW,
+  DIRECT_EXTERNAL_IFRAME_SANDBOX,
+  extractDirectExternalIframeEmbed,
   formatChurchGivingAddress,
   getBlockBackgroundConfig,
   getBlockImageFocus,
@@ -4648,6 +4651,50 @@ export const NativeCustomHtmlBlock: React.FC<ToolBlockProps> = ({
   const frameLabel = String(block.data?.label || block.heading || 'Custom embedded content').trim();
   const embedId = `embed_${block.id}`;
 
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const directIframe = useMemo(
+    () => (hasCode ? extractDirectExternalIframeEmbed(rawHtml, currentOrigin) : null),
+    [hasCode, rawHtml, currentOrigin]
+  );
+
+  // For arbitrary HTML/script snippets, always isolate inside a sandboxed srcdoc iframe
+  // (without allow-same-origin) inside Studio and /site-preview so pasted scripts cannot
+  // access the Barnabas app origin. Standalone cross-origin HTTPS <iframe> embeds use the
+  // direct iframe fast path above so third-party embeds keep their own origin for cookies/AJAX.
+  const srcDoc = useMemo(
+    () =>
+      !hasCode || directIframe
+        ? ''
+        : buildCustomHtmlSrcDoc({
+            rawHtml,
+            embedId,
+            autoHeight,
+            textColor: block.variant === 'dark' ? theme.tokens.footerFg : theme.tokens.text,
+            mutedColor: theme.tokens.muted,
+            primaryColor: theme.tokens.defaultPrimary,
+            borderColor: theme.tokens.border,
+            surfaceColor: theme.tokens.surface,
+            bodyFont: theme.tokens.bodyFont,
+            headingFont: theme.tokens.headingFont,
+          }),
+    [
+      hasCode,
+      directIframe,
+      rawHtml,
+      embedId,
+      autoHeight,
+      block.variant,
+      theme.tokens.footerFg,
+      theme.tokens.text,
+      theme.tokens.muted,
+      theme.tokens.defaultPrimary,
+      theme.tokens.border,
+      theme.tokens.surface,
+      theme.tokens.bodyFont,
+      theme.tokens.headingFont,
+    ]
+  );
+
   const [measuredHeight, setMeasuredHeight] = useState<number>(configuredHeight);
 
   useEffect(() => {
@@ -4655,7 +4702,7 @@ export const NativeCustomHtmlBlock: React.FC<ToolBlockProps> = ({
   }, [configuredHeight, rawHtml]);
 
   useEffect(() => {
-    if (!autoHeight || !hasCode) return;
+    if (!autoHeight || !hasCode || directIframe) return;
     const onMessage = (event: MessageEvent) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const payload = event.data;
@@ -4674,7 +4721,7 @@ export const NativeCustomHtmlBlock: React.FC<ToolBlockProps> = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [autoHeight, embedId, hasCode]);
+  }, [autoHeight, directIframe, embedId, hasCode]);
 
   const hasHeading = Boolean(block.eyebrow || block.heading || block.subheading);
   const widthClass =
@@ -4708,20 +4755,70 @@ export const NativeCustomHtmlBlock: React.FC<ToolBlockProps> = ({
     );
   }
 
-  // Always isolate custom code inside a sandboxed iframe (without allow-same-origin) inside
-  // the Studio editor and /site-preview so pasted scripts cannot access the Barnabas app origin.
-  const srcDoc = buildCustomHtmlSrcDoc({
-    rawHtml,
-    embedId,
-    autoHeight,
-    textColor: block.variant === 'dark' ? theme.tokens.footerFg : theme.tokens.text,
-    mutedColor: theme.tokens.muted,
-    primaryColor: theme.tokens.defaultPrimary,
-    borderColor: theme.tokens.border,
-    surfaceColor: theme.tokens.surface,
-    bodyFont: theme.tokens.bodyFont,
-    headingFont: theme.tokens.headingFont,
-  });
+  const renderDirectIframe = () => {
+    if (!directIframe) return null;
+    const alignMargin =
+      directIframe.align === 'center'
+        ? '0 auto'
+        : directIframe.align === 'right'
+        ? '0 0 0 auto'
+        : undefined;
+    const resolvedTitle = directIframe.title || frameLabel;
+
+    if (autoHeight && (directIframe.aspectPaddingBottom || directIframe.aspectRatio)) {
+      const boxStyle: React.CSSProperties = {
+        position: 'relative',
+        width: directIframe.width || '100%',
+        maxWidth: directIframe.maxWidth || '100%',
+        overflow: 'hidden',
+        margin: alignMargin,
+        ...(directIframe.borderRadius ? { borderRadius: directIframe.borderRadius } : {}),
+        ...(directIframe.aspectPaddingBottom
+          ? { paddingBottom: directIframe.aspectPaddingBottom, height: 0 }
+          : { aspectRatio: directIframe.aspectRatio }),
+      };
+      return (
+        <div style={boxStyle}>
+          <iframe
+            title={resolvedTitle}
+            src={directIframe.src}
+            sandbox={DIRECT_EXTERNAL_IFRAME_SANDBOX}
+            referrerPolicy={directIframe.referrerPolicy}
+            allow={DIRECT_EXTERNAL_IFRAME_ALLOW}
+            allowFullScreen
+            loading="lazy"
+            className="absolute inset-0 w-full h-full border-0 block bg-transparent"
+          />
+        </div>
+      );
+    }
+
+    const effectiveHeight = autoHeight ? directIframe.heightPx ?? configuredHeight : configuredHeight;
+    const frameStyle: React.CSSProperties = {
+      width: directIframe.width || '100%',
+      maxWidth: directIframe.maxWidth || '100%',
+      height: `${effectiveHeight}px`,
+      minHeight: `${Math.min(effectiveHeight, 120)}px`,
+      border: 0,
+      display: 'block',
+      background: 'transparent',
+      ...(alignMargin ? { margin: alignMargin } : {}),
+      ...(directIframe.borderRadius ? { borderRadius: directIframe.borderRadius } : {}),
+    };
+
+    return (
+      <iframe
+        title={resolvedTitle}
+        src={directIframe.src}
+        sandbox={DIRECT_EXTERNAL_IFRAME_SANDBOX}
+        referrerPolicy={directIframe.referrerPolicy}
+        allow={DIRECT_EXTERNAL_IFRAME_ALLOW}
+        allowFullScreen
+        loading="lazy"
+        style={frameStyle}
+      />
+    );
+  };
 
   return (
     <div className={widthClass}>
@@ -4738,26 +4835,32 @@ export const NativeCustomHtmlBlock: React.FC<ToolBlockProps> = ({
             </span>
             <span className="inline-flex items-center gap-1 text-[10px] opacity-75 shrink-0">
               <ShieldCheck size={12} />
-              {renderMode === 'inline'
+              {directIframe
+                ? 'Direct External Embed Frame'
+                : renderMode === 'inline'
                 ? 'Inline on live site · Sandboxed in Studio'
                 : 'Isolated Embed Frame'}
             </span>
           </div>
         )}
-        <iframe
-          ref={iframeRef}
-          title={frameLabel}
-          srcDoc={srcDoc}
-          sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
-          referrerPolicy="strict-origin-when-cross-origin"
-          allow="autoplay; fullscreen; picture-in-picture; clipboard-write; payment"
-          loading="lazy"
-          className="w-full border-0 block bg-transparent"
-          style={{
-            height: `${autoHeight ? measuredHeight : configuredHeight}px`,
-            minHeight: `${Math.min(configuredHeight, 120)}px`,
-          }}
-        />
+        {directIframe ? (
+          renderDirectIframe()
+        ) : (
+          <iframe
+            ref={iframeRef}
+            title={frameLabel}
+            srcDoc={srcDoc}
+            sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allow="autoplay; fullscreen; picture-in-picture; clipboard-write; payment"
+            loading="lazy"
+            className="w-full border-0 block bg-transparent"
+            style={{
+              height: `${autoHeight ? measuredHeight : configuredHeight}px`,
+              minHeight: `${Math.min(configuredHeight, 120)}px`,
+            }}
+          />
+        )}
       </div>
     </div>
   );

@@ -4735,8 +4735,8 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
               </select>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
                 {block.data?.renderMode === 'inline'
-                  ? 'Renders directly in your published church site DOM (use for popup modals like Church Center, Tithe.ly, or Barnabas widget.js). Always stays safely sandboxed inside Studio preview.'
-                  : 'Runs inside an isolated iframe so third-party CSS or scripts cannot break your church site layout.'}
+                  ? 'Renders directly in your published church site DOM (use for script-based popup modals like Church Center, Tithe.ly, or Barnabas widget.js). Custom scripts stay safely sandboxed inside Studio preview.'
+                  : 'Runs custom HTML and scripts inside an isolated frame so third-party CSS or scripts cannot break your layout. Standalone external HTTPS <iframe> embeds (like BreezeChMS or Google Calendar) render directly in their own cross-origin frame so cookies and scripts work.'}
               </p>
             </div>
 

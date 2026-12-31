@@ -88,10 +88,21 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
     }
   }, [effectiveTheme]);
 
-  const normalizedSlug = activeSlug === '' ? '/' : activeSlug.startsWith('/') ? activeSlug : `/${activeSlug}`;
+  const normalizeSlugPath = (raw: string): string => {
+    let val = String(raw || '').trim().split(/[?#]/)[0];
+    try {
+      val = decodeURIComponent(val);
+    } catch {
+      // keep raw if malformed percent-encoding
+    }
+    const trimmed = val.replace(/^\/+/, '').replace(/\/+$/, '');
+    return trimmed ? `/${trimmed}` : '/';
+  };
+  const normalizedSlug = normalizeSlugPath(activeSlug);
   const currentPage =
-    snapshot.pages.find(p => p.slug === normalizedSlug) ||
-    snapshot.pages.find(p => p.slug === '/') ||
+    snapshot.pages.find(p => normalizeSlugPath(p.slug) === normalizedSlug) ||
+    snapshot.pages.find(p => normalizeSlugPath(p.slug).toLowerCase() === normalizedSlug.toLowerCase()) ||
+    snapshot.pages.find(p => normalizeSlugPath(p.slug) === '/') ||
     snapshot.pages[0];
   const visibleBlocks = (currentPage?.blocks || []).filter(b => b.visible !== false);
   const firstRenderedBlock = visibleBlocks.find((b, idx) => {

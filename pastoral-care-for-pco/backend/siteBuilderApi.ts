@@ -1408,7 +1408,6 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
 
       const pages = pagesSnap.docs
         .map(d => ({ id: d.id, ...(d.data() as any) }))
-        .filter((p: SitePage) => p.id === 'home' || p.slug === '/' || p.enabled !== false)
         .sort((a, b) => (a.navOrder ?? 99) - (b.navOrder ?? 99))
         .map((p: SitePage) => ({
           id: p.id,
@@ -1416,7 +1415,7 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
           title: p.title,
           navLabel: p.navLabel,
           metaDescription: p.metaDescription,
-          enabled: true,
+          enabled: p.id === 'home' || p.slug === '/' ? true : p.enabled !== false,
           ...(p.managedSource ? { managedSource: p.managedSource } : {}),
           showInNav: p.showInNav,
           navOrder: p.navOrder,

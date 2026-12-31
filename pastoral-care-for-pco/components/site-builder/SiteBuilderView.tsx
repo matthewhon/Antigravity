@@ -1434,26 +1434,35 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             </button>
           )}
 
-          {config.previewToken && (
-            <a
-              href={`/site-preview/${config.previewToken}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              onPointerDown={() => {
-                if (dirty || pendingMenuPatchRef.current) {
-                  void Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
-                }
-              }}
-              onClick={() => {
-                if (dirty || pendingMenuPatchRef.current) {
-                  void Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
-            >
-              Preview <ExternalLink size={12} />
-            </a>
-          )}
+          {config.previewToken && (() => {
+            const rawSlug = String(activePage?.slug || '/').trim();
+            const cleanedSlug = rawSlug.replace(/^\/+/, '').replace(/\/+$/, '');
+            const encodedSubPath = cleanedSlug
+              ? '/' + cleanedSlug.split('/').map(seg => encodeURIComponent(seg)).join('/')
+              : '';
+            const previewHref = `/site-preview/${encodeURIComponent(config.previewToken)}${encodedSubPath}`;
+            return (
+              <a
+                href={previewHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={activePage ? `Preview "${activePage.title}" (${activePage.slug || '/'})` : 'Preview site'}
+                onPointerDown={() => {
+                  if (dirty || pendingMenuPatchRef.current) {
+                    void Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
+                  }
+                }}
+                onClick={() => {
+                  if (dirty || pendingMenuPatchRef.current) {
+                    void Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+              >
+                Preview <ExternalLink size={12} />
+              </a>
+            );
+          })()}
 
           <button
             type="button"

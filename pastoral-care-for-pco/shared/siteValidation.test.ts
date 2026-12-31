@@ -46,6 +46,9 @@ import {
   buildYoutubeLiveChatUrl,
   buildYoutubeLiveEmbedUrl,
   computeNextServiceOccurrence,
+  DIRECT_EXTERNAL_IFRAME_ALLOW,
+  DIRECT_EXTERNAL_IFRAME_SANDBOX,
+  extractDirectExternalIframeEmbed,
   extractVimeoVideoInfo,
   formatChurchGivingAddress,
   isChurchCenterGivingUrl,
@@ -1121,6 +1124,156 @@ assert.equal(
     zip: '75088',
   }),
   '100 Main St, Rowlett, TX 75088'
+);
+
+// 19. Direct External HTTPS Iframe Embed Fast Path (`tool_custom_html`)
+const breezeSnippet = `<iframe src="https://lighthousebaptistchurch5573.breezechms.com/embed/calendar/grid?size=medium&color=defined&calendars=eyJpdiI6ImtDSit3Q2x1dnVlWmlZeW9LOHMvR1E9PSIsInZhbHVlIjoiQ3RTSmdxZ21JUkNtVlFkL2trMlRnTXVCVmRVb2wvQ1JJRHFhMUM1TUIvMWdEdnpRUGhzbVRoeGJsektiS2xUdS84M1oxN29zenduNXRIeSswMnVVQXJjelRBeHZrcmJHYzJsYk10YU1USVU9IiwibWFjIjoiNGI4Y2Q0Zjc3MWY2ZDE0YjU5N2YyODBjZDU0OWU5YTM5ODMwOWJhOTY3NDQ1MjRiNTcwZWY1MGE2NGIxNTViNSIsInRhZyI6IiJ9" seamless="seamless" width="700" height="800" scrolling="auto" frameborder="0" style="border-width: 0px;"></iframe>`;
+const parsedBreeze = extractDirectExternalIframeEmbed(
+  breezeSnippet,
+  'https://lbc-marion.barnabassites.com'
+);
+assert.ok(parsedBreeze);
+assert.equal(
+  parsedBreeze.src,
+  'https://lighthousebaptistchurch5573.breezechms.com/embed/calendar/grid?size=medium&color=defined&calendars=eyJpdiI6ImtDSit3Q2x1dnVlWmlZeW9LOHMvR1E9PSIsInZhbHVlIjoiQ3RTSmdxZ21JUkNtVlFkL2trMlRnTXVCVmRVb2wvQ1JJRHFhMUM1TUIvMWdEdnpRUGhzbVRoeGJsektiS2xUdS84M1oxN29zenduNXRIeSswMnVVQXJjelRBeHZrcmJHYzJsYk10YU1USVU9IiwibWFjIjoiNGI4Y2Q0Zjc3MWY2ZDE0YjU5N2YyODBjZDU0OWU5YTM5ODMwOWJhOTY3NDQ1MjRiNTcwZWY1MGE2NGIxNTViNSIsInRhZyI6IiJ9'
+);
+assert.equal(parsedBreeze.width, '700px');
+assert.equal(parsedBreeze.heightPx, 800);
+assert.equal(parsedBreeze.align, 'center');
+assert.equal(parsedBreeze.referrerPolicy, 'strict-origin-when-cross-origin');
+assert.ok(DIRECT_EXTERNAL_IFRAME_SANDBOX.includes('allow-same-origin'));
+assert.ok(DIRECT_EXTERNAL_IFRAME_ALLOW.includes('fullscreen'));
+
+// Decodes &amp; entities in query strings and accepts fallback text (Google Forms / Calendar)
+const googleCalSnippet = `<!-- Calendar -->\n<iframe src="https://calendar.google.com/calendar/embed?src=abc%40group.calendar.google.com&amp;ctz=America%2FChicago" width="800" height="600" title="Church Calendar" referrerpolicy="no-referrer">Loading…</iframe>`;
+const parsedGcal = extractDirectExternalIframeEmbed(
+  googleCalSnippet,
+  'https://lbc-marion.barnabassites.com'
+);
+assert.ok(parsedGcal);
+assert.equal(
+  parsedGcal.src,
+  'https://calendar.google.com/calendar/embed?src=abc%40group.calendar.google.com&ctz=America%2FChicago'
+);
+assert.equal(parsedGcal.title, 'Church Calendar');
+assert.equal(parsedGcal.referrerPolicy, 'no-referrer');
+assert.equal(parsedGcal.width, '800px');
+assert.equal(parsedGcal.heightPx, 600);
+
+// Preserves responsive 16:9 wrapper div styling (from Inspector "+ 16:9 Iframe" snippet)
+const responsiveIframeSnippet = `<div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:12px;">\n  <iframe src="https://player.vimeo.com/video/123456789" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;" loading="lazy" allowfullscreen></iframe>\n</div>`;
+const parsedResponsive = extractDirectExternalIframeEmbed(
+  responsiveIframeSnippet,
+  'https://pastoralcare.barnabassoftware.com'
+);
+assert.ok(parsedResponsive);
+assert.equal(parsedResponsive.src, 'https://player.vimeo.com/video/123456789');
+assert.equal(parsedResponsive.aspectPaddingBottom, '56.25%');
+assert.equal(parsedResponsive.borderRadius, '12px');
+assert.equal(parsedResponsive.width, '100%');
+
+// Preserves centered max-width wrapper
+const centeredWrapper = `<div style="max-width:720px;margin:0 auto"><iframe src="https://example.org/embed" style="width:100%;height:650px;border:0"></iframe></div>`;
+const parsedCentered = extractDirectExternalIframeEmbed(
+  centeredWrapper,
+  'https://lbc-marion.barnabassites.com'
+);
+assert.ok(parsedCentered);
+assert.equal(parsedCentered.maxWidth, '720px');
+assert.equal(parsedCentered.align, 'center');
+assert.equal(parsedCentered.heightPx, 650);
+
+// Security guards: reject same-origin, non-HTTPS, private hosts, scripts, event handlers, srcdoc, explicit sandbox, multi-element HTML
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="https://pastoralcare.barnabassoftware.com/admin"></iframe>',
+    'https://pastoralcare.barnabassoftware.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="https://lbc-marion.barnabassites.com/events"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="http://insecure.example.com/embed"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="javascript:alert(1)"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="https://127.0.0.1:8080/internal"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="https://localhost/internal"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="https://example.org/embed" onload="alert(1)"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="https://example.org/embed" srcdoc="<script>alert(1)</script>"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="https://example.org/embed" sandbox="allow-forms"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<div onclick="alert(1)"><iframe src="https://example.org/embed"></iframe></div>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<div><iframe src="https://example.org/embed"></iframe></div><script>alert(1)</script>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<div>Hello <iframe src="https://example.org/embed"></iframe></div>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
+);
+assert.equal(
+  extractDirectExternalIframeEmbed(
+    '<iframe src="https://a.example.org"></iframe><iframe src="https://b.example.org"></iframe>',
+    'https://lbc-marion.barnabassites.com'
+  ),
+  null
 );
 
 console.log('✓ All siteValidation tests passed!');
