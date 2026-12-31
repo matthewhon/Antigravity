@@ -989,6 +989,14 @@ function sanitizeBlockImageFraming(data: Record<string, any>): Record<string, an
     if (cleanCta) next.sectionCta = cleanCta;
     else delete next.sectionCta;
   }
+  if ('photoSize' in next) {
+    const rawSize = Number(next.photoSize);
+    if (Number.isFinite(rawSize) && rawSize > 0) {
+      next.photoSize = Math.max(48, Math.min(480, Math.round(rawSize)));
+    } else {
+      delete next.photoSize;
+    }
+  }
   return next;
 }
 

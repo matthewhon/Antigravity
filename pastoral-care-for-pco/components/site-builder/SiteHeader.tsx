@@ -223,7 +223,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const renderMobileDrawer = (overrideStyle?: { bg: string; fg: string }) =>
     mobileOpen ? (
       <div
-        className="md:hidden border-b px-4 py-4 space-y-1.5 shadow-xl"
+        className="md:hidden relative z-10 border-b px-4 py-4 space-y-1.5 shadow-xl"
         style={{
           background: overrideStyle
             ? overrideStyle.bg
@@ -368,9 +368,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   // ── 1. Bento: Floating Translucent Pill Navbar ───────────────────
   if (hv === 'floating_pill') {
     return (
-      <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'} px-4 pt-3 pb-1`}>
+      <header className={`${previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'} px-4 pt-3 pb-1`}>
         <div
-          className="max-w-5xl mx-auto px-5 h-14 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-4"
+          className="relative z-20 max-w-5xl mx-auto px-5 h-14 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-4"
           style={{ background: 'rgba(255,255,255,0.92)', borderColor: 'var(--site-border)', color: 'var(--site-text)' }}
         >
           <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0">
@@ -408,7 +408,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     const leftLinks = regularLinks.slice(0, mid);
     const rightLinks = regularLinks.slice(mid);
     return (
-      <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'}`}>
+      <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
         <div className="px-4 py-1.5 text-[11px] border-b" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
           <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
             <span className="truncate">{announcementText}</span>
@@ -420,7 +420,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           </div>
         </div>
         {announcementBar}
-        <div className="border-b px-4 sm:px-6" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-header-fg)' }}>
+        <div className="relative z-20 border-b px-4 sm:px-6" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-header-fg)' }}>
           <div className="max-w-6xl mx-auto h-18 py-3 grid grid-cols-3 items-center gap-4">
             <nav className="hidden md:flex items-center gap-5" aria-label="Primary left">
               {leftLinks.map(item => renderNavItem(item, 'text-xs tracking-wide'))}
@@ -459,9 +459,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   // ── 3. Monolith: Swiss Pure White Nav + Flush-Right 0px Give Block ──
   if (hv === 'swiss_flush') {
     return (
-      <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'}`}>
+      <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
         {announcementBar}
-        <div className="border-b flex items-stretch justify-between" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-text)' }}>
+        <div className="relative z-20 border-b flex items-stretch justify-between" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-text)' }}>
           <div className="flex-1 max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
             <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0">
               {renderBrandMark()}
@@ -492,7 +492,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
         className={
           overHero
             ? 'absolute top-0 inset-x-0 z-30 text-white'
-            : `${previewInEditor ? 'relative' : 'sticky top-0 z-30'} text-white border-b`
+            : `${previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'} text-white border-b`
         }
         style={
           overHero
@@ -500,7 +500,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             : { background: 'var(--site-footer-bg)', borderColor: 'rgba(255,255,255,0.12)' }
         }
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
+        <div className="relative z-20 max-w-6xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
           <a href="/" onClick={e => handleClick(e, '/')} className="min-w-0 inline-flex items-center gap-2.5">
             {brand.logoUrl ? (
               <img src={brand.logoUrl} alt={brand.churchName} className="h-9 max-w-[160px] object-contain" />
@@ -552,11 +552,11 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
         className={
           overHero
             ? 'absolute top-0 inset-x-0 z-30 px-4 pt-4'
-            : `${previewInEditor ? 'relative' : 'sticky top-0 z-30'} px-4 pt-3 pb-2`
+            : `${previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'} px-4 pt-3 pb-2`
         }
       >
         <div
-          className="max-w-6xl mx-auto px-5 h-15 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-4 transition"
+          className="relative z-20 max-w-6xl mx-auto px-5 h-15 rounded-full border shadow-lg backdrop-blur-md flex items-center justify-between gap-4 transition"
           style={
             overHero
               ? {
@@ -615,9 +615,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   // ── 3d. Parish: Warm Cream Header with Refined Serif 2-Line Mark & Terracotta Pill ──
   if (hv === 'parish_cream') {
     return (
-      <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'}`}>
+      <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
         <div
-          className="border-b"
+          className="relative z-20 border-b"
           style={{
             background: 'var(--site-bg)',
             color: 'var(--site-header-fg)',
@@ -694,9 +694,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   if (hv === 'northshore_clean' || hv === 'cream_editorial') {
     const isCitylight = hv === 'cream_editorial';
     return (
-      <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'}`}>
+      <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
         <div
-          className="border-b backdrop-blur-md"
+          className="relative z-20 border-b backdrop-blur-md"
           style={{
             background: 'var(--site-bg)',
             color: 'var(--site-header-fg)',
@@ -769,11 +769,11 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const isDarkFull = hv === 'dark_full';
 
   return (
-    <header className={`${previewInEditor ? 'relative' : 'sticky top-0 z-30'}`}>
+    <header className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
       {showTopAnn && announcementBar}
 
       <div
-        className="border-b backdrop-blur-md"
+        className="relative z-20 border-b backdrop-blur-md"
         style={{
           background: 'var(--site-header-bg)',
           color: 'var(--site-header-fg)',

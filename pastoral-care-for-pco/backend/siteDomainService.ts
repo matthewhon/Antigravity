@@ -324,28 +324,66 @@ export async function claimTenantSubdomain(churchId: string, rawSlug: string): P
 }
 
 /**
- * Purges Cloudflare edge cache entries tagged with `site-{churchId}` after publishing.
+ * Purges Cloudflare edge cache for a church website after publishing or rolling back.
+ *
+ * Uses explicit URL purging (`files`, supported on ALL Cloudflare plans including Free/Pro/Business)
+ * alongside best-effort Enterprise `tags` purging so published updates appear live immediately.
  */
-export async function purgeCloudflareSiteCache(churchId: string): Promise<boolean> {
+export async function purgeCloudflareSiteCache(
+  churchId: string,
+  urls: string[] = []
+): Promise<boolean> {
   const cf = await getCloudflareCreds();
   if (!cf) return false;
-  try {
-    const resp = await fetch(
-      `https://api.cloudflare.com/client/v4/zones/${cf.zoneId}/purge_cache`,
-      {
+
+  const cleanUrls = Array.from(
+    new Set(
+      urls
+        .map(u => String(u || '').trim())
+        .filter(u => /^https?:\/\//i.test(u))
+    )
+  );
+
+  let anyPurged = false;
+  const endpoint = `https://api.cloudflare.com/client/v4/zones/${cf.zoneId}/purge_cache`;
+  const headers = {
+    Authorization: `Bearer ${cf.token}`,
+    'Content-Type': 'application/json',
+  };
+
+  // 1. Explicit URL purge (works on Free, Pro, Business, and Enterprise plans; max 30 files/call)
+  for (let i = 0; i < cleanUrls.length; i += 30) {
+    const chunk = cleanUrls.slice(i, i + 30);
+    try {
+      const resp = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${cf.token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ tags: [`site-${churchId}`] }),
+        headers,
+        body: JSON.stringify({ files: chunk }),
+      });
+      if (resp.ok) {
+        anyPurged = true;
+      } else {
+        const errBody = await resp.text().catch(() => '');
+        console.warn('[SiteDomainService] Cloudflare URL cache purge returned', resp.status, errBody.slice(0, 200));
       }
-    );
-    return resp.ok;
-  } catch (err: any) {
-    console.warn('[SiteDomainService] Cloudflare cache purge failed:', err?.message || err);
-    return false;
+    } catch (err: any) {
+      console.warn('[SiteDomainService] Cloudflare URL cache purge failed:', err?.message || err);
+    }
   }
+
+  // 2. Tag purge (Enterprise plans only — best-effort companion)
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ tags: [`site-${churchId}`] }),
+    });
+    if (resp.ok) anyPurged = true;
+  } catch (err: any) {
+    console.warn('[SiteDomainService] Cloudflare tag cache purge failed:', err?.message || err);
+  }
+
+  return anyPurged;
 }
 
 export interface CloudflareTestResult {

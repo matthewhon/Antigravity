@@ -22,14 +22,84 @@ if (!admin.apps.length) {
 }
 const db = getFirestore(admin.app(), 'pcforpco');
 
-// Lightweight in-memory TTL cache (60s) sitting behind Cloudflare's edge cache
+// Lightweight in-memory TTL cache for host lookups + real-time Firestore onSnapshot cache for published sites
 interface CacheEntry<T> {
   value: T;
   expiresAt: number;
 }
-const CACHE_TTL_MS = 60_000;
+const HOST_CACHE_TTL_MS = 15_000;
+const SNAPSHOT_FALLBACK_TTL_MS = 5_000;
+const MAX_SNAPSHOT_WATCHERS = 400;
+const WATCHER_IDLE_MS = 15 * 60_000;
 const hostCache = new Map<string, CacheEntry<string | null>>();
 const snapshotCache = new Map<string, CacheEntry<any | null>>();
+const snapshotWatchers = new Map<string, { unsubscribe: () => void; lastAccessedAt: number }>();
+
+function ensureSnapshotWatcher(churchId: string): void {
+  const now = Date.now();
+  const existing = snapshotWatchers.get(churchId);
+  if (existing) {
+    existing.lastAccessedAt = now;
+    return;
+  }
+
+  // Evict oldest idle watchers if map grows large
+  if (snapshotWatchers.size >= MAX_SNAPSHOT_WATCHERS) {
+    let oldestId: string | null = null;
+    let oldestAt = Infinity;
+    for (const [id, entry] of snapshotWatchers.entries()) {
+      if (entry.lastAccessedAt < oldestAt) {
+        oldestAt = entry.lastAccessedAt;
+        oldestId = id;
+      }
+    }
+    if (oldestId) {
+      try {
+        snapshotWatchers.get(oldestId)?.unsubscribe();
+      } catch {
+        // ignore
+      }
+      snapshotWatchers.delete(oldestId);
+      snapshotCache.delete(oldestId);
+    }
+  }
+
+  const unsubscribe = db
+    .collection('published_sites')
+    .doc(churchId)
+    .onSnapshot(
+      docSnap => {
+        const data = docSnap.exists ? docSnap.data() : null;
+        snapshotCache.set(churchId, {
+          value: data,
+          expiresAt: Date.now() + WATCHER_IDLE_MS,
+        });
+      },
+      err => {
+        console.warn(`[church-sites] Snapshot watcher error for ${churchId}:`, err?.message || err);
+        snapshotWatchers.delete(churchId);
+        snapshotCache.delete(churchId);
+      }
+    );
+
+  snapshotWatchers.set(churchId, { unsubscribe, lastAccessedAt: now });
+}
+
+// Periodically prune idle snapshot listeners so memory stays bounded
+setInterval(() => {
+  const cutoff = Date.now() - WATCHER_IDLE_MS;
+  for (const [id, entry] of snapshotWatchers.entries()) {
+    if (entry.lastAccessedAt < cutoff) {
+      try {
+        entry.unsubscribe();
+      } catch {
+        // ignore
+      }
+      snapshotWatchers.delete(id);
+      snapshotCache.delete(id);
+    }
+  }
+}, 5 * 60_000).unref();
 
 function normalizeHost(raw: string): string {
   return (raw || '')
@@ -499,7 +569,7 @@ async function getSubdomainBaseDomain(): Promise<string> {
   } catch {
     // Fallback to env/default
   }
-  subdomainBaseCache = { value: resolved, expiresAt: now + CACHE_TTL_MS };
+  subdomainBaseCache = { value: resolved, expiresAt: now + HOST_CACHE_TTL_MS };
   return resolved;
 }
 
@@ -519,7 +589,7 @@ async function resolveChurchIdBySubdomain(subdomain: string): Promise<string | n
     const q = await db.collection('published_sites').where('subdomain', '==', clean).limit(1).get();
     if (!q.empty) churchId = q.docs[0].id;
   }
-  hostCache.set(cacheKey, { value: churchId, expiresAt: now + CACHE_TTL_MS });
+  hostCache.set(cacheKey, { value: churchId, expiresAt: now + HOST_CACHE_TTL_MS });
   return churchId;
 }
 
@@ -530,18 +600,32 @@ async function resolveChurchIdByHost(hostname: string): Promise<string | null> {
 
   const snap = await db.collection('site_domains').doc(hostname).get();
   const churchId = snap.exists ? String(snap.data()?.churchId || '') || null : null;
-  hostCache.set(hostname, { value: churchId, expiresAt: now + CACHE_TTL_MS });
+  hostCache.set(hostname, { value: churchId, expiresAt: now + HOST_CACHE_TTL_MS });
   return churchId;
 }
 
 async function loadPublishedSnapshot(churchId: string): Promise<any | null> {
   const now = Date.now();
-  const hit = snapshotCache.get(churchId);
-  if (hit && hit.expiresAt > now) return hit.value;
+  const watcher = snapshotWatchers.get(churchId);
+  if (watcher) {
+    watcher.lastAccessedAt = now;
+    const hit = snapshotCache.get(churchId);
+    if (hit && hit.expiresAt > now) return hit.value;
+  } else {
+    const hit = snapshotCache.get(churchId);
+    if (hit && hit.expiresAt > now) {
+      ensureSnapshotWatcher(churchId);
+      return hit.value;
+    }
+  }
 
   const snap = await db.collection('published_sites').doc(churchId).get();
   const data = snap.exists ? snap.data() : null;
-  snapshotCache.set(churchId, { value: data, expiresAt: now + CACHE_TTL_MS });
+  snapshotCache.set(churchId, {
+    value: data,
+    expiresAt: now + SNAPSHOT_FALLBACK_TTL_MS,
+  });
+  ensureSnapshotWatcher(churchId);
   return data;
 }
 
@@ -1370,23 +1454,68 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
     case 'split_feature': {
       const imgs: string[] = Array.isArray(block.data?.images) ? block.data.images.filter(Boolean).slice(0, 4) : [];
       const storyVideo = getSsrBlockVideo(block);
+      const isEditorialBook = cv === 'hairline_editorial' || cv === 'swiss_rules';
+      const isMeadowBadge = cv === 'circular_rustic';
+      const firstSvc = snapshot.churchInfo?.serviceTimes?.[0];
+
+      if (isEditorialBook) {
+        const edMedia = storyVideo
+          ? storyVideo.mode === 'ambient'
+            ? `<div class="s-bg-host" style="aspect-ratio:16/9;background:#0f172a;border:1px solid var(--border)">${renderSsrAmbientVideo(storyVideo, false)}</div>`
+            : `<div style="overflow:hidden;border:1px solid var(--border)">${renderSsrPlayableVideo(storyVideo, block.heading || 'Welcome Story Video', false)}</div>`
+          : imgs.length > 0
+          ? `<div class="s-collage" style="gap:16px">
+              ${imgs
+                .slice(0, 2)
+                .map(
+                  (u, idx) =>
+                    `<div style="overflow:hidden;aspect-ratio:16/10"><img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(u))}" alt="${escapeHtml(block.heading || 'Church life')}" style="${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, u, idx))}" /></div>`
+                )
+                .join('')}
+            </div>`
+          : '';
+        return `
+          <div class="s-split-ed">
+            <div>${eyebrow}${heading}</div>
+            <div class="s-stack" style="gap:20px">
+              <p class="s-body" style="margin:0;font-size:1.05rem;line-height:1.7">${escapeHtml(block.data?.body || '').replace(/\n/g, '<br/>')}</p>
+              ${edMedia}
+              ${block.data?.cta?.label ? `<p style="margin:0"><a class="s-link-more" style="text-decoration:underline;text-underline-offset:4px" href="${escapeHtml(safeUrl(block.data.cta.href, basePrefix))}">${escapeHtml(block.data.cta.label)} &rarr;</a></p>` : ''}
+            </div>
+          </div>`;
+      }
+
+      const meadowBadgeHtml =
+        isMeadowBadge && firstSvc
+          ? `<div style="position:absolute;bottom:16px;left:16px;z-index:4;background:#fff;color:#0f172a;padding:10px 16px;border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,.2)"><div style="font-size:.66rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--primary)">${escapeHtml(firstSvc.day)}</div><div style="font-size:.78rem;font-weight:700">${escapeHtml(firstSvc.time)} &middot; ${escapeHtml(firstSvc.label)}</div></div>`
+          : '';
+
       const mediaSlot = storyVideo
         ? storyVideo.mode === 'ambient'
-          ? `<div class="s-bg-host" style="border-radius:var(--r-card);aspect-ratio:16/9;background:#0f172a;border:1px solid var(--border)">${renderSsrAmbientVideo(storyVideo, false)}</div>`
+          ? `<div class="s-bg-host" style="border-radius:var(--r-card);aspect-ratio:16/9;background:#0f172a;border:1px solid var(--border)">${renderSsrAmbientVideo(storyVideo, false)}${meadowBadgeHtml}</div>`
           : `<div style="border-radius:var(--r-card);overflow:hidden;border:1px solid var(--border)">${renderSsrPlayableVideo(storyVideo, block.heading || 'Welcome Story Video', false)}</div>`
-        : `<div class="${imgs.length >= 2 ? 's-collage' : ''}">
+        : imgs.length >= 2 && !isMeadowBadge
+        ? `<div class="s-collage">
             ${imgs
               .map(
                 (u, idx) =>
-                  `<div class="s-img-frame"><img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(u))}" alt="${escapeHtml(block.heading || 'Church life')}" style="${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, u, idx))}" /></div>`
+                  `<div class="s-img-frame" style="${idx === 0 ? 'transform:translateY(8px)' : ''}"><img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(u))}" alt="${escapeHtml(block.heading || 'Church life')}" style="${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, u, idx))}" /></div>`
               )
               .join('')}
+          </div>`
+        : `<div class="s-img-frame" style="position:relative;border:1px solid var(--border);background:var(--surface-alt)">
+            ${
+              imgs[0]
+                ? `<img class="s-img" loading="lazy" src="${escapeHtml(safeUrl(imgs[0]))}" alt="${escapeHtml(block.heading || 'Church life')}" style="${getSsrImageFocusCss(getSsrBlockImageFocus(block.data, imgs[0], 0))}" />`
+                : ''
+            }
+            ${meadowBadgeHtml}
           </div>`;
       return `
         <div class="s-grid-2">
           <div>
             ${eyebrow}${heading}
-            <p class="s-body">${escapeHtml(block.data?.body || '').replace(/\n/g, '<br/>')}</p>
+            <p class="s-body" style="white-space:pre-line">${escapeHtml(block.data?.body || '')}</p>
             ${block.data?.cta?.label ? `<p style="margin-top:24px"><a class="s-btn s-btn-outline" href="${escapeHtml(safeUrl(block.data.cta.href, basePrefix))}">${escapeHtml(block.data.cta.label)} &rarr;</a></p>` : ''}
           </div>
           ${mediaSlot}
@@ -1662,8 +1791,14 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       const colsPref = String(block.data?.columns || 'auto');
       const showImages = block.data?.showImages !== false;
       const imageRatio = String(block.data?.imageRatio || '4:3');
+      const rawMinPhotoSize = Number(block.data?.photoSize);
+      const minPhotoSize =
+        Number.isFinite(rawMinPhotoSize) && rawMinPhotoSize > 0
+          ? Math.max(140, Math.min(440, Math.round(rawMinPhotoSize)))
+          : 0;
       const alternateSides = block.data?.alternateSides !== false;
       const ratioCss = imageRatio === '16:9' ? '16/9' : imageRatio === '1:1' ? '1/1' : '4/3';
+      const minMediaFrameCss = minPhotoSize ? `height:${minPhotoSize}px;` : `aspect-ratio:${ratioCss};`;
       const viewAllHref = typeof block.data?.viewAllHref === 'string' ? block.data.viewAllHref.trim() : '';
 
       const headerHtml = viewAllHref
@@ -1696,7 +1831,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
       const renderCardHtml = (m: any) => {
         const hasPhoto = showImages && Boolean(m.imageUrl);
         return `<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">
-          ${hasPhoto ? `<div style="aspect-ratio:${ratioCss};overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+          ${hasPhoto ? `<div style="${minMediaFrameCss}overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
           <div style="padding:22px;display:flex;flex-direction:column;flex:1">
             ${m.ageGroup ? `<span class="s-badge" style="align-self:flex-start">${escapeHtml(m.ageGroup)}</span>` : ''}
             <h3 class="s-h3" style="font-family:var(--font-h)">${escapeHtml(m.name || '')}</h3>
@@ -1729,7 +1864,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 }
                 const flip = alternateSides && idx % 2 === 1;
                 return `<article class="s-min-alt-row${flip ? ' is-flip' : ''}">
-                  <div class="s-min-alt-media" style="aspect-ratio:${ratioCss}">
+                  <div class="s-min-alt-media" style="${minMediaFrameCss}">
                     <img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" />
                   </div>
                   <div class="s-min-alt-body">
@@ -1756,7 +1891,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
           ${
             lead
               ? `<article class="s-card s-min-spot${leadHasPhoto ? '' : ' is-no-media'}" style="padding:0;overflow:hidden;margin-bottom:24px">
-                  ${leadHasPhoto ? `<div style="aspect-ratio:${ratioCss};min-height:280px;overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(lead.imageUrl))}" alt="${escapeHtml(lead.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(lead.imageFocus)}" /></div>` : ''}
+                  ${leadHasPhoto ? `<div style="${minPhotoSize ? `height:${Math.min(520, Math.round(minPhotoSize * 1.15))}px;` : `aspect-ratio:${ratioCss};min-height:280px;`}overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(lead.imageUrl))}" alt="${escapeHtml(lead.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(lead.imageFocus)}" /></div>` : ''}
                   <div style="padding:32px;display:flex;flex-direction:column;justify-content:center">
                     ${lead.ageGroup ? `<span class="s-badge" style="align-self:flex-start;margin-bottom:10px">${escapeHtml(lead.ageGroup)}</span>` : ''}
                     <h3 class="s-h2" style="font-size:clamp(1.45rem,2.4vw,2rem);margin:0 0 10px">${escapeHtml(lead.name || '')}</h3>
@@ -1787,7 +1922,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                   ${
                     showImages
                       ? m.imageUrl
-                        ? `<div class="s-min-hcard-thumb"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>`
+                        ? `<div class="s-min-hcard-thumb"${minPhotoSize ? ` style="width:${Math.round(minPhotoSize * 0.65)}px;height:${Math.round(minPhotoSize * 0.65)}px;flex:0 0 ${Math.round(minPhotoSize * 0.65)}px"` : ''}><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>`
                         : `<div class="s-avatar s-avatar-init">${escapeHtml(initials || 'M')}</div>`
                       : ''
                   }
@@ -1814,7 +1949,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 (m: any, i: number) => `<div class="s-min-ed-row">
                   <div style="display:flex;align-items:flex-start;gap:12px">
                     <span style="font-size:.78rem;font-weight:700;color:var(--sec-eyebrow,var(--primary));padding-top:4px">${String(i + 1).padStart(2, '0')}</span>
-                    ${showImages && m.imageUrl ? `<div style="width:64px;height:48px;border-radius:8px;overflow:hidden;flex-shrink:0"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+                    ${showImages && m.imageUrl ? `<div style="width:${minPhotoSize ? Math.round(minPhotoSize * 0.45) : 64}px;height:${minPhotoSize ? Math.round(minPhotoSize * 0.34) : 48}px;border-radius:8px;overflow:hidden;flex-shrink:0"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
                     <div>
                       <h3 class="s-h3" style="margin:0;font-family:var(--font-h)">${escapeHtml(m.name || '')}</h3>
                       ${m.ageGroup ? `<div style="font-size:.72rem;font-weight:700;text-transform:uppercase;color:var(--sec-eyebrow,var(--primary));margin-top:2px">${escapeHtml(m.ageGroup)}</div>` : ''}
@@ -1859,7 +1994,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 return `<div role="tabpanel" aria-labelledby="${escapeHtml(tabsId)}-tab-${idx}" data-s-panel-idx="${idx}" ${idx === 0 ? 'tabindex="0"' : 'hidden="until-found"'}>
                   <div style="padding-top:22px">
                     <article class="s-card s-min-spot${hasPhoto ? '' : ' is-no-media'}" style="padding:0;overflow:hidden">
-                      ${hasPhoto ? `<div style="aspect-ratio:${ratioCss};min-height:280px;overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+                      ${hasPhoto ? `<div style="${minPhotoSize ? `height:${Math.min(500, Math.round(minPhotoSize * 1.15))}px;` : `aspect-ratio:${ratioCss};min-height:280px;`}overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
                       <div style="padding:32px;display:flex;flex-direction:column;justify-content:center">
                         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
                           <span class="s-role" style="margin:0">${String(idx + 1).padStart(2, '0')} / ${String(items.length).padStart(2, '0')}</span>
@@ -1911,7 +2046,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             ${items
               .map(
                 (m: any) =>
-                  `<article class="s-card" style="display:flex;gap:18px;align-items:flex-start">${showImages ? (m.imageUrl ? `<div class="s-avatar" style="overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init">${escapeHtml(String(m.name || 'M').slice(0, 2).toUpperCase())}</div>`) : ''}<div>${m.ageGroup ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.ageGroup)}</div>` : ''}<h3 class="s-h3" style="margin-top:0">${escapeHtml(m.name)}</h3>${m.schedule ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.schedule)}</div>` : ''}<p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p>${renderCtaHtml(m, 'link')}</div></article>`
+                  `<article class="s-card" style="display:flex;gap:18px;align-items:flex-start">${showImages ? (m.imageUrl ? `<div class="s-avatar" style="overflow:hidden${minPhotoSize ? `;width:${Math.min(160, Math.round(minPhotoSize * 0.45))}px;height:${Math.min(160, Math.round(minPhotoSize * 0.45))}px` : ''}"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init"${minPhotoSize ? ` style="width:${Math.min(160, Math.round(minPhotoSize * 0.45))}px;height:${Math.min(160, Math.round(minPhotoSize * 0.45))}px"` : ''}>${escapeHtml(String(m.name || 'M').slice(0, 2).toUpperCase())}</div>`) : ''}<div>${m.ageGroup ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.ageGroup)}</div>` : ''}<h3 class="s-h3" style="margin-top:0">${escapeHtml(m.name)}</h3>${m.schedule ? `<div class="s-role" style="margin-top:0">${escapeHtml(m.schedule)}</div>` : ''}<p class="s-muted" style="margin:0">${escapeHtml(m.description || '')}</p>${renderCtaHtml(m, 'link')}</div></article>`
               )
               .join('')}
           </div>`;
@@ -1921,6 +2056,12 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
 
     case 'staff_grid': {
       const items = Array.isArray(block.data?.items) ? block.data.items : [];
+      const rawStaffSize = Number(block.data?.photoSize);
+      const staffPhotoSize =
+        Number.isFinite(rawStaffSize) && rawStaffSize > 0
+          ? Math.max(48, Math.min(144, Math.round(rawStaffSize)))
+          : 0;
+      const staffSizeCss = staffPhotoSize ? `width:${staffPhotoSize}px;height:${staffPhotoSize}px;` : '';
       return `
         ${eyebrow}${heading}${sub}
         <div class="s-grid-3">
@@ -1933,7 +2074,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
                 .join('');
               return `
                 <article class="s-card" style="display:flex;gap:16px;align-items:flex-start">
-                  ${p.imageUrl ? `<div class="s-avatar" style="overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(p.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init">${escapeHtml(initials)}</div>`}
+                  ${p.imageUrl ? `<div class="s-avatar" style="overflow:hidden;${staffSizeCss}"><img loading="lazy" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(p.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init"${staffSizeCss ? ` style="${staffSizeCss}"` : ''}>${escapeHtml(initials)}</div>`}
                   <div>
                     <h3 class="s-h3" style="margin:0">${escapeHtml(p.name)}</h3>
                     <div class="s-role">${escapeHtml(p.role || '')}</div>
@@ -2567,6 +2708,29 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
 
     case 'next_steps': {
       const steps: any[] = Array.isArray(block.data?.steps) ? block.data.steps : [];
+      const isRowStyle = cv === 'hairline_editorial' || cv === 'swiss_rules';
+      const isDarkCard = cv === 'contrast_dark';
+      if (isRowStyle) {
+        return `
+          ${eyebrow}${heading}${sub}
+          <div style="margin-top:24px;border-top:1px solid var(--border)">
+            ${steps
+              .map(
+                (st: any, idx: number) => `
+              <div class="s-min-ed-row" style="align-items:center">
+                <div style="display:flex;align-items:baseline;gap:12px">
+                  <span style="font-size:.78rem;font-weight:700;color:var(--sec-eyebrow,var(--primary))">${escapeHtml(st.stepNumber || `0${idx + 1}`)}</span>
+                  <h3 class="s-h3" style="margin:0;font-size:1.35rem;font-family:var(--font-h)">${escapeHtml(st.title || '')}</h3>
+                </div>
+                <p class="s-muted" style="margin:0">${escapeHtml(st.description || '')}</p>
+                <div class="s-min-ed-meta">
+                  ${st.ctaLabel ? `<a class="s-link-more" href="${escapeHtml(safeUrl(st.ctaHref || '/visit', basePrefix))}">${escapeHtml(st.ctaLabel)} &rarr;</a>` : ''}
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>`;
+      }
       return `
         ${eyebrow}${heading}${sub}
         <div class="s-grid-3" style="margin-top:24px">
@@ -2574,7 +2738,11 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
             .map(
               (st: any, idx: number) => `
             <article class="s-card" style="display:flex;flex-direction:column">
-              <span class="s-eyebrow" style="margin-bottom:8px">Step ${escapeHtml(st.stepNumber || `0${idx + 1}`)}</span>
+              ${
+                isDarkCard
+                  ? `<span style="font-family:var(--font-h);font-size:2.2rem;font-weight:800;line-height:1;color:var(--accent);margin-bottom:10px">${escapeHtml(st.stepNumber || `0${idx + 1}`)}</span>`
+                  : `<span class="s-eyebrow" style="margin-bottom:8px">Step ${escapeHtml(st.stepNumber || `0${idx + 1}`)}</span>`
+              }
               <h3 class="s-h3" style="margin-top:0;font-size:1.2rem">${escapeHtml(st.title || '')}</h3>
               <p class="s-muted" style="flex:1;margin:6px 0 18px">${escapeHtml(st.description || '')}</p>
               ${st.ctaLabel ? `<a class="s-link-more" href="${escapeHtml(safeUrl(st.ctaHref || '/visit', basePrefix))}">${escapeHtml(st.ctaLabel)} &rarr;</a>` : ''}
@@ -2787,10 +2955,21 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = ''): string {
         block.type !== 'tool_livestream_banner' &&
         block.type !== 'tool_youtube_live' &&
         block.type !== 'tool_newsletter';
+      const outerViewAllHref =
+        (block.type === 'tool_events' || block.type === 'tool_registrations') &&
+        typeof block.data?.viewAllHref === 'string' &&
+        block.data.viewAllHref.trim()
+          ? block.data.viewAllHref.trim()
+          : '';
+      const outerHeadingHtml = !showOuterHeading
+        ? ''
+        : outerViewAllHref
+        ? `<div class="s-head-row"><div>${eyebrow}${heading}${sub}</div><a class="s-link-more" href="${escapeHtml(safeUrl(outerViewAllHref, basePrefix))}">View all &rarr;</a></div>`
+        : `${eyebrow}${heading}${sub}`;
       const isAutoHideLive =
         block.type === 'tool_youtube_live' && (block.data?.offlineBehavior ?? 'hide') === 'hide';
       return `
-        ${showOuterHeading ? `${eyebrow}${heading}${sub}` : ''}
+        ${outerHeadingHtml}
         <div
           class="barnabas-live-tool"
           data-tool-type="${escapeHtml(block.type)}"
@@ -2882,6 +3061,9 @@ function renderSsrHeaderHtml(
       (snapshot.churchInfo?.givingUrl
         ? { id: 'give', label: 'Give', href: snapshot.churchInfo.givingUrl, isExternal: true, isCta: true }
         : null);
+  const showCtaHeart = Boolean(
+    giveLink && /\b(give|giving|donat|generos|tithe)/i.test(String(giveLink.label || ''))
+  );
 
   const drawerHtml = `
     <div id="s-mobile-drawer" class="s-mobile-drawer${hv === 'transparent_overlay' ? ' is-forest' : hv === 'floating_pill' || hv === 'frosted_overlay_pill' ? ' is-light' : ''}" hidden>
@@ -2948,7 +3130,7 @@ function renderSsrHeaderHtml(
           <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${brandMark}</a>
           <nav class="s-nav s-nav-upper" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
           <div class="s-hdr-actions">
-            ${giveLink ? `<a class="s-hdr-give" ${giveBtnAttr}>&#9829; ${escapeHtml(giveLink.label)}</a>` : ''}
+            ${giveLink ? `<a class="s-hdr-give" ${giveBtnAttr}>${showCtaHeart ? '&#9829; ' : ''}${escapeHtml(giveLink.label)}</a>` : ''}
             <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
           </div>
         </div>
@@ -2967,7 +3149,7 @@ function renderSsrHeaderHtml(
           <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${parishLogo}</a>
           <nav class="s-nav" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
           <div class="s-hdr-actions">
-            ${giveLink ? `<a class="s-hdr-give" ${giveBtnAttr}>&#9829; ${escapeHtml(giveLink.label)}</a>` : ''}
+            ${giveLink ? `<a class="s-hdr-give" ${giveBtnAttr}>${showCtaHeart ? '&#9829; ' : ''}${escapeHtml(giveLink.label)}</a>` : ''}
             <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
           </div>
         </div>
@@ -3036,7 +3218,7 @@ function renderSsrHeaderHtml(
         <div class="s-hdr-actions">
           ${
             giveLink
-              ? `<a class="s-hdr-give" style="${isSolidBrand ? 'background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.32)' : ''}" ${giveBtnAttr}>${isCitylight ? '' : '&#9829; '}${escapeHtml(giveLink.label)}</a>`
+              ? `<a class="s-hdr-give" style="${isSolidBrand ? 'background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.32)' : ''}" ${giveBtnAttr}>${!isCitylight && showCtaHeart ? '&#9829; ' : ''}${escapeHtml(giveLink.label)}</a>`
               : ''
           }
           <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn">&#9776; Menu</button>
@@ -3085,6 +3267,15 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   const isFullBleedHeroTheme = t.fullBleedHero === '1';
   const isDarkSermonBandTheme = t.darkSermonBand === '1';
 
+  const faviconUrl = snapshot.brand?.faviconUrl ? safeUrl(snapshot.brand.faviconUrl) : '';
+  const safeCssFont = (raw?: string, fallback?: string) => {
+    const clean = typeof raw === 'string' ? raw.replace(/[;{}<>]/g, '').trim() : '';
+    return clean || fallback || 'system-ui, sans-serif';
+  };
+  const resolvedHeadingFont = safeCssFont(snapshot.brand?.headingFont, t.headingFont);
+  const resolvedBodyFont = safeCssFont(snapshot.brand?.bodyFont, t.bodyFont);
+  const resolvedAccentFont = safeCssFont(t.accentFont, resolvedHeadingFont);
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -3093,6 +3284,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <link rel="canonical" href="${escapeHtml(canonical)}" />
+  ${faviconUrl && faviconUrl !== '#' ? `<link rel="icon" href="${escapeHtml(faviconUrl)}" />` : ''}
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
@@ -3110,7 +3302,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
       --ann-bg:${c.annBg}; --ann-fg:${c.annFg};
       --header-bg:${c.headerBg}; --header-fg:${c.headerFg};
       --footer-bg:${c.footerBg}; --footer-fg:${c.footerFg};
-      --font-h:${t.headingFont}; --font-b:${t.bodyFont}; --font-accent:${t.accentFont || t.headingFont};
+      --font-h:${resolvedHeadingFont}; --font-b:${resolvedBodyFont}; --font-accent:${resolvedAccentFont};
       --h-transform:${t.headingTransform}; --r-card:${c.rCard}; --r-btn:${c.rBtn};
     }
     .s-shell{position:relative}
@@ -3213,11 +3405,19 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-btn{display:inline-flex;align-items:center;gap:8px;padding:12px 26px;border-radius:var(--r-btn);font-weight:700;font-size:.9rem;text-decoration:none;border:0;cursor:pointer}
     .s-btn-primary{background:var(--primary);color:var(--primary-fg)}
     .s-btn-outline-light{border:2px solid rgba(255,255,255,.85);color:#fff}
-    .s-btn-outline{border:2px solid var(--primary);color:var(--primary)}
+    .s-btn-outline{border:2px solid var(--sec-eyebrow,var(--primary));color:var(--sec-eyebrow,var(--primary))}
     .s-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:28px;color:var(--text);--sec-fg:var(--text);--sec-muted:var(--muted);--sec-eyebrow:${t.cardVariant === 'contrast_dark' ? 'var(--accent)' : 'var(--primary)'}}
-    .s-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px;align-items:center}
-    .s-grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:24px}
-    .s-grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px}
+    .s-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;align-items:center}
+    .s-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+    .s-grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+    .s-cols-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+    .s-cols-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+    .s-cols-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+    .s-footer-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px}
+    .s-split-ed{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:32px;padding-top:24px;border-top:1px solid var(--border)}
+    .s-social-pill{display:inline-flex;align-items:center;padding:5px 11px;border-radius:6px;background:rgba(255,255,255,.12);color:inherit;font-size:.76rem;font-weight:600;text-decoration:none}
+    .s-social-pill:hover{background:rgba(255,255,255,.22)}
+    .s-clamp-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
     .s-collage{display:grid;grid-template-columns:1fr 1fr;gap:12px}
     .s-img-frame{overflow:hidden;border-radius:var(--r-card);aspect-ratio:4/3}
     .s-img{width:100%;height:100%;object-fit:cover;display:block}
@@ -3343,8 +3543,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-photo-tile img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s ease}
     .s-photo-tile:hover img:not([data-zoomed="1"]){transform:scale(1.05)}
     .s-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--border);border-left:1px solid var(--border)}
-    .s-ev-list-media{flex:0 0 320px;min-height:180px;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden}
-    @media (max-width:640px){.s-ev-list-media{flex:1 1 100%;min-height:0}}
+    .s-ev-list-media{flex:0 0 var(--ev-media-size,320px);min-height:var(--ev-media-h,180px);background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden}
+    @media (max-width:640px){.s-ev-list-media{flex:1 1 100%;min-height:0;height:var(--ev-media-mob-h,auto)}}
     .s-cal-cell{min-height:84px;padding:6px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface);text-align:left;vertical-align:top;cursor:pointer;display:flex;flex-direction:column;gap:3px;font-family:inherit;color:var(--text)}
     .s-cal-cell.is-sel{background:var(--surface-alt)}
     .s-cal-pill{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.66rem;font-weight:700;padding:2px 5px;border-radius:4px;background:var(--primary);color:#fff}
@@ -3371,10 +3571,10 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-ytlive-split{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);align-items:stretch}
     .s-ytlive-viewers{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface-alt);font-size:.76rem;font-weight:700;color:var(--text)}
     .s-input{width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:.9rem}
-    @media (max-width:960px){.s-min-cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
-    @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row{grid-template-columns:1fr}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2{grid-template-columns:1fr}}
+    @media (max-width:960px){.s-min-cols-4,.s-cols-4,.s-grid-4,.s-footer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.s-cols-3,.s-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}.s-split-ed{grid-template-columns:1fr}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
+    @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-grid-2{grid-template-columns:1fr}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
     @media (max-width:720px){.s-nav{display:none}.s-menu-btn{display:inline-flex;align-items:center;gap:6px}.s-cal-cell{min-height:60px}.s-hdr-give-outline{display:none}}
-    @media (max-width:640px){.s-ns-stamp,.s-cl-sun{display:none}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;aspect-ratio:4/3}}
+    @media (max-width:640px){.s-ns-stamp,.s-cl-sun{display:none}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;aspect-ratio:4/3}.s-cols-3,.s-cols-4,.s-grid-3,.s-grid-4,.s-footer-grid{grid-template-columns:1fr}}
   </style>
   ${snapshot.customCode?.headHtml ? String(snapshot.customCode.headHtml).slice(0, 50000) : ''}
 </head>
@@ -3432,11 +3632,15 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   </div>
 
   <footer class="s-footer">
-    <div class="s-wrap s-grid-3">
+    <div class="s-wrap s-footer-grid">
       <div>
-        <h3 class="s-h3" style="margin-top:0">${escapeHtml(snapshot.brand?.churchName)}</h3>
-        <p style="opacity:.8;font-size:.88rem">${escapeHtml([addr.street, [addr.city, addr.state].filter(Boolean).join(', '), addr.zip].filter(Boolean).join(' · '))}</p>
-        ${snapshot.churchInfo?.phone ? `<p style="opacity:.8;font-size:.88rem">${escapeHtml(snapshot.churchInfo.phone)}</p>` : ''}
+        ${
+          snapshot.brand?.logoUrl
+            ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(snapshot.brand?.churchName)}" style="height:40px;max-width:160px;object-fit:contain;display:block;margin-bottom:12px" />`
+            : `<h3 class="s-h3" style="margin-top:0;font-family:var(--font-h);font-size:1.25rem">${escapeHtml(snapshot.brand?.churchName)}</h3>`
+        }
+        ${[addr.street, [addr.city, addr.state].filter(Boolean).join(', '), addr.zip].filter(Boolean).length ? `<p style="opacity:.8;font-size:.84rem;margin:6px 0">${escapeHtml([addr.street, [addr.city, addr.state].filter(Boolean).join(', '), addr.zip].filter(Boolean).join(' · '))}</p>` : ''}
+        ${snapshot.churchInfo?.phone ? `<p style="opacity:.8;font-size:.84rem;margin:6px 0">${escapeHtml(snapshot.churchInfo.phone)}</p>` : ''}
       </div>
       ${(snapshot.footerColumns || [])
         .map(
@@ -3454,9 +3658,31 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         </div>`
         )
         .join('')}
+      <div>
+        <h4 style="font-size:.75rem;text-transform:uppercase;letter-spacing:.14em;opacity:.6;margin:0 0 12px">Join Us</h4>
+        <div class="s-stack" style="gap:6px;font-size:.82rem;opacity:.85">
+          ${(Array.isArray(snapshot.churchInfo?.serviceTimes) ? snapshot.churchInfo.serviceTimes : [])
+            .map(
+              (svc: any) =>
+                `<div><strong>${escapeHtml(svc.day)}:</strong> ${escapeHtml(svc.time)}${svc.label ? ` &mdash; ${escapeHtml(svc.label)}` : ''}</div>`
+            )
+            .join('')}
+        </div>
+        ${
+          snapshot.churchInfo?.socialLinks?.facebook ||
+          snapshot.churchInfo?.socialLinks?.instagram ||
+          snapshot.churchInfo?.socialLinks?.youtube
+            ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px">
+                ${snapshot.churchInfo.socialLinks.facebook ? `<a class="s-social-pill" href="${escapeHtml(safeUrl(snapshot.churchInfo.socialLinks.facebook))}" target="_blank" rel="noopener noreferrer">Facebook</a>` : ''}
+                ${snapshot.churchInfo.socialLinks.instagram ? `<a class="s-social-pill" href="${escapeHtml(safeUrl(snapshot.churchInfo.socialLinks.instagram))}" target="_blank" rel="noopener noreferrer">Instagram</a>` : ''}
+                ${snapshot.churchInfo.socialLinks.youtube ? `<a class="s-social-pill" href="${escapeHtml(safeUrl(snapshot.churchInfo.socialLinks.youtube))}" target="_blank" rel="noopener noreferrer">YouTube</a>` : ''}
+              </div>`
+            : ''
+        }
+      </div>
     </div>
     <div class="s-wrap" style="margin-top:36px;padding-top:20px;border-top:1px solid rgba(255,255,255,.12);font-size:.8rem;opacity:.65;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px">
-      <span>&copy; ${new Date().getFullYear()} ${escapeHtml(snapshot.brand?.churchName)}</span>
+      <span>&copy; ${new Date().getFullYear()} ${escapeHtml(snapshot.brand?.churchName)}. All rights reserved.</span>
       <span>Powered by Barnabas Church Studio</span>
     </div>
   </footer>
@@ -3473,6 +3699,19 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           if (fw.formId) {
             const formEmbedUrl = `${BARNABAS_API_ORIGIN}/form/${encodeURIComponent(snapshot.churchId)}/${encodeURIComponent(fw.formId)}?embedded=true`;
             return `<button type="button" class="s-float" style="border:0;cursor:pointer;${posStyle}${sizeStyle}" title="${titleAttr}" aria-label="${titleAttr}" data-embed-modal-url="${escapeHtml(formEmbedUrl)}" data-embed-modal-title="${titleAttr}">${inner}</button>`;
+          }
+          const quickLinks = Array.isArray(fw.quickLinks)
+            ? fw.quickLinks
+                .filter((q: any) => q && q.label && q.href)
+                .map((q: any) => ({
+                  label: String(q.label),
+                  href: safeUrl(q.href, basePrefix),
+                  description: q.description ? String(q.description) : '',
+                  isExternal: /^https?:\/\//i.test(String(q.href || '')),
+                }))
+            : [];
+          if (quickLinks.length > 0) {
+            return `<button type="button" class="s-float" style="border:0;cursor:pointer;${posStyle}${sizeStyle}" title="${titleAttr}" aria-label="${titleAttr}" data-quick-links="${escapeHtml(JSON.stringify(quickLinks))}" data-quick-links-title="${titleAttr}">${inner}</button>`;
           }
           return `<a class="s-float" style="${posStyle}${sizeStyle}" title="${titleAttr}" aria-label="${titleAttr}" href="${escapeHtml(safeUrl(fw.fallbackHref || '/visit', basePrefix))}">${inner}</a>`;
         })()
@@ -3832,6 +4071,43 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           window.__barnabasOpenModal(mBtn.getAttribute('data-embed-modal-title') || '', mBtn.getAttribute('data-embed-modal-url') || '', false);
           return;
         }
+        var qlBtn = e.target.closest('[data-quick-links]');
+        if (qlBtn && embedDlg && embedBody) {
+          try {
+            var qLinks = JSON.parse(qlBtn.getAttribute('data-quick-links') || '[]');
+            embedTitle.textContent = qlBtn.getAttribute('data-quick-links-title') || 'Take a Next Step';
+            embedBody.innerHTML = '';
+            embedBody.style.background = 'var(--surface)';
+            var wrap = document.createElement('div');
+            wrap.style.cssText = 'padding:20px;display:grid;gap:10px';
+            qLinks.forEach(function(q){
+              var a = document.createElement('a');
+              a.href = q.href || '/';
+              if (q.isExternal) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+              a.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-radius:12px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);text-decoration:none';
+              var left = document.createElement('span');
+              var lbl = document.createElement('strong');
+              lbl.textContent = q.label || '';
+              lbl.style.cssText = 'display:block;font-size:.92rem';
+              left.appendChild(lbl);
+              if (q.description) {
+                var desc = document.createElement('small');
+                desc.textContent = q.description;
+                desc.style.cssText = 'display:block;font-size:.78rem;color:var(--muted);margin-top:2px';
+                left.appendChild(desc);
+              }
+              var arrow = document.createElement('span');
+              arrow.textContent = '→';
+              arrow.style.cssText = 'color:var(--primary);font-weight:800';
+              a.appendChild(left);
+              a.appendChild(arrow);
+              wrap.appendChild(a);
+            });
+            embedBody.appendChild(wrap);
+            if (!embedDlg.open && embedDlg.showModal) embedDlg.showModal();
+          } catch(err){}
+          return;
+        }
         var inlineVidBtn = e.target.closest('[data-embed-inline-src]');
         if (inlineVidBtn) {
           var vBox = inlineVidBtn.closest('[data-embed-inline-box]');
@@ -3977,11 +4253,11 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         return cands[0]||null;
       }
 
-      function gridStyle(cols){
+      function gridClass(cols){
         var c = String(cols || '3');
-        if (c === '2') return 'display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px';
-        if (c === '4') return 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px';
-        return 'display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:24px';
+        if (c === '2') return 's-cols-2';
+        if (c === '4') return 's-cols-4';
+        return 's-cols-3';
       }
       function focusCss(raw, legacyPos){
         var defY = legacyPos === 'top' ? 15 : legacyPos === 'bottom' ? 85 : 50;
@@ -4057,9 +4333,13 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var calCur = new Date(); calCur = new Date(calCur.getFullYear(), calCur.getMonth(), 1);
               var selCalDay = '';
               var isAutoRatio = cfg.imageRatio === 'auto';
-              var ratioStyle = isAutoRatio ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;');
+              var rawEvPs = Number(cfg.photoSize);
+              var evPhotoSize = isFinite(rawEvPs) && rawEvPs > 0 ? Math.max(120, Math.min(420, Math.round(rawEvPs))) : 0;
+              var useAutoEvImg = isAutoRatio && !evPhotoSize;
+              var ratioStyle = evPhotoSize ? ('height:'+evPhotoSize+'px;') : (isAutoRatio ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;'));
               var evImgFit = cfg.imageFit === 'cover' ? 'cover' : 'contain';
-              var evImgStyle = isAutoRatio ? 'width:100%;height:auto;display:block' : ('width:100%;height:100%;object-fit:'+evImgFit+';display:block');
+              var evImgStyle = useAutoEvImg ? 'width:100%;height:auto;display:block' : ('width:100%;height:100%;object-fit:'+evImgFit+';display:block');
+              var evListMediaStyle = evPhotoSize ? ('--ev-media-size:'+evPhotoSize+'px;--ev-media-h:'+Math.round(evPhotoSize*0.68)+'px;--ev-media-mob-h:'+Math.round(evPhotoSize*0.68)+'px') : '';
               var rawMax = Number(cfg.maxItems == null ? 6 : cfg.maxItems);
               var maxN = isFinite(rawMax) && rawMax > 0 ? rawMax : 0;
               var showFilters = Boolean(cfg.showSearch || cfg.showFilters);
@@ -4102,7 +4382,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   var fev = base.find(function(x){return x.featured;}) || base[0];
                   var fdt = fmtDt(fev.startsAt||fev.starts_at||fev.date), fimg = getImg(fev), flnk = getLink(fev);
                   html += '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;margin-bottom:24px;align-items:stretch">' +
-                    (fimg ? '<div style="min-height:200px;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden"><img src="'+esc(safeHref(fimg))+'" alt="'+esc(fev.name||'')+'" style="'+evImgStyle+'" /></div>' : '') +
+                    (fimg ? '<div style="'+(evPhotoSize ? ('height:'+evPhotoSize+'px;') : 'min-height:200px;')+'background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden"><img src="'+esc(safeHref(fimg))+'" alt="'+esc(fev.name||'')+'" style="'+evImgStyle+'" /></div>' : '') +
                     '<div style="padding:24px"><span class="s-badge">Featured Event</span><h3 class="s-h3" style="font-size:1.35rem;margin:8px 0 4px">'+esc(fev.name||fev.title)+'</h3><p class="s-role" style="margin:0 0 10px">'+esc(fdt.full)+(fdt.t?' · '+esc(fdt.t):'')+(fev.location?' · '+esc(fev.location):'')+'</p>' +
                     (flnk!=='#' ? '<a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(flnk)+'">'+esc(cfg.ctaText||'Register')+' &#8599;</a>' : '') +
                     '</div></article>';
@@ -4173,7 +4453,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   html += '<div class="s-stack">' + items.map(function(ev){
                     var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-wrap:wrap">' +
-                      (img ? '<div class="s-ev-list-media"><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="'+evImgStyle+'" /></div>' : '') +
+                      (img ? '<div class="s-ev-list-media"'+(evListMediaStyle ? ' style="'+evListMediaStyle+'"' : '')+'><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="'+evImgStyle+'" /></div>' : '') +
                       '<div style="flex:1;min-width:240px;padding:20px;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div><h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title)+'</h3>' +
                       (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:2px 0 8px">&#128205; '+esc(ev.location)+'</p>' : '') +
                       (ev.description ? '<p class="s-muted" style="font-size:.88rem;margin:0 0 12px">'+esc(String(ev.description).replace(/<[^>]+>/g,'').slice(0,180))+'</p>' : '') +
@@ -4181,11 +4461,11 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                       '</div></article>';
                   }).join('') + '</div>';
                 } else if (activeLayout === 'poster') {
-                  html += '<div style="'+gridStyle(cfg.gridCols)+'">' + items.map(function(ev){
+                  html += '<div class="'+gridClass(cfg.gridCols)+'">' + items.map(function(ev){
                     var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
                     var pillStyle = cfg.posterCtaAccent ? 'background:var(--primary);color:#fff' : 'background:rgba(255,255,255,.95);color:#0f172a';
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
-                      '<div style="position:relative;width:100%;'+(isAutoRatio?'min-height:160px;':ratioStyle)+'background:'+(img?'var(--surface-alt)':'linear-gradient(135deg,var(--primary),#1e293b)')+';display:flex;align-items:center;justify-content:center;overflow:hidden">' +
+                      '<div style="position:relative;width:100%;'+(useAutoEvImg?'min-height:160px;':ratioStyle)+'background:'+(img?'var(--surface-alt)':'linear-gradient(135deg,var(--primary),#1e293b)')+';display:flex;align-items:center;justify-content:center;overflow:hidden">' +
                         (img ? '<img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="'+evImgStyle+'" />' : '') +
                         '<span style="position:absolute;top:12px;left:12px;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.95);color:#0f172a;font-size:.74rem;font-weight:800">'+esc(f.full)+'</span>' +
                         (lnk!=='#' ? '<a target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'" style="position:absolute;top:12px;right:12px;padding:4px 12px;border-radius:999px;font-size:.74rem;font-weight:800;text-decoration:none;'+pillStyle+'">'+esc(cfg.posterCtaText||'Register')+'</a>' : '') +
@@ -4209,14 +4489,17 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                         (cfg.showAction!==false && lnk!=='#' ? '<a class="s-btn s-btn-primary" style="padding:8px 16px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+'</a>' : '') + '</div>';
                     }).join('') + '</div>';
                 } else {
-                  html += '<div style="'+gridStyle(cfg.gridCols)+'">' + items.map(function(ev){
+                  html += '<div class="'+gridClass(cfg.gridCols)+'">' + items.map(function(ev){
                     var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
+                    var descTxt = ev.description ? String(ev.description).replace(/<[^>]+>/g,'').trim().slice(0,180) : '';
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
                       (img ? '<div style="width:100%;'+ratioStyle+'background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden"><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Event')+'" style="'+evImgStyle+'" /></div>' : '') +
-                      '<div style="padding:20px;flex:1;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div>' +
+                      '<div style="padding:20px;flex:1;display:flex;flex-direction:column">' +
+                      (cfg.showTime !== false ? '<div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div>' : '') +
                       '<h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title||'Event')+'</h3>' +
-                      (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:4px 0 12px">'+esc(ev.location)+'</p>' : '') +
-                      (lnk!=='#' ? '<div style="margin-top:auto;padding-top:8px"><a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+'</a></div>' : '') +
+                      (cfg.showLocation !== false && ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:4px 0 8px">&#128205; '+esc(ev.location)+'</p>' : '') +
+                      (descTxt ? '<p class="s-muted s-clamp-2" style="font-size:.88rem;margin:0 0 12px">'+esc(descTxt)+'</p>' : '') +
+                      (lnk!=='#' ? '<div style="margin-top:auto;padding-top:8px"><a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'">'+esc(cfg.ctaText||'Details')+' &#8599;</a></div>' : '') +
                       '</div></article>';
                   }).join('') + '</div>';
                 }
@@ -4272,24 +4555,28 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
 
             var featFit = cfg.imageFit === 'cover' ? 'cover' : 'contain';
             var featAuto = cfg.imageRatio === 'auto';
-            var featImgStyle = featAuto ? 'width:100%;height:auto;display:block' : ('width:100%;height:100%;object-fit:'+featFit+';display:block');
+            var rawFeatPs = Number(cfg.photoSize);
+            var featPhotoSize = isFinite(rawFeatPs) && rawFeatPs > 0 ? Math.max(140, Math.min(460, Math.round(rawFeatPs))) : 0;
+            var featUseAutoImg = featAuto && !featPhotoSize;
+            var featImgStyle = featUseAutoImg ? 'width:100%;height:auto;display:block' : ('width:100%;height:100%;object-fit:'+featFit+';display:block');
             if (st === 'hero') {
-              el.innerHTML = '<article style="position:relative;overflow:hidden;border-radius:var(--r-card);min-height:360px;display:flex;align-items:flex-end;padding:36px;color:#fff;background:'+(img?'linear-gradient(to top,rgba(15,23,42,.92),rgba(15,23,42,.35)),url('+esc(safeHref(img))+') center/cover':'linear-gradient(135deg,var(--primary),#0f172a)')+'">' +
+              el.innerHTML = '<article style="position:relative;overflow:hidden;border-radius:var(--r-card);min-height:'+(featPhotoSize ? Math.max(260, featPhotoSize + 120) : 360)+'px;display:flex;align-items:flex-end;padding:36px;color:#fff;background:'+(img?'linear-gradient(to top,rgba(15,23,42,.92),rgba(15,23,42,.35)),url('+esc(safeHref(img))+') center/cover':'linear-gradient(135deg,var(--primary),#0f172a)')+'">' +
                 '<div style="max-width:640px"><span class="s-pill">Featured Event</span><h3 class="s-h1" style="font-size:clamp(1.8rem,4vw,2.8rem);margin:6px 0 10px">'+esc(ev.name||ev.title)+'</h3>' +
                 (dateStr ? '<p style="margin:0 0 8px;opacity:.92;font-weight:700">'+esc(dateStr)+'</p>' : '') +
                 (showLoc && ev.location ? '<p style="margin:0 0 14px;opacity:.85">&#128205; '+esc(ev.location)+'</p>' : '') +
                 '<div class="s-feat-cd" style="margin-bottom:18px"></div>' +
                 (link!=='#' ? '<a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') + '</div></article>';
             } else if (st === 'compact') {
+              var compactThumbW = featPhotoSize ? Math.round(featPhotoSize * 0.55) : 96;
               el.innerHTML = '<article class="s-card" style="padding:18px 22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">' +
                 '<div style="display:flex;align-items:center;gap:14px">' +
-                  (img ? '<div style="width:96px;aspect-ratio:16/9;border-radius:10px;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0"><img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:100%;height:100%;object-fit:'+featFit+';display:block" /></div>' : '') +
+                  (img ? '<div style="width:'+compactThumbW+'px;aspect-ratio:16/9;border-radius:10px;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0"><img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:100%;height:100%;object-fit:'+featFit+';display:block" /></div>' : '') +
                   '<div><div class="s-eyebrow" style="margin-bottom:2px">Featured'+(dateStr?' · '+esc(dateStr):'')+'</div><strong style="font-size:1.05rem">'+esc(ev.name||ev.title)+'</strong>'+(showLoc&&ev.location?'<div class="s-muted" style="font-size:.82rem">&#128205; '+esc(ev.location)+'</div>':'')+'</div></div>' +
                 (link!=='#' ? '<a class="s-btn s-btn-primary" style="padding:10px 18px;font-size:.85rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') + '</article>';
             } else {
-              var featRatio = featAuto ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;');
+              var featRatio = featPhotoSize ? ('height:'+featPhotoSize+'px;') : (featAuto ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;'));
               el.innerHTML = '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;align-items:stretch">' +
-                '<div style="min-height:220px;'+featRatio+'background:'+(img?'var(--surface-alt)':'linear-gradient(135deg,var(--primary),#0f172a)')+';color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
+                '<div style="'+(featPhotoSize ? '' : 'min-height:220px;')+featRatio+'background:'+(img?'var(--surface-alt)':'linear-gradient(135deg,var(--primary),#0f172a)')+';color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
                   (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Featured Event')+'" style="'+featImgStyle+'" />'
                     : (validDt ? '<div style="text-align:center;padding:24px"><div style="font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.18em">'+esc(validDt.toLocaleDateString('en-US',{month:'long'}))+'</div><div style="font-size:3.5rem;font-weight:800;line-height:1">'+validDt.getDate()+'</div></div>' : '')) +
                 '</div>' +
@@ -4324,7 +4611,10 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               base.forEach(function(g){ var t = g.groupTypeName||g.groupType; if(t) typesMap[t]=1; });
               var typeKeys = Object.keys(typesMap).sort();
               var selType = '', searchQ = '';
-              var ratioStyle = cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1' : 'aspect-ratio:16/9';
+              var rawGrpPs = Number(cfg.photoSize);
+              var grpPhotoSize = isFinite(rawGrpPs) && rawGrpPs > 0 ? Math.max(120, Math.min(400, Math.round(rawGrpPs))) : 0;
+              var ratioStyle = grpPhotoSize ? ('height:'+grpPhotoSize+'px') : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1' : 'aspect-ratio:16/9');
+              var grpListMediaStyle = grpPhotoSize ? ('--ev-media-size:'+grpPhotoSize+'px;--ev-media-h:'+Math.round(grpPhotoSize*0.68)+'px;--ev-media-mob-h:'+Math.round(grpPhotoSize*0.68)+'px') : '--ev-media-size:220px;--ev-media-h:150px';
               var rawMax = Number(cfg.maxItems == null ? 12 : cfg.maxItems);
               var maxN = isFinite(rawMax) && rawMax > 0 ? rawMax : 0;
               var showTags = cfg.showTags !== false;
@@ -4354,7 +4644,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                     var tLbl = g.groupTypeName || g.groupType || '';
                     var loc = g.locationTypePreference === 'virtual' ? 'Online' : g.locationTypePreference === 'physical' ? 'In Person' : (g.locationTypePreference || '');
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-wrap:wrap">' +
-                      (g.headerImage ? '<div style="flex:0 0 220px;min-height:150px"><img loading="lazy" src="'+esc(safeHref(g.headerImage))+'" alt="'+esc(g.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                      (g.headerImage ? '<div class="s-ev-list-media" style="'+grpListMediaStyle+'"><img loading="lazy" src="'+esc(safeHref(g.headerImage))+'" alt="'+esc(g.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
                       '<div style="flex:1;min-width:240px;padding:20px;display:flex;flex-direction:column">' +
                         (showTags && (tLbl||loc) ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+(tLbl?'<span class="s-badge">'+esc(tLbl)+'</span>':'')+(loc?'<span class="s-badge" style="opacity:.75">'+esc(loc)+'</span>':'')+'</div>' : '') +
                         '<h3 class="s-h3" style="margin-top:0">'+esc(g.name||'Group')+'</h3>' +
@@ -4364,7 +4654,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                       '</div></article>';
                   }).join('') + '</div>';
                 } else {
-                  h += '<div style="'+gridStyle(cfg.gridCols)+'">' + items.map(function(g){
+                  h += '<div class="'+gridClass(cfg.gridCols)+'">' + items.map(function(g){
                     var link = safeHref(g.publicUrl || g.churchCenterUrl);
                     var tLbl = g.groupTypeName || g.groupType || '';
                     var loc = g.locationTypePreference === 'virtual' ? 'Online' : g.locationTypePreference === 'physical' ? 'In Person' : (g.locationTypePreference || '');
@@ -4563,6 +4853,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                 var grid = el.querySelector('.s-forms-grid');
                 if(!grid) return;
                 if (cfg.layout === 'list') {
+                  grid.className = 's-forms-grid';
                   grid.style.cssText = 'display:flex;flex-direction:column;gap:12px';
                   grid.innerHTML = filtered.map(function(f){
                     var btn = (openModal && f.embedUrl)
@@ -4571,7 +4862,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                     return '<article class="s-card" style="padding:18px 22px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px"><div><h3 class="s-h3" style="margin:0">'+esc(f.name)+'</h3>'+(f.description?'<p class="s-muted" style="margin:4px 0 0;font-size:.88rem">'+esc(f.description)+'</p>':'')+'</div>'+btn+'</article>';
                   }).join('');
                 } else {
-                  grid.style.cssText = gridStyle(cfg.gridCols);
+                  grid.style.cssText = '';
+                  grid.className = 's-forms-grid ' + gridClass(cfg.gridCols);
                   grid.innerHTML = filtered.map(function(f){
                     var btn = (openModal && f.embedUrl)
                       ? '<button type="button" class="s-btn s-btn-primary" style="padding:9px 16px;font-size:.82rem" data-embed-modal-url="'+esc(f.embedUrl)+'" data-embed-modal-title="'+esc(f.name)+'">'+esc(cfg.ctaLabel||'Open Form')+' &rarr;</button>'
@@ -4935,7 +5227,10 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var cropCls = cfg.photoCrop === 'landscape' ? ' is-landscape' : cfg.photoCrop === 'portrait' ? ' is-portrait' : cfg.photoCrop === 'natural' ? ' is-natural' : '';
               var defFocusPos = cfg.photoFocusY === 'top' ? 'top' : cfg.photoFocusY === 'bottom' ? 'bottom' : 'center';
               var focusMap = (cfg.imageFocuses && typeof cfg.imageFocuses === 'object') ? cfg.imageFocuses : {};
-              el.innerHTML = '<div class="s-photo-grid">' + photos.map(function(p, idx){
+              var rawGalPs = Number(cfg.photoSize);
+              var galPhotoSize = isFinite(rawGalPs) && rawGalPs > 0 ? Math.max(120, Math.min(420, Math.round(rawGalPs))) : 0;
+              var galGridStyle = galPhotoSize ? (' style="grid-template-columns:repeat(auto-fill,minmax(min(100%,'+galPhotoSize+'px),1fr))"') : '';
+              el.innerHTML = '<div class="s-photo-grid"'+galGridStyle+'>' + photos.map(function(p, idx){
                 var rawF = (p.url && focusMap[p.url]) ? focusMap[p.url] : focusMap[String(idx)];
                 var f = focusCss(rawF, defFocusPos);
                 var styleAttr = cfg.photoCrop === 'natural' && !rawF ? '' : (' style="'+f.css+'"');
@@ -5679,10 +5974,16 @@ app.use(async (req: Request, res: Response) => {
         );
     }
 
-    // 3. Emit Cloudflare resilience headers (stale-while-revalidate + stale-if-error + per-tenant cache tag)
-    res.set('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=86400, stale-if-error=86400');
+    // 3. Emit versioned ETag + fresh revalidation headers so published edits appear immediately
+    const etag = `W/"v${snapshot.version || 0}-${encodeURIComponent(String(snapshot.publishedAt || ''))}-${encodeURIComponent(page.slug || '/')}"`;
+    res.set('ETag', etag);
+    res.set('X-Site-Version', String(snapshot.version || 0));
+    res.set('Cache-Control', 'public, max-age=0, s-maxage=15, must-revalidate, stale-if-error=86400');
     res.set('Cache-Tag', `site-${churchId}`);
     res.set('X-Content-Type-Options', 'nosniff');
+    if (req.headers['if-none-match'] === etag) {
+      return res.status(304).end();
+    }
     return res.type('text/html').send(renderSiteHtml(snapshot, page, host, basePrefix));
   } catch (err: any) {
     console.error('[church-sites] Render error:', err?.message || err);

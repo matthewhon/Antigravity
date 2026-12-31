@@ -28,6 +28,7 @@ import {
   getBlockSectionCta,
   getBlockVideoConfig,
   getImageFocusCssStyle,
+  normalizeWidgetPhotoSize,
 } from '../../shared/siteToolHelpers';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { BlockAmbientVideoLayer, BlockPlayableVideoPlayer, BlockVideoModal } from './BlockVideoMedia';
@@ -3384,8 +3385,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       const columnsPref = String(block.data?.columns || 'auto');
       const showImages = block.data?.showImages !== false;
       const imageRatio = String(block.data?.imageRatio || '4:3');
+      const photoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 140, 440);
       const alternateSides = block.data?.alternateSides !== false;
-      const ratioClass = getMinistriesRatioClass(imageRatio);
+      const ratioClass = photoSize ? '' : getMinistriesRatioClass(imageRatio);
       const itemAccentColor = isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)';
 
       const header = (
@@ -3566,7 +3568,14 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         const showCardMedia = showImages && (Boolean(item.imageUrl) || Boolean(editable));
         return (
           <article key={item.id || idx} className="overflow-hidden border flex flex-col shadow-sm" style={cardStyle}>
-            {showCardMedia && renderItemMedia(item, idx, ratioClass, keyPrefix)}
+            {showCardMedia &&
+              renderItemMedia(
+                item,
+                idx,
+                ratioClass,
+                keyPrefix,
+                photoSize ? { height: `${photoSize}px` } : undefined
+              )}
             <div className="p-5 sm:p-6 flex-1 flex flex-col">
               {item.ageGroup && (
                 <span
@@ -3651,6 +3660,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     <div className={`lg:col-span-6 ${flipDesktop ? 'lg:order-2' : ''}`}>
                       {renderItemMedia(item, idx, `${ratioClass} shadow-md`, 'altrow', {
                         borderRadius: 'var(--site-radius-card)',
+                        ...(photoSize ? { height: `${photoSize}px` } : {}),
                       })}
                     </div>
                     <div className={`lg:col-span-6 space-y-3 ${flipDesktop ? 'lg:order-1' : ''}`}>
@@ -3712,7 +3722,13 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 <div className={leadHasMedia ? 'grid lg:grid-cols-12 items-stretch' : 'p-6 sm:p-10'}>
                   {leadHasMedia && (
                     <div className="lg:col-span-6">
-                      {renderItemMedia(lead, 0, `${ratioClass} lg:h-full lg:aspect-auto lg:min-h-[300px]`, 'spot')}
+                      {renderItemMedia(
+                        lead,
+                        0,
+                        photoSize ? '' : `${ratioClass} lg:h-full lg:aspect-auto lg:min-h-[300px]`,
+                        'spot',
+                        photoSize ? { height: `${Math.min(520, Math.round(photoSize * 1.15))}px` } : undefined
+                      )}
                     </div>
                   )}
                   <div className={`${leadHasMedia ? 'lg:col-span-6 p-6 sm:p-10' : ''} flex flex-col justify-center`}>
@@ -3768,10 +3784,20 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   >
                     {showImages && (
                       hasImg || editable ? (
-                        <div className="w-full sm:w-28 md:w-32 shrink-0">
-                          {renderItemMedia(item, idx, 'aspect-[4/3] sm:aspect-square', 'hcard', {
-                            borderRadius: 'calc(var(--site-radius-card) * 0.65)',
-                          })}
+                        <div
+                          className={`${photoSize ? 'w-full' : 'w-full sm:w-28 md:w-32'} shrink-0`}
+                          style={photoSize ? { maxWidth: `${Math.round(photoSize * 0.65)}px` } : undefined}
+                        >
+                          {renderItemMedia(
+                            item,
+                            idx,
+                            photoSize ? '' : 'aspect-[4/3] sm:aspect-square',
+                            'hcard',
+                            {
+                              borderRadius: 'calc(var(--site-radius-card) * 0.65)',
+                              ...(photoSize ? { height: `${Math.round(photoSize * 0.65)}px` } : {}),
+                            }
+                          )}
                         </div>
                       ) : (
                         <div
@@ -3829,7 +3855,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                       {String(idx + 1).padStart(2, '0')}
                     </span>
                     {showImages && item.imageUrl && (
-                      <div className="w-16 h-12 shrink-0 overflow-hidden" style={{ borderRadius: 'calc(var(--site-radius-card) * 0.4)' }}>
+                      <div
+                        className={`${photoSize ? '' : 'w-16 h-12'} shrink-0 overflow-hidden`}
+                        style={{
+                          borderRadius: 'calc(var(--site-radius-card) * 0.4)',
+                          ...(photoSize
+                            ? {
+                                width: `${Math.round(photoSize * 0.45)}px`,
+                                height: `${Math.round(photoSize * 0.34)}px`,
+                              }
+                            : {}),
+                        }}
+                      >
                         <img
                           src={item.imageUrl}
                           alt={item.name || ''}
@@ -3888,7 +3925,15 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               mutedColor={cardMutedColor}
               isDarkCardSurface={isDarkCardSurface}
               editable={editable}
-              renderMedia={(it, i, rCls, prefix) => renderItemMedia(it, i, rCls, prefix)}
+              renderMedia={(it, i, rCls, prefix) =>
+                renderItemMedia(
+                  it,
+                  i,
+                  photoSize ? '' : rCls,
+                  prefix,
+                  photoSize ? { height: `${Math.min(500, Math.round(photoSize * 1.15))}px` } : undefined
+                )
+              }
               handleLinkClick={handleLinkClick}
             />
           </div>
@@ -3967,7 +4012,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               {items.map((item, idx) => (
                 <article key={item.id || idx} className="p-6 border flex items-start gap-5 shadow-xs" style={cardStyle}>
                   {showImages && (
-                    <div className="relative w-18 h-18 rounded-full overflow-hidden shrink-0 group" style={{ background: 'var(--site-primary)' }}>
+                    <div
+                      className={`relative ${photoSize ? '' : 'w-18 h-18'} rounded-full overflow-hidden shrink-0 group`}
+                      style={{
+                        background: 'var(--site-primary)',
+                        ...(photoSize
+                          ? {
+                              width: `${Math.min(160, Math.round(photoSize * 0.45))}px`,
+                              height: `${Math.min(160, Math.round(photoSize * 0.45))}px`,
+                            }
+                          : {}),
+                      }}
+                    >
                       {item.imageUrl ? (
                         <img
                           src={item.imageUrl}
@@ -4041,6 +4097,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
     case 'staff_grid': {
       const items: any[] = Array.isArray(block.data?.items) ? block.data.items : [];
+      const staffPhotoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 48, 144);
       return (
         <div>
           <div className="max-w-2xl mb-8">
@@ -4050,7 +4107,10 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {items.map((person, idx) => (
               <div key={person.id || idx} className="p-6 border flex items-start gap-4 shadow-sm" style={cardStyle}>
-                <div className="relative w-16 h-16 rounded-full overflow-hidden shrink-0 group">
+                <div
+                  className={`relative ${staffPhotoSize ? '' : 'w-16 h-16'} rounded-full overflow-hidden shrink-0 group`}
+                  style={staffPhotoSize ? { width: `${staffPhotoSize}px`, height: `${staffPhotoSize}px` } : undefined}
+                >
                   {person.imageUrl ? (
                     <img
                       src={person.imageUrl}

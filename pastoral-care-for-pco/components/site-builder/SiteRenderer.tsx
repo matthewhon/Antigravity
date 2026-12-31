@@ -82,7 +82,14 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
     snapshot.pages.find(p => p.slug === '/') ||
     snapshot.pages[0];
   const visibleBlocks = (currentPage?.blocks || []).filter(b => b.visible !== false);
-  const hasHeroFirst = visibleBlocks[0]?.type === 'hero';
+  const firstRenderedBlock = visibleBlocks.find((b, idx) => {
+    const key = b.id || String(idx);
+    const autoHideLive =
+      b.type === 'tool_youtube_live' && (b.data?.offlineBehavior ?? 'hide') === 'hide';
+    const isHidden = hiddenBlockIds[key] !== undefined ? hiddenBlockIds[key] : autoHideLive;
+    return !isHidden;
+  });
+  const hasHeroFirst = firstRenderedBlock?.type === 'hero';
   const isFullBleedHero = Boolean(themeDef.layout.fullBleedHero);
 
   const handleNav = (href: string, isExternal?: boolean) => {
@@ -242,7 +249,7 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
               >
                 {hasSectionBg && blockBg && <BlockBackgroundLayers bg={blockBg} />}
                 <div
-                  className={`relative z-10 ${
+                  className={`${hasSectionBg ? 'relative z-10 ' : ''}${
                     heroFullBleed || (block.type === 'tool_custom_html' && block.data?.containerWidth === 'full')
                       ? 'w-full'
                       : 'max-w-6xl mx-auto'

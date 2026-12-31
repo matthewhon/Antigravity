@@ -229,7 +229,7 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
         onClick={e => e.stopPropagation()}
         className={`absolute ${
           overlayHeaderOffset ? 'top-24' : 'top-2.5'
-        } left-4 z-40 flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/90 text-white shadow-lg backdrop-blur-sm transition ${
+        } left-4 z-[25] flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/90 text-white shadow-lg backdrop-blur-sm transition ${
           selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
         }`}
       >
@@ -290,7 +290,7 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
       </div>
 
       <div
-        className={`relative z-10 ${
+        className={`${hasSectionBg ? 'relative z-10 ' : ''}${
           heroFullBleed || (block.type === 'tool_custom_html' && block.data?.containerWidth === 'full')
             ? 'w-full'
             : 'max-w-6xl mx-auto'
@@ -1278,8 +1278,9 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   }
 
   const activeThemeDef = getSiteTheme(config.themeId);
-  const firstVisibleDraftBlock = activePage?.draftBlocks.find(b => b.visible !== false);
-  const hasHeroFirstInDraft = firstVisibleDraftBlock?.type === 'hero';
+  const firstDraftBlock = activePage?.draftBlocks[0];
+  const hasHeroFirstInDraft =
+    firstDraftBlock?.type === 'hero' && firstDraftBlock.visible !== false;
   const cssVars = getSiteThemeCssVars(config.themeId, config.brand);
   const canvasWidth =
     viewport === 'mobile' ? 'max-w-[390px]' : viewport === 'tablet' ? 'max-w-[780px]' : 'max-w-full';
@@ -2986,7 +2987,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                         overlayHeaderOffset={Boolean(
                           activeThemeDef.layout.overlayHeader &&
                             hasHeroFirstInDraft &&
-                            block.id === firstVisibleDraftBlock?.id
+                            idx === 0
                         )}
                         darkSermonBand={Boolean(activeThemeDef.layout.darkSermonBand)}
                         onSelect={() => setSelectedBlockId(block.id)}

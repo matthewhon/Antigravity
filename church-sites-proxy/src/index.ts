@@ -39,14 +39,12 @@ export default {
       if (!isCacheableMethod) {
         init.body = request.body;
       } else if (!isHealthCheck) {
+        // Do NOT force-cache HTML on the internal Cloud Run upstream URL (which cannot be purged
+        // by zone cache-purge on non-Enterprise Cloudflare plans). The `church-sites` origin serves
+        // published snapshots directly from RAM via real-time Firestore listeners + versioned ETags.
         init.cf = {
-          cacheEverything: true,
-          cacheTtlByStatus: {
-            '200-299': 300,
-            '301-302': 300,
-            '404': 0,
-            '500-599': 0,
-          },
+          cacheEverything: false,
+          cacheTtl: 0,
         };
       }
 
@@ -54,6 +52,13 @@ export default {
 
       const responseHeaders = new Headers(upstreamResponse.headers);
       responseHeaders.set('X-Powered-By', 'Barnabas-Sites');
+      if (isCacheableMethod && !isHealthCheck && upstreamResponse.status < 400) {
+        // Ensure edge/browser revalidate promptly after publishing while preserving ETag/304 speed
+        const contentType = responseHeaders.get('content-type') || '';
+        if (contentType.includes('text/html')) {
+          responseHeaders.set('Cache-Control', 'public, max-age=0, must-revalidate');
+        }
+      }
 
       return new Response(upstreamResponse.body, {
         status: upstreamResponse.status,

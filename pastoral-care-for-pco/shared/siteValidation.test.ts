@@ -43,6 +43,7 @@ import {
   buildYoutubeLiveEmbedUrl,
   computeNextServiceOccurrence,
   extractVimeoVideoInfo,
+  normalizeWidgetPhotoSize,
   getBlockBackgroundConfig,
   getBlockImageFocus,
   getBlockSectionCta,
@@ -888,5 +889,26 @@ assert.deepEqual(sanitizedSectionCtaBlocks[0].data.sectionCta, {
 });
 assert.equal(sanitizedSectionCtaBlocks[1].data.sectionCta.href, '');
 assert.equal(getBlockSectionCta(sanitizedSectionCtaBlocks[1]), null);
+
+// Unified Widget Photo Size slider normalization & sanitization
+assert.equal(normalizeWidgetPhotoSize(undefined, 120, 420), undefined);
+assert.equal(normalizeWidgetPhotoSize(0, 120, 420), undefined);
+assert.equal(normalizeWidgetPhotoSize('auto', 120, 420), undefined);
+assert.equal(normalizeWidgetPhotoSize(240, 120, 420), 240);
+assert.equal(normalizeWidgetPhotoSize(40, 120, 420), 120);
+assert.equal(normalizeWidgetPhotoSize(999, 120, 420), 420);
+
+const sanitizedPhotoSizeBlocks = sanitizeSiteBlocks([
+  { id: 'ev_ps', type: 'tool_events', visible: true, data: { photoSize: 280.4 } },
+  { id: 'min_ps', type: 'ministries_grid', visible: true, data: { photoSize: 320, items: [] } },
+  { id: 'stf_ps', type: 'staff_grid', visible: true, data: { photoSize: 20, items: [] } },
+  { id: 'gal_ps', type: 'tool_photo_gallery', visible: true, data: { photoSize: 999 } },
+  { id: 'clr_ps', type: 'tool_groups', visible: true, data: { photoSize: 0 } },
+]);
+assert.equal(sanitizedPhotoSizeBlocks[0].data.photoSize, 280);
+assert.equal(sanitizedPhotoSizeBlocks[1].data.photoSize, 320);
+assert.equal(sanitizedPhotoSizeBlocks[2].data.photoSize, 48);
+assert.equal(sanitizedPhotoSizeBlocks[3].data.photoSize, 480);
+assert.equal('photoSize' in sanitizedPhotoSizeBlocks[4].data, false);
 
 console.log('✓ All siteValidation tests passed!');

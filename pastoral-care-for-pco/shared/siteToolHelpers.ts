@@ -933,3 +933,20 @@ export function buildYoutubeLiveChatUrl(videoId: string, embedDomain?: string): 
   if (!/^[A-Za-z0-9_-]{11}$/.test(clean) || !domain || !/^[a-z0-9.-]+$/.test(domain)) return '';
   return `https://www.youtube.com/live_chat?v=${encodeURIComponent(clean)}&embed_domain=${encodeURIComponent(domain)}`;
 }
+
+/**
+ * Normalizes a widget-level unified `photoSize` value (in px) so all photos
+ * in a widget scale together smoothly. Returns `undefined` when unset / Auto.
+ */
+export function normalizeWidgetPhotoSize(
+  raw: unknown,
+  min = 120,
+  max = 440
+): number | undefined {
+  if (raw === null || raw === undefined || raw === '' || raw === 0 || raw === '0') {
+    return undefined;
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}

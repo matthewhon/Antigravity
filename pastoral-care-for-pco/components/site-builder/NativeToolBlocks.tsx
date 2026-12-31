@@ -39,6 +39,7 @@ import {
   getBlockImageFocus,
   getImageFocusCssStyle,
   normalizeImageFocus,
+  normalizeWidgetPhotoSize,
   PLEDGE_ACCENT_PALETTES,
   resolvePledgeCampaignDisplayConfig,
 } from '../../shared/siteToolHelpers';
@@ -324,6 +325,8 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
   const ratioCls =
     ratioMode === '1:1' ? 'aspect-square' : ratioMode === 'auto' ? '' : 'aspect-video';
   const imgFitCls = block.data?.imageFit === 'cover' ? 'object-cover' : 'object-contain';
+  const photoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 120, 420);
+  const useNaturalAutoImg = ratioMode === 'auto' && !photoSize;
 
   const filtered = useMemo(() => {
     let list = preFiltered;
@@ -551,13 +554,18 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
         <article className="mb-7 overflow-hidden border shadow-sm grid md:grid-cols-12" style={cardStyle}>
           {getImg(featuredHeroEvent) && (
             <div
-              className="md:col-span-5 relative min-h-[210px] flex items-center justify-center overflow-hidden"
-              style={{ background: 'var(--site-surface-alt)' }}
+              className={`md:col-span-5 relative flex items-center justify-center overflow-hidden ${
+                photoSize ? '' : 'min-h-[210px]'
+              }`}
+              style={{
+                background: 'var(--site-surface-alt)',
+                ...(photoSize ? { height: `${photoSize}px` } : {}),
+              }}
             >
               <img
                 src={getImg(featuredHeroEvent)}
                 alt={featuredHeroEvent.name}
-                className={ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+                className={useNaturalAutoImg ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
               />
             </div>
           )}
@@ -775,16 +783,28 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               >
                 {imageUrl ? (
                   <div
-                    className={`sm:w-72 md:w-80 shrink-0 overflow-hidden flex items-center justify-center ${
-                      ratioMode === 'auto' ? '' : `${ratioCls} sm:aspect-auto sm:min-h-[180px]`
-                    }`}
-                    style={{ background: 'var(--site-surface-alt)' }}
+                    className={
+                      photoSize
+                        ? 'w-full h-[var(--ev-media-h)] sm:w-[var(--ev-media-size)] sm:h-auto sm:min-h-[var(--ev-media-h)] shrink-0 overflow-hidden flex items-center justify-center'
+                        : `sm:w-72 md:w-80 shrink-0 overflow-hidden flex items-center justify-center ${
+                            ratioMode === 'auto' ? '' : `${ratioCls} sm:aspect-auto sm:min-h-[180px]`
+                          }`
+                    }
+                    style={{
+                      background: 'var(--site-surface-alt)',
+                      ...(photoSize
+                        ? ({
+                            '--ev-media-size': `${photoSize}px`,
+                            '--ev-media-h': `${Math.round(photoSize * 0.68)}px`,
+                          } as React.CSSProperties)
+                        : {}),
+                    }}
                   >
                     <img
                       src={imageUrl}
                       alt={ev.name || 'Event'}
                       loading="lazy"
-                      className={ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+                      className={useNaturalAutoImg ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
                     />
                   </div>
                 ) : (
@@ -844,12 +864,13 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               >
                 <div
                   className={`relative w-full overflow-hidden flex items-center justify-center ${
-                    ratioMode === 'auto' ? 'min-h-[160px]' : ratioCls
+                    photoSize ? '' : ratioMode === 'auto' ? 'min-h-[160px]' : ratioCls
                   }`}
                   style={{
                     background: imageUrl
                       ? 'var(--site-surface-alt)'
                       : 'linear-gradient(135deg, var(--site-primary), #1e293b)',
+                    ...(photoSize ? { height: `${photoSize}px` } : {}),
                   }}
                 >
                   {imageUrl ? (
@@ -858,7 +879,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                       alt={ev.name || 'Event'}
                       loading="lazy"
                       className={`${
-                        ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`
+                        useNaturalAutoImg ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`
                       } group-hover:scale-[1.02] transition duration-300`}
                     />
                   ) : (
@@ -1009,14 +1030,19 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               >
                 {imageUrl ? (
                   <div
-                    className={`w-full overflow-hidden flex items-center justify-center ${ratioCls}`}
-                    style={{ background: 'var(--site-surface-alt)' }}
+                    className={`w-full overflow-hidden flex items-center justify-center ${
+                      photoSize ? '' : ratioCls
+                    }`}
+                    style={{
+                      background: 'var(--site-surface-alt)',
+                      ...(photoSize ? { height: `${photoSize}px` } : {}),
+                    }}
                   >
                     <img
                       src={imageUrl}
                       alt={ev.name || ev.title || 'Event'}
                       loading="lazy"
-                      className={ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+                      className={useNaturalAutoImg ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
                     />
                   </div>
                 ) : (
@@ -1253,6 +1279,7 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
   const layout = block.data?.layout === 'list' ? 'list' : 'grid';
   const gridCols = String(block.data?.gridCols || '3');
   const ratioCls = block.data?.imageRatio === '1:1' ? 'aspect-square' : 'aspect-video';
+  const groupPhotoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 120, 400);
   const showTags = block.data?.showTags !== false;
   const showSearch = block.data?.showSearch !== false;
 
@@ -1349,7 +1376,22 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
             return (
               <article key={g.id || idx} className="overflow-hidden border flex flex-col sm:flex-row shadow-sm hover:shadow-md transition" style={cardStyle}>
                 {g.headerImage && (
-                  <div className={`sm:w-56 shrink-0 overflow-hidden ${ratioCls} sm:aspect-auto`} style={{ background: 'var(--site-surface-alt)' }}>
+                  <div
+                    className={
+                      groupPhotoSize
+                        ? 'w-full h-[var(--grp-media-h)] sm:w-[var(--grp-media-size)] sm:h-auto sm:min-h-[var(--grp-media-h)] shrink-0 overflow-hidden'
+                        : `sm:w-56 shrink-0 overflow-hidden ${ratioCls} sm:aspect-auto`
+                    }
+                    style={{
+                      background: 'var(--site-surface-alt)',
+                      ...(groupPhotoSize
+                        ? ({
+                            '--grp-media-size': `${groupPhotoSize}px`,
+                            '--grp-media-h': `${Math.round(groupPhotoSize * 0.68)}px`,
+                          } as React.CSSProperties)
+                        : {}),
+                    }}
+                  >
                     <img src={g.headerImage} alt={g.name} loading="lazy" className="w-full h-full object-cover" />
                   </div>
                 )}
@@ -1414,7 +1456,13 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
             return (
               <article key={g.id || idx} className="overflow-hidden border flex flex-col shadow-sm hover:shadow-md transition" style={cardStyle}>
                 {g.headerImage && (
-                  <div className={`w-full ${ratioCls} overflow-hidden`} style={{ background: 'var(--site-surface-alt)' }}>
+                  <div
+                    className={`w-full overflow-hidden ${groupPhotoSize ? '' : ratioCls}`}
+                    style={{
+                      background: 'var(--site-surface-alt)',
+                      ...(groupPhotoSize ? { height: `${groupPhotoSize}px` } : {}),
+                    }}
+                  >
                     <img src={g.headerImage} alt={g.name} loading="lazy" className="w-full h-full object-cover" />
                   </div>
                 )}
@@ -3068,6 +3116,7 @@ export const NativePhotoGalleryBlock: React.FC<ToolBlockProps> = ({
   const [movingPhotoUrl, setMovingPhotoUrl] = useState<string | null>(null);
   const token = block.data?.galleryToken;
   const photoCrop = String(block.data?.photoCrop || 'square');
+  const galleryPhotoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 120, 420);
   const defaultFocusY =
     block.data?.photoFocusY === 'top' ? 15 : block.data?.photoFocusY === 'bottom' ? 85 : 50;
   const aspectCls =
@@ -3106,7 +3155,14 @@ export const NativePhotoGalleryBlock: React.FC<ToolBlockProps> = ({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-start">
+        <div
+          className={galleryPhotoSize ? 'grid gap-3 items-start' : 'grid grid-cols-2 md:grid-cols-4 gap-3 items-start'}
+          style={
+            galleryPhotoSize
+              ? { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${galleryPhotoSize}px), 1fr))` }
+              : undefined
+          }
+        >
           {photos.map((p, idx) => {
             const hasExplicit = Boolean(block.data?.imageFocuses?.[p.url]);
             const focus = hasExplicit

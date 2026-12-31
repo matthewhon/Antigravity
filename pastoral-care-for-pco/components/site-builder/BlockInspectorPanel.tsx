@@ -2,7 +2,7 @@
  * Right-hand Contextual Inspector Panel for editing any selected Content Block or
  * Native Barnabas Website Tool Block (with Gemini AI Copy Polish & Media Picker).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import {
   Sparkles,
   Trash2,
@@ -33,6 +33,7 @@ import {
   isBannerBackgroundBlock,
   isCustomImageFocus,
   normalizeImageFocus,
+  normalizeWidgetPhotoSize,
   sanitizeYoutubeChannelInput,
   supportsBlockBackgroundImage,
   supportsSectionCta,
@@ -93,6 +94,79 @@ interface BlockInspectorPanelProps {
   onOpenYoutubePages?: () => void;
   onResolveYoutubeVideo?: (urlOrId: string) => Promise<SiteSermon | null>;
 }
+
+const WidgetPhotoSizeSlider: React.FC<{
+  label?: string;
+  value?: unknown;
+  min: number;
+  max: number;
+  step?: number;
+  defaultDisplay: number;
+  helperText?: string;
+  onChange: (nextSize: number | undefined) => void;
+}> = ({
+  label = 'Photo Size (All Photos)',
+  value,
+  min,
+  max,
+  step = 10,
+  defaultDisplay,
+  helperText = 'Scales every photo in this widget at once.',
+  onChange,
+}) => {
+  const sliderId = useId();
+  const resolved = normalizeWidgetPhotoSize(value, min, max);
+  const displayValue = resolved ?? defaultDisplay;
+  return (
+    <div className="pt-0.5">
+      <div className="flex items-center justify-between gap-2 mb-0.5">
+        <label
+          htmlFor={sliderId}
+          className="block text-[10px] font-bold uppercase tracking-wider text-slate-500"
+        >
+          {label}
+        </label>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-bold tabular-nums text-indigo-600 dark:text-indigo-400">
+            {resolved ? `${resolved}px` : 'Auto'}
+          </span>
+          {resolved !== undefined && (
+            <button
+              type="button"
+              onClick={() => onChange(undefined)}
+              className="text-[10px] font-semibold text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 underline"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+      <input
+        id={sliderId}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={displayValue}
+        aria-valuetext={resolved ? `${resolved} pixels` : `Auto (${defaultDisplay} pixels)`}
+        onChange={e => onChange(Number(e.target.value))}
+        className="studio-range-slider"
+        style={
+          {
+            '--attr-min': min,
+            '--attr-max': max,
+            '--control-value': displayValue,
+          } as React.CSSProperties
+        }
+      />
+      <div className="flex items-center justify-between text-[9px] font-semibold text-slate-400 -mt-1">
+        <span>Smaller</span>
+        <span>Larger</span>
+      </div>
+      {helperText && <p className="text-[10px] text-slate-500 mt-1">{helperText}</p>}
+    </div>
+  );
+};
 
 export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   churchId,
@@ -1574,6 +1648,16 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                     ))}
                   </div>
                 </div>
+                <WidgetPhotoSizeSlider
+                  label="Photo Size (All Events)"
+                  value={block.data?.photoSize}
+                  min={120}
+                  max={420}
+                  step={10}
+                  defaultDisplay={220}
+                  helperText="Resizes every event photo in this widget at once."
+                  onChange={next => updateData('photoSize', next)}
+                />
               </div>
             )}
 
@@ -1884,6 +1968,16 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                     ))}
                   </div>
                 </div>
+                <WidgetPhotoSizeSlider
+                  label="Photo Size (All Registrations)"
+                  value={block.data?.photoSize}
+                  min={120}
+                  max={420}
+                  step={10}
+                  defaultDisplay={220}
+                  helperText="Resizes every registration photo in this widget at once."
+                  onChange={next => updateData('photoSize', next)}
+                />
               </div>
             )}
             <div>
@@ -2016,6 +2110,16 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 ))}
               </div>
             </div>
+            <WidgetPhotoSizeSlider
+              label="Photo Size (All Groups)"
+              value={block.data?.photoSize}
+              min={120}
+              max={400}
+              step={10}
+              defaultDisplay={200}
+              helperText="Resizes every group photo in this widget at once."
+              onChange={next => updateData('photoSize', next)}
+            />
             <div>
               <label className={labelCls}>Filter by Group Type (Optional)</label>
               <input
@@ -3195,6 +3299,16 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 </select>
               </div>
             </div>
+            <WidgetPhotoSizeSlider
+              label="Photo Size (All Gallery Photos)"
+              value={block.data?.photoSize}
+              min={120}
+              max={420}
+              step={10}
+              defaultDisplay={210}
+              helperText="Adjusts tile size for every photo in the gallery at once."
+              onChange={next => updateData('photoSize', next)}
+            />
             <p className="text-[10px] text-slate-500 leading-snug">
               Tip: Hover any photo in the gallery on the live canvas and click <strong>Move</strong> to drag and zoom its exact crop.
             </p>
@@ -3484,6 +3598,16 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 )}
               </div>
             )}
+            <WidgetPhotoSizeSlider
+              label="Event Photo Size"
+              value={block.data?.photoSize}
+              min={140}
+              max={460}
+              step={10}
+              defaultDisplay={260}
+              helperText="Adjusts the featured event image height or thumbnail size."
+              onChange={next => updateData('photoSize', next)}
+            />
             <div>
               <label className={labelCls}>Action Button Label</label>
               <input
@@ -4174,6 +4298,19 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   />
                 </label>
 
+                {showImages && (
+                  <WidgetPhotoSizeSlider
+                    label="Photo Size (All Items)"
+                    value={block.data?.photoSize}
+                    min={140}
+                    max={440}
+                    step={10}
+                    defaultDisplay={220}
+                    helperText="Resizes every ministry photo in this section at once."
+                    onChange={next => updateData('photoSize', next)}
+                  />
+                )}
+
                 {activeLayout === 'alternating_rows' && showImages && (
                   <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
                     <span>Alternate Left / Right Photos</span>
@@ -4201,6 +4338,21 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
             </div>
           );
         })()}
+
+        {block.type === 'staff_grid' && (
+          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30">
+            <WidgetPhotoSizeSlider
+              label="Photo Size (All Staff Photos)"
+              value={block.data?.photoSize}
+              min={48}
+              max={144}
+              step={4}
+              defaultDisplay={64}
+              helperText="Resizes every staff headshot circle at once."
+              onChange={next => updateData('photoSize', next)}
+            />
+          </div>
+        )}
 
         {/* List Editors for Ministries, Staff, Beliefs */}
         {(block.type === 'ministries_grid' || block.type === 'staff_grid' || block.type === 'beliefs_accordion') && (

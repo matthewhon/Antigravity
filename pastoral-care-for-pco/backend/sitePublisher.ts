@@ -175,10 +175,26 @@ export async function publishChurchSite(
     // Non-fatal
   }
 
-  const [cachePurged, platformCfg] = await Promise.all([
-    purgeCloudflareSiteCache(churchId),
-    getSitePlatformConfig(),
-  ]);
+  const platformCfg = await getSitePlatformConfig();
+  const purgeHosts = new Set<string>();
+  if (subdomain && platformCfg.subdomainBase) {
+    purgeHosts.add(`${subdomain}.${platformCfg.subdomainBase}`);
+  }
+  for (const dom of config.domains || []) {
+    if (dom.status === 'active' && dom.hostname) {
+      purgeHosts.add(dom.hostname);
+    }
+  }
+  const purgeUrls: string[] = [];
+  for (const host of purgeHosts) {
+    purgeUrls.push(`https://${host}/`, `https://${host}/sitemap.xml`);
+    for (const p of snapshot.pages) {
+      const slug = p.slug === '/' ? '/' : p.slug.startsWith('/') ? p.slug : `/${p.slug}`;
+      purgeUrls.push(`https://${host}${slug}`);
+    }
+  }
+
+  const cachePurged = await purgeCloudflareSiteCache(churchId, purgeUrls);
   const activeCustom = (config.domains || []).find(d => d.status === 'active');
   const liveUrl = activeCustom
     ? `https://${activeCustom.hostname}`
@@ -265,6 +281,26 @@ export async function rollbackChurchSite(
   }
 
   await batch.commit();
-  const cachePurged = await purgeCloudflareSiteCache(churchId);
+  const [siteSnapAfter, platformCfg] = await Promise.all([
+    siteRef.get(),
+    getSitePlatformConfig(),
+  ]);
+  const cfgAfter = siteSnapAfter.data() as ChurchSiteConfig | undefined;
+  const purgeHosts = new Set<string>();
+  if (restored.subdomain && platformCfg.subdomainBase) {
+    purgeHosts.add(`${restored.subdomain}.${platformCfg.subdomainBase}`);
+  }
+  for (const dom of cfgAfter?.domains || []) {
+    if (dom.status === 'active' && dom.hostname) purgeHosts.add(dom.hostname);
+  }
+  const purgeUrls: string[] = [];
+  for (const host of purgeHosts) {
+    purgeUrls.push(`https://${host}/`, `https://${host}/sitemap.xml`);
+    for (const p of restored.pages || []) {
+      const slug = p.slug === '/' ? '/' : p.slug.startsWith('/') ? p.slug : `/${p.slug}`;
+      purgeUrls.push(`https://${host}${slug}`);
+    }
+  }
+  const cachePurged = await purgeCloudflareSiteCache(churchId, purgeUrls);
   return { snapshot: restored, cachePurged };
 }

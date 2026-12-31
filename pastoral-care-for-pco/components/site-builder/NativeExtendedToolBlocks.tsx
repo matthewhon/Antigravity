@@ -50,6 +50,7 @@ import {
 import {
   computeNextServiceOccurrence,
   getBlockBackgroundConfig,
+  normalizeWidgetPhotoSize,
   type ParsedPodcastEpisode,
   type ParsedPodcastFeed,
 } from '../../shared/siteToolHelpers';
@@ -235,6 +236,8 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
   const ratioCls =
     ratioMode === '1:1' ? 'aspect-square' : ratioMode === 'auto' ? '' : 'aspect-video';
   const imgFitCls = block.data?.imageFit === 'cover' ? 'object-cover' : 'object-contain';
+  const photoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 140, 460);
+  const useNaturalAutoImg = ratioMode === 'auto' && !photoSize;
 
   return (
     <div>
@@ -251,8 +254,12 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
         </div>
       ) : eventStyle === 'hero' ? (
         <article
-          className="relative overflow-hidden min-h-[360px] flex flex-col justify-end p-6 sm:p-10 text-white shadow-xl"
-          style={{ borderRadius: 'var(--site-radius-card)', background: '#0f172a' }}
+          className={`relative overflow-hidden ${photoSize ? '' : 'min-h-[360px]'} flex flex-col justify-end p-6 sm:p-10 text-white shadow-xl`}
+          style={{
+            borderRadius: 'var(--site-radius-card)',
+            background: '#0f172a',
+            ...(photoSize ? { minHeight: `${Math.max(260, photoSize + 120)}px` } : {}),
+          }}
         >
           {imageUrl ? (
             <>
@@ -315,8 +322,11 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
           <div className="flex items-center gap-4 min-w-0">
             {imageUrl ? (
               <div
-                className="w-24 sm:w-28 aspect-video rounded-xl overflow-hidden shrink-0 flex items-center justify-center"
-                style={{ background: 'var(--site-surface-alt)' }}
+                className={`${photoSize ? '' : 'w-24 sm:w-28'} aspect-video rounded-xl overflow-hidden shrink-0 flex items-center justify-center`}
+                style={{
+                  background: 'var(--site-surface-alt)',
+                  ...(photoSize ? { width: `${Math.round(photoSize * 0.55)}px` } : {}),
+                }}
               >
                 <img src={imageUrl} alt={event.name} className={`w-full h-full ${imgFitCls}`} />
               </div>
@@ -362,15 +372,22 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
         <article className="overflow-hidden border shadow-sm grid md:grid-cols-12" style={cardStyle}>
           <div
             className={`md:col-span-5 relative overflow-hidden flex items-center justify-center ${
-              ratioMode === 'auto' ? 'min-h-[200px]' : `min-h-[220px] ${ratioCls} md:aspect-auto`
+              photoSize
+                ? ''
+                : ratioMode === 'auto'
+                ? 'min-h-[200px]'
+                : `min-h-[220px] ${ratioCls} md:aspect-auto`
             }`}
-            style={{ background: 'var(--site-surface-alt)' }}
+            style={{
+              background: 'var(--site-surface-alt)',
+              ...(photoSize ? { height: `${photoSize}px` } : {}),
+            }}
           >
             {imageUrl ? (
               <img
                 src={imageUrl}
                 alt={event.name || 'Featured Event'}
-                className={ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+                className={useNaturalAutoImg ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
               />
             ) : (
               <div
