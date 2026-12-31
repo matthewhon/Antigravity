@@ -320,7 +320,10 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
   const showTagFilters = Boolean(block.data?.showTagFilters);
   const showLocationFilters = Boolean(block.data?.showLocationFilters);
   const gridCols = String(block.data?.gridCols || '3');
-  const ratioCls = block.data?.imageRatio === '1:1' ? 'aspect-square' : 'aspect-video';
+  const ratioMode = String(block.data?.imageRatio || '16:9');
+  const ratioCls =
+    ratioMode === '1:1' ? 'aspect-square' : ratioMode === 'auto' ? '' : 'aspect-video';
+  const imgFitCls = block.data?.imageFit === 'cover' ? 'object-cover' : 'object-contain';
 
   const filtered = useMemo(() => {
     let list = preFiltered;
@@ -463,8 +466,11 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                     </span>
                   )}
                   {dayEvs.length === 1 && getImg(dayEvs[0]) ? (
-                    <div className="relative w-full aspect-video rounded overflow-hidden mt-0.5">
-                      <img src={getImg(dayEvs[0])} alt={dayEvs[0].name || 'Event'} className="w-full h-full object-cover" />
+                    <div
+                      className="relative w-full aspect-video rounded overflow-hidden mt-0.5 flex items-center justify-center"
+                      style={{ background: 'var(--site-surface-alt)' }}
+                    >
+                      <img src={getImg(dayEvs[0])} alt={dayEvs[0].name || 'Event'} className={`w-full h-full ${imgFitCls}`} />
                       <div className="absolute inset-x-0 bottom-0 bg-black/65 px-1 py-0.5 text-[9px] font-bold text-white truncate">
                         {dayEvs[0].name || dayEvs[0].title}
                       </div>
@@ -544,8 +550,15 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
       {featuredHeroEvent && (
         <article className="mb-7 overflow-hidden border shadow-sm grid md:grid-cols-12" style={cardStyle}>
           {getImg(featuredHeroEvent) && (
-            <div className="md:col-span-5 relative min-h-[210px]" style={{ background: 'var(--site-surface-alt)' }}>
-              <img src={getImg(featuredHeroEvent)} alt={featuredHeroEvent.name} className="w-full h-full object-cover" />
+            <div
+              className="md:col-span-5 relative min-h-[210px] flex items-center justify-center overflow-hidden"
+              style={{ background: 'var(--site-surface-alt)' }}
+            >
+              <img
+                src={getImg(featuredHeroEvent)}
+                alt={featuredHeroEvent.name}
+                className={ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+              />
             </div>
           )}
           <div className={`${getImg(featuredHeroEvent) ? 'md:col-span-7' : 'md:col-span-12'} p-6 flex flex-col justify-center gap-2.5`}>
@@ -761,8 +774,18 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                 style={cardStyle}
               >
                 {imageUrl ? (
-                  <div className={`sm:w-64 shrink-0 overflow-hidden ${ratioCls} sm:aspect-auto`} style={{ background: 'var(--site-surface-alt)' }}>
-                    <img src={imageUrl} alt={ev.name || 'Event'} loading="lazy" className="w-full h-full object-cover" />
+                  <div
+                    className={`sm:w-72 md:w-80 shrink-0 overflow-hidden flex items-center justify-center ${
+                      ratioMode === 'auto' ? '' : `${ratioCls} sm:aspect-auto sm:min-h-[180px]`
+                    }`}
+                    style={{ background: 'var(--site-surface-alt)' }}
+                  >
+                    <img
+                      src={imageUrl}
+                      alt={ev.name || 'Event'}
+                      loading="lazy"
+                      className={ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+                    />
                   </div>
                 ) : (
                   <div className="sm:w-44 shrink-0 p-5 flex flex-col items-center justify-center text-center" style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}>
@@ -819,9 +842,25 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                 className="overflow-hidden border flex flex-col shadow-sm hover:shadow-md transition group"
                 style={cardStyle}
               >
-                <div className={`relative w-full ${ratioCls} overflow-hidden`} style={{ background: 'linear-gradient(135deg, var(--site-primary), #1e293b)' }}>
+                <div
+                  className={`relative w-full overflow-hidden flex items-center justify-center ${
+                    ratioMode === 'auto' ? 'min-h-[160px]' : ratioCls
+                  }`}
+                  style={{
+                    background: imageUrl
+                      ? 'var(--site-surface-alt)'
+                      : 'linear-gradient(135deg, var(--site-primary), #1e293b)',
+                  }}
+                >
                   {imageUrl ? (
-                    <img src={imageUrl} alt={ev.name || 'Event'} loading="lazy" className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300" />
+                    <img
+                      src={imageUrl}
+                      alt={ev.name || 'Event'}
+                      loading="lazy"
+                      className={`${
+                        ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`
+                      } group-hover:scale-[1.02] transition duration-300`}
+                    />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center p-6 text-white font-bold text-xl text-center">
                       {ev.name || ev.title}
@@ -969,8 +1008,16 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                 style={cardStyle}
               >
                 {imageUrl ? (
-                  <div className={`w-full ${ratioCls} overflow-hidden`} style={{ background: 'var(--site-surface-alt)' }}>
-                    <img src={imageUrl} alt={ev.name || ev.title || 'Event'} loading="lazy" className="w-full h-full object-cover" />
+                  <div
+                    className={`w-full overflow-hidden flex items-center justify-center ${ratioCls}`}
+                    style={{ background: 'var(--site-surface-alt)' }}
+                  >
+                    <img
+                      src={imageUrl}
+                      alt={ev.name || ev.title || 'Event'}
+                      loading="lazy"
+                      className={ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+                    />
                   </div>
                 ) : (
                   <div className="w-full h-24 px-5 flex items-center gap-3" style={{ background: 'var(--site-surface-alt)' }}>
@@ -1081,7 +1128,16 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
         >
           <div className="w-full max-w-lg max-h-[86dvh] overflow-y-auto border shadow-2xl" style={cardStyle} onClick={e => e.stopPropagation()}>
             {getImg(selectedEvent) && (
-              <img src={getImg(selectedEvent)} alt={selectedEvent.name} className="w-full h-52 object-cover" />
+              <div
+                className="w-full flex items-center justify-center overflow-hidden"
+                style={{ background: 'var(--site-surface-alt)' }}
+              >
+                <img
+                  src={getImg(selectedEvent)}
+                  alt={selectedEvent.name}
+                  className="w-full max-h-72 object-contain block"
+                />
+              </div>
             )}
             <div className="p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">

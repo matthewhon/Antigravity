@@ -3343,6 +3343,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-photo-tile img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s ease}
     .s-photo-tile:hover img:not([data-zoomed="1"]){transform:scale(1.05)}
     .s-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--border);border-left:1px solid var(--border)}
+    .s-ev-list-media{flex:0 0 320px;min-height:180px;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden}
+    @media (max-width:640px){.s-ev-list-media{flex:1 1 100%;min-height:0}}
     .s-cal-cell{min-height:84px;padding:6px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface);text-align:left;vertical-align:top;cursor:pointer;display:flex;flex-direction:column;gap:3px;font-family:inherit;color:var(--text)}
     .s-cal-cell.is-sel{background:var(--surface-alt)}
     .s-cal-pill{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.66rem;font-weight:700;padding:2px 5px;border-radius:4px;background:var(--primary);color:#fff}
@@ -4054,7 +4056,10 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var selMonth = 'all', selTag = '', selLoc = '', searchQ = '';
               var calCur = new Date(); calCur = new Date(calCur.getFullYear(), calCur.getMonth(), 1);
               var selCalDay = '';
-              var ratioStyle = cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1' : 'aspect-ratio:16/9';
+              var isAutoRatio = cfg.imageRatio === 'auto';
+              var ratioStyle = isAutoRatio ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;');
+              var evImgFit = cfg.imageFit === 'cover' ? 'cover' : 'contain';
+              var evImgStyle = isAutoRatio ? 'width:100%;height:auto;display:block' : ('width:100%;height:100%;object-fit:'+evImgFit+';display:block');
               var rawMax = Number(cfg.maxItems == null ? 6 : cfg.maxItems);
               var maxN = isFinite(rawMax) && rawMax > 0 ? rawMax : 0;
               var showFilters = Boolean(cfg.showSearch || cfg.showFilters);
@@ -4097,7 +4102,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   var fev = base.find(function(x){return x.featured;}) || base[0];
                   var fdt = fmtDt(fev.startsAt||fev.starts_at||fev.date), fimg = getImg(fev), flnk = getLink(fev);
                   html += '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;margin-bottom:24px;align-items:stretch">' +
-                    (fimg ? '<div style="min-height:200px"><img src="'+esc(safeHref(fimg))+'" alt="'+esc(fev.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                    (fimg ? '<div style="min-height:200px;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden"><img src="'+esc(safeHref(fimg))+'" alt="'+esc(fev.name||'')+'" style="'+evImgStyle+'" /></div>' : '') +
                     '<div style="padding:24px"><span class="s-badge">Featured Event</span><h3 class="s-h3" style="font-size:1.35rem;margin:8px 0 4px">'+esc(fev.name||fev.title)+'</h3><p class="s-role" style="margin:0 0 10px">'+esc(fdt.full)+(fdt.t?' · '+esc(fdt.t):'')+(fev.location?' · '+esc(fev.location):'')+'</p>' +
                     (flnk!=='#' ? '<a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" target="_blank" rel="noopener noreferrer" href="'+esc(flnk)+'">'+esc(cfg.ctaText||'Register')+' &#8599;</a>' : '') +
                     '</div></article>';
@@ -4168,7 +4173,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   html += '<div class="s-stack">' + items.map(function(ev){
                     var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-wrap:wrap">' +
-                      (img ? '<div style="flex:0 0 220px;min-height:150px"><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                      (img ? '<div class="s-ev-list-media"><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="'+evImgStyle+'" /></div>' : '') +
                       '<div style="flex:1;min-width:240px;padding:20px;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div><h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title)+'</h3>' +
                       (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:2px 0 8px">&#128205; '+esc(ev.location)+'</p>' : '') +
                       (ev.description ? '<p class="s-muted" style="font-size:.88rem;margin:0 0 12px">'+esc(String(ev.description).replace(/<[^>]+>/g,'').slice(0,180))+'</p>' : '') +
@@ -4180,8 +4185,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                     var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
                     var pillStyle = cfg.posterCtaAccent ? 'background:var(--primary);color:#fff' : 'background:rgba(255,255,255,.95);color:#0f172a';
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
-                      '<div style="position:relative;width:100%;'+ratioStyle+';background:linear-gradient(135deg,var(--primary),#1e293b);overflow:hidden">' +
-                        (img ? '<img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:100%;height:100%;object-fit:cover;display:block" />' : '') +
+                      '<div style="position:relative;width:100%;'+(isAutoRatio?'min-height:160px;':ratioStyle)+'background:'+(img?'var(--surface-alt)':'linear-gradient(135deg,var(--primary),#1e293b)')+';display:flex;align-items:center;justify-content:center;overflow:hidden">' +
+                        (img ? '<img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="'+evImgStyle+'" />' : '') +
                         '<span style="position:absolute;top:12px;left:12px;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.95);color:#0f172a;font-size:.74rem;font-weight:800">'+esc(f.full)+'</span>' +
                         (lnk!=='#' ? '<a target="_blank" rel="noopener noreferrer" href="'+esc(lnk)+'" style="position:absolute;top:12px;right:12px;padding:4px 12px;border-radius:999px;font-size:.74rem;font-weight:800;text-decoration:none;'+pillStyle+'">'+esc(cfg.posterCtaText||'Register')+'</a>' : '') +
                       '</div><div style="padding:18px;text-align:center"><h3 class="s-h3" style="margin:0 0 4px">'+esc(ev.name||ev.title)+'</h3><div class="s-muted" style="font-size:.8rem">'+esc([f.full,f.t,ev.location].filter(Boolean).join(' · '))+'</div></div></article>';
@@ -4207,7 +4212,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   html += '<div style="'+gridStyle(cfg.gridCols)+'">' + items.map(function(ev){
                     var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev), img=getImg(ev);
                     return '<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">' +
-                      (img ? '<div style="width:100%;'+ratioStyle+';overflow:hidden"><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Event')+'" style="width:100%;height:100%;object-fit:cover;display:block" /></div>' : '') +
+                      (img ? '<div style="width:100%;'+ratioStyle+'background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden"><img loading="lazy" src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Event')+'" style="'+evImgStyle+'" /></div>' : '') +
                       '<div style="padding:20px;flex:1;display:flex;flex-direction:column"><div class="s-role" style="margin-top:0">'+esc(f.full)+(f.t?' · '+esc(f.t):'')+'</div>' +
                       '<h3 class="s-h3" style="margin-top:2px">'+esc(ev.name||ev.title||'Event')+'</h3>' +
                       (ev.location ? '<p class="s-muted" style="font-size:.84rem;margin:4px 0 12px">'+esc(ev.location)+'</p>' : '') +
@@ -4265,6 +4270,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             var showLoc = cfg.showLocation !== false;
             var dateStr = validDt ? (validDt.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})+' · '+validDt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})) : '';
 
+            var featFit = cfg.imageFit === 'cover' ? 'cover' : 'contain';
+            var featAuto = cfg.imageRatio === 'auto';
+            var featImgStyle = featAuto ? 'width:100%;height:auto;display:block' : ('width:100%;height:100%;object-fit:'+featFit+';display:block');
             if (st === 'hero') {
               el.innerHTML = '<article style="position:relative;overflow:hidden;border-radius:var(--r-card);min-height:360px;display:flex;align-items:flex-end;padding:36px;color:#fff;background:'+(img?'linear-gradient(to top,rgba(15,23,42,.92),rgba(15,23,42,.35)),url('+esc(safeHref(img))+') center/cover':'linear-gradient(135deg,var(--primary),#0f172a)')+'">' +
                 '<div style="max-width:640px"><span class="s-pill">Featured Event</span><h3 class="s-h1" style="font-size:clamp(1.8rem,4vw,2.8rem);margin:6px 0 10px">'+esc(ev.name||ev.title)+'</h3>' +
@@ -4275,14 +4283,14 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             } else if (st === 'compact') {
               el.innerHTML = '<article class="s-card" style="padding:18px 22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">' +
                 '<div style="display:flex;align-items:center;gap:14px">' +
-                  (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:56px;height:56px;border-radius:10px;object-fit:cover" />' : '') +
+                  (img ? '<div style="width:96px;aspect-ratio:16/9;border-radius:10px;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0"><img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'')+'" style="width:100%;height:100%;object-fit:'+featFit+';display:block" /></div>' : '') +
                   '<div><div class="s-eyebrow" style="margin-bottom:2px">Featured'+(dateStr?' · '+esc(dateStr):'')+'</div><strong style="font-size:1.05rem">'+esc(ev.name||ev.title)+'</strong>'+(showLoc&&ev.location?'<div class="s-muted" style="font-size:.82rem">&#128205; '+esc(ev.location)+'</div>':'')+'</div></div>' +
                 (link!=='#' ? '<a class="s-btn s-btn-primary" style="padding:10px 18px;font-size:.85rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') + '</article>';
             } else {
-              var featRatio = cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;';
+              var featRatio = featAuto ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;');
               el.innerHTML = '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;align-items:stretch">' +
-                '<div style="min-height:240px;'+featRatio+'background:linear-gradient(135deg,var(--primary),#0f172a);color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
-                  (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Featured Event')+'" style="width:100%;height:100%;object-fit:cover;display:block" />'
+                '<div style="min-height:220px;'+featRatio+'background:'+(img?'var(--surface-alt)':'linear-gradient(135deg,var(--primary),#0f172a)')+';color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
+                  (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Featured Event')+'" style="'+featImgStyle+'" />'
                     : (validDt ? '<div style="text-align:center;padding:24px"><div style="font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.18em">'+esc(validDt.toLocaleDateString('en-US',{month:'long'}))+'</div><div style="font-size:3.5rem;font-weight:800;line-height:1">'+validDt.getDate()+'</div></div>' : '')) +
                 '</div>' +
                 '<div style="padding:28px"><span class="s-badge">Featured Event</span><h3 class="s-h2" style="font-size:1.8rem;margin:10px 0">'+esc(ev.name||ev.title)+'</h3>' +

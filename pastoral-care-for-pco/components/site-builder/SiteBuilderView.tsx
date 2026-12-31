@@ -89,6 +89,7 @@ import {
   setHomeInNavigation,
   setPageInNavigation,
 } from '../../shared/siteNavigation';
+import { SiteDraftSaveQueue } from '../../shared/siteDraftSaveQueue';
 import {
   BARNABAS_TOOL_GROUPS,
   type BarnabasToolGroupId,
@@ -346,8 +347,11 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [historyFuture, setHistoryFuture] = useState<SiteBlock[][]>([]);
 
   // Save / Publish states
-  const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [savingPagesCount, setSavingPagesCount] = useState(0);
+  const [dirtyPageIds, setDirtyPageIds] = useState<string[]>([]);
+  const saving = savingConfig || savingPagesCount > 0;
+  const dirty = dirtyPageIds.length > 0;
   const [publishing, setPublishing] = useState(false);
   const [toast, setToast] = useState<string>('');
   const [newPageTitle, setNewPageTitle] = useState('');
@@ -379,15 +383,14 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [mediaUrlInput, setMediaUrlInput] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingMenuPatchRef = useRef<Partial<ChurchSiteConfig> | null>(null);
   const menuSaveSeqRef = useRef<number>(0);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(''), 4000);
-  };
+  }, []);
 
   const loadStudio = useCallback(async () => {
     setLoading(true);
@@ -449,28 +452,45 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   );
 
   const persistPageDraft = useCallback(
-    async (pageToSave: SitePage) => {
-      setSaving(true);
-      try {
-        const headers = await getAuthJsonHeaders();
-        await fetch(`/api/site-builder/pages/${encodeURIComponent(pageToSave.id)}`, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ churchId, page: pageToSave }),
-        });
-        setDirty(false);
-      } catch (err) {
-        console.error('[SiteBuilder] Failed saving draft page:', err);
-      } finally {
-        setSaving(false);
+    async (pageToSave: SitePage, options?: { keepalive?: boolean }) => {
+      const headers = await getAuthJsonHeaders();
+      const body = JSON.stringify({ churchId, page: pageToSave });
+      // Browsers cap fetch keepalive payloads at ~64KB; only enable keepalive when safely under limit
+      const useKeepalive = Boolean(options?.keepalive) && body.length < 60_000;
+      const resp = await fetch(`/api/site-builder/pages/${encodeURIComponent(pageToSave.id)}`, {
+        method: 'PUT',
+        headers,
+        body,
+        ...(useKeepalive ? { keepalive: true } : {}),
+      });
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => null);
+        throw new Error(errJson?.error || `Failed saving page "${pageToSave.title}"`);
       }
     },
     [churchId]
   );
 
+  const draftSaveQueue = useMemo(
+    () =>
+      new SiteDraftSaveQueue({
+        debounceMs: 900,
+        persist: persistPageDraft,
+        onStateChange: ({ savingCount, dirtyPageIds: nextDirtyIds }) => {
+          setSavingPagesCount(savingCount);
+          setDirtyPageIds(nextDirtyIds);
+        },
+        onError: (page, err: any) => {
+          console.error('[SiteBuilder] Failed saving draft page:', err);
+          showToast(err?.message || `Could not auto-save "${page.navLabel || page.title}". Click Save to retry.`);
+        },
+      }),
+    [persistPageDraft, showToast]
+  );
+
   const persistConfigPatch = useCallback(
     async (patch: Partial<ChurchSiteConfig>) => {
-      setSaving(true);
+      setSavingConfig(true);
       try {
         const headers = await getAuthJsonHeaders();
         const resp = await fetch('/api/site-builder/config', {
@@ -481,7 +501,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
         const json = await resp.json();
         if (resp.ok && json.config) setConfig(json.config);
       } finally {
-        setSaving(false);
+        setSavingConfig(false);
       }
     },
     [churchId]
@@ -506,10 +526,36 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   );
 
   useEffect(() => {
-    return () => {
-      if (colorSaveTimerRef.current) window.clearTimeout(colorSaveTimerRef.current);
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (draftSaveQueue.hasUnsavedChanges() || Boolean(pendingMenuPatchRef.current)) {
+        void draftSaveQueue.flushAll({ keepalive: true });
+        e.preventDefault();
+        e.returnValue = '';
+      }
     };
-  }, []);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      if (colorSaveTimerRef.current) window.clearTimeout(colorSaveTimerRef.current);
+      if (draftSaveQueue.hasUnsavedChanges()) {
+        void draftSaveQueue.flushAll({ keepalive: true });
+      }
+    };
+  }, [draftSaveQueue]);
+
+  const switchToPage = useCallback(
+    (nextPageId: string, nextBlockId: string | null = null) => {
+      if (activePageId && activePageId !== nextPageId) {
+        // Flush any pending debounced edits on the outgoing page immediately so they are never lost
+        void draftSaveQueue.flushPage(activePageId);
+      }
+      setActivePageId(nextPageId);
+      setSelectedBlockId(nextBlockId);
+      setHistoryPast([]);
+      setHistoryFuture([]);
+    },
+    [activePageId, draftSaveQueue]
+  );
 
   const commitPageBlocks = (nextBlocks: SiteBlock[], recordHistory = true) => {
     if (!activePage) return;
@@ -519,12 +565,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     }
     const updatedPage: SitePage = { ...activePage, draftBlocks: nextBlocks, updatedAt: new Date().toISOString() };
     setPages(prev => prev.map(p => (p.id === updatedPage.id ? updatedPage : p)));
-    setDirty(true);
-
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      persistPageDraft(updatedPage);
-    }, 900);
+    draftSaveQueue.schedule(updatedPage);
   };
 
   const handleUndo = () => {
@@ -855,7 +896,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     if (!patch) return;
     pendingMenuPatchRef.current = null;
     const seq = ++menuSaveSeqRef.current;
-    setSaving(true);
+    setSavingConfig(true);
     try {
       const headers = await getAuthJsonHeaders();
       const resp = await fetch('/api/site-builder/config', {
@@ -876,9 +917,17 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
         );
       }
     } finally {
-      setSaving(false);
+      setSavingConfig(false);
     }
   }, [churchId]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingMenuPatchRef.current) {
+        void flushPendingMenuPatch();
+      }
+    };
+  }, [flushPendingMenuPatch]);
 
   const scheduleMenuConfigPatch = useCallback(
     (patch: Partial<ChurchSiteConfig>, skipDebounce = false) => {
@@ -952,8 +1001,10 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     if (!activePage) return;
     setPublishing(true);
     try {
-      await flushPendingMenuPatch();
-      if (dirty) await persistPageDraft(activePage);
+      await Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
+      if (draftSaveQueue.getDirtyPageIds().length > 0) {
+        throw new Error('One or more page drafts could not be saved. Please try again before publishing.');
+      }
       const headers = await getAuthJsonHeaders();
       const resp = await fetch('/api/site-builder/publish', {
         method: 'POST',
@@ -1004,6 +1055,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   ) => {
     setSavingYoutubeSettings(true);
     try {
+      await draftSaveQueue.flushAll();
       const headers = await getAuthJsonHeaders();
       const resp = await fetch('/api/site-builder/youtube-settings', {
         method: 'PUT',
@@ -1086,10 +1138,6 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
 
     let updatedHome: SitePage | null = null;
     if (homePage) {
-      if (activePage?.id === homePage.id && saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
       updatedHome = {
         ...homePage,
         showInNav: show,
@@ -1100,7 +1148,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
 
     await Promise.all([
       persistConfigPatch({ navigation: nextNav }),
-      updatedHome ? persistPageDraft(updatedHome) : Promise.resolve(),
+      updatedHome ? draftSaveQueue.saveNow(updatedHome) : Promise.resolve(),
     ]);
     showToast(show ? 'Added "Home" to the top menu' : 'Removed "Home" from the top menu');
   };
@@ -1126,10 +1174,6 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     const nextNav = setPageInNavigation(config.navigation, page, nextShow, pages);
     setConfig(prev => (prev ? { ...prev, navigation: nextNav } : prev));
 
-    if (activePage?.id === page.id && saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
     const updatedPage: SitePage = {
       ...page,
       showInNav: nextShow,
@@ -1139,7 +1183,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
 
     await Promise.all([
       persistConfigPatch({ navigation: nextNav }),
-      persistPageDraft(updatedPage),
+      draftSaveQueue.saveNow(updatedPage),
     ]);
     const label = page.navLabel || page.title;
     showToast(nextShow ? `Added "${label}" to the top menu` : `Removed "${label}" from the top menu`);
@@ -1166,10 +1210,6 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       );
       return;
     }
-    if (activePage?.id === page.id && saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
     const nextEnabled = page.enabled === false;
     const updated: SitePage = {
       ...page,
@@ -1186,7 +1226,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       return persistConfigPatch({ navigation: nextNav });
     })();
 
-    await Promise.all([persistPageDraft(updated), navUpdatePromise]);
+    await Promise.all([draftSaveQueue.saveNow(updated), navUpdatePromise]);
     showToast(updated.enabled ? `Enabled "${page.title}"` : `Hidden "${page.title}" from live site`);
   };
 
@@ -1207,7 +1247,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       if (Array.isArray(json.navigation)) {
         setConfig(prev => (prev ? { ...prev, navigation: json.navigation } : prev));
       }
-      setActivePageId(json.page.id);
+      switchToPage(json.page.id);
       setNewPageTitle('');
       showToast(`Created page "${json.page.title}"`);
     } finally {
@@ -1252,12 +1292,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           <select
             aria-label="Current page"
             value={activePage?.id || ''}
-            onChange={e => {
-              setActivePageId(e.target.value);
-              setSelectedBlockId(null);
-              setHistoryPast([]);
-              setHistoryFuture([]);
-            }}
+            onChange={e => switchToPage(e.target.value)}
             className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white"
           >
             {pages.map(p => (
@@ -1360,10 +1395,10 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             )}
           </span>
 
-          {dirty && activePage && (
+          {dirty && (
             <button
               type="button"
-              onClick={() => persistPageDraft(activePage)}
+              onClick={() => void draftSaveQueue.flushAll()}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold"
             >
               <Save size={13} /> Save
@@ -1375,6 +1410,16 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               href={`/site-preview/${config.previewToken}`}
               target="_blank"
               rel="noopener noreferrer"
+              onPointerDown={() => {
+                if (dirty || pendingMenuPatchRef.current) {
+                  void Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
+                }
+              }}
+              onClick={() => {
+                if (dirty || pendingMenuPatchRef.current) {
+                  void Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
             >
               Preview <ExternalLink size={12} />
@@ -1811,8 +1856,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                                             p.slug === `/playlists/${pl.slug}`
                                         );
                                         if (found) {
-                                          setActivePageId(found.id);
-                                          setSelectedBlockId(null);
+                                          switchToPage(found.id);
                                         }
                                       }}
                                       className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
@@ -1892,10 +1936,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     return (
                       <div
                         key={p.id}
-                        onClick={() => {
-                          setActivePageId(p.id);
-                          setSelectedBlockId(null);
-                        }}
+                        onClick={() => switchToPage(p.id)}
                         className={`p-2.5 rounded-xl border cursor-pointer flex items-center justify-between gap-2 transition ${
                           activePage?.id === p.id
                             ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
@@ -1905,6 +1946,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                         <div className="min-w-0">
                           <div className="text-xs font-bold truncate flex items-center gap-1.5">
                             <span className="truncate">{p.navLabel || p.title}</span>
+                            {dirtyPageIds.includes(p.id) && (
+                              <span
+                                title="Unsaved draft edits"
+                                className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                              />
+                            )}
                             {isHidden && (
                               <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
                                 Off
@@ -1970,11 +2017,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                                     { method: 'DELETE', headers }
                                   );
                                   const json = await resp.json().catch(() => null);
+                                  draftSaveQueue.cancelPage(p.id);
                                   setPages(prev => prev.filter(item => item.id !== p.id));
                                   if (Array.isArray(json?.navigation)) {
                                     setConfig(prev => (prev ? { ...prev, navigation: json.navigation } : prev));
                                   }
-                                  if (activePageId === p.id) setActivePageId('home');
+                                  if (activePageId === p.id) switchToPage('home');
                                 }}
                                 className="p-1 text-slate-400 hover:text-red-500"
                               >
@@ -3284,6 +3332,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           onClose={() => setAiPageBuilderOpen(false)}
           onCommitted={({ page, navigation, mode }) => {
             setAiPageBuilderOpen(false);
+            draftSaveQueue.cancelPage(page.id);
             setPages(prev => {
               const exists = prev.some(p => p.id === page.id);
               return exists ? prev.map(p => (p.id === page.id ? page : p)) : [...prev, page];
@@ -3291,10 +3340,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             if (Array.isArray(navigation)) {
               setConfig(prev => (prev ? { ...prev, navigation } : prev));
             }
-            setActivePageId(page.id);
-            setSelectedBlockId(null);
-            setHistoryPast([]);
-            setHistoryFuture([]);
+            switchToPage(page.id);
             showToast(
               mode === 'create'
                 ? `AI built new page "${page.navLabel || page.title}" (${page.slug})`
@@ -3312,25 +3358,19 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           churchId={churchId}
           churchName={config.brand.churchName}
           onBeforeMutate={async () => {
-            await flushPendingMenuPatch();
-            if (dirty && activePage) {
-              await persistPageDraft(activePage);
-            }
+            await Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
           }}
           onClose={() => setAiReviewerOpen(false)}
           onAppliedChanges={result => {
+            draftSaveQueue.clearAll();
             if (result.config) setConfig(result.config);
             if (Array.isArray(result.pages)) setPages(result.pages);
-            setDirty(false);
             setHistoryPast([]);
             setHistoryFuture([]);
             if (result.summary) showToast(result.summary);
           }}
           onNavigateToTarget={(pageId, blockId) => {
-            setActivePageId(pageId);
-            setSelectedBlockId(blockId || null);
-            setHistoryPast([]);
-            setHistoryFuture([]);
+            switchToPage(pageId, blockId || null);
           }}
         />
       )}

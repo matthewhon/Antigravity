@@ -1525,26 +1525,54 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
             )}
 
             {(block.data?.layout === 'cards' || block.data?.layout === 'poster' || block.data?.layout === 'list' || !block.data?.layout) && (
-              <div>
-                <label className={labelCls}>Image Ratio</label>
-                <div className="grid grid-cols-2 gap-1">
-                  {([
-                    { id: '16:9', label: '16:9 Widescreen' },
-                    { id: '1:1', label: '1:1 Square' },
-                  ] as const).map(opt => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateData('imageRatio', opt.id)}
-                      className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
-                        (block.data?.imageRatio || '16:9') === opt.id
-                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+              <div className="space-y-2.5">
+                <div>
+                  <label className={labelCls}>Image Fit</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    {([
+                      { id: 'contain', label: 'Fit Whole Image' },
+                      { id: 'cover', label: 'Fill & Crop' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('imageFit', opt.id)}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                          (block.data?.imageFit || 'contain') === opt.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Fit Whole Image keeps Planning Center banners &amp; text graphics uncropped.
+                  </p>
+                </div>
+                <div>
+                  <label className={labelCls}>Image Frame Ratio</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {([
+                      { id: '16:9', label: '16:9' },
+                      { id: '1:1', label: '1:1' },
+                      { id: 'auto', label: 'Original' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('imageRatio', opt.id)}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                          (block.data?.imageRatio || '16:9') === opt.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -1807,26 +1835,54 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
               </div>
             )}
             {block.data?.layout !== 'simplified_list' && (
-              <div>
-                <label className={labelCls}>Image Ratio</label>
-                <div className="grid grid-cols-2 gap-1">
-                  {([
-                    { id: '16:9', label: '16:9 Widescreen' },
-                    { id: '1:1', label: '1:1 Square' },
-                  ] as const).map(opt => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateData('imageRatio', opt.id)}
-                      className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
-                        (block.data?.imageRatio || '16:9') === opt.id
-                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+              <div className="space-y-2.5">
+                <div>
+                  <label className={labelCls}>Image Fit</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    {([
+                      { id: 'contain', label: 'Fit Whole Image' },
+                      { id: 'cover', label: 'Fill & Crop' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('imageFit', opt.id)}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                          (block.data?.imageFit || 'contain') === opt.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Fit Whole Image keeps Planning Center banners &amp; text graphics uncropped.
+                  </p>
+                </div>
+                <div>
+                  <label className={labelCls}>Image Frame Ratio</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {([
+                      { id: '16:9', label: '16:9' },
+                      { id: '1:1', label: '1:1' },
+                      { id: 'auto', label: 'Original' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('imageRatio', opt.id)}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                          (block.data?.imageRatio || '16:9') === opt.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -3377,28 +3433,55 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 ))}
               </div>
             </div>
-            {(block.data?.eventStyle || 'card') === 'card' && (
-              <div>
-                <label className={labelCls}>Image Ratio</label>
-                <div className="grid grid-cols-2 gap-1">
-                  {([
-                    { id: '16:9', label: '16:9 Widescreen' },
-                    { id: '1:1', label: '1:1 Square' },
-                  ] as const).map(opt => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateData('imageRatio', opt.id)}
-                      className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
-                        (block.data?.imageRatio || '16:9') === opt.id
-                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+            {(block.data?.eventStyle || 'card') !== 'hero' && (
+              <div className="space-y-2.5">
+                <div>
+                  <label className={labelCls}>Image Fit</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    {([
+                      { id: 'contain', label: 'Fit Whole Image' },
+                      { id: 'cover', label: 'Fill & Crop' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('imageFit', opt.id)}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                          (block.data?.imageFit || 'contain') === opt.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+                {(block.data?.eventStyle || 'card') === 'card' && (
+                  <div>
+                    <label className={labelCls}>Image Frame Ratio</label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([
+                        { id: '16:9', label: '16:9' },
+                        { id: '1:1', label: '1:1' },
+                        { id: 'auto', label: 'Original' },
+                      ] as const).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateData('imageRatio', opt.id)}
+                          className={`py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                            (block.data?.imageRatio || '16:9') === opt.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             <div>

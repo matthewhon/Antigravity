@@ -231,7 +231,10 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
   const imageUrl = event?.imageUrl || event?.image_url || event?.logoUrl || event?.logo_url || '';
   const eventStyle = String(block.data?.eventStyle || 'card'); // 'hero' | 'card' | 'compact'
   const showLocation = block.data?.showLocation !== false;
-  const ratioCls = block.data?.imageRatio === '1:1' ? 'aspect-square' : 'aspect-video';
+  const ratioMode = String(block.data?.imageRatio || '16:9');
+  const ratioCls =
+    ratioMode === '1:1' ? 'aspect-square' : ratioMode === 'auto' ? '' : 'aspect-video';
+  const imgFitCls = block.data?.imageFit === 'cover' ? 'object-cover' : 'object-contain';
 
   return (
     <div>
@@ -311,7 +314,12 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
         <article className="p-4 sm:p-5 border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4" style={cardStyle}>
           <div className="flex items-center gap-4 min-w-0">
             {imageUrl ? (
-              <img src={imageUrl} alt={event.name} className="w-16 h-16 rounded-xl object-cover shrink-0" />
+              <div
+                className="w-24 sm:w-28 aspect-video rounded-xl overflow-hidden shrink-0 flex items-center justify-center"
+                style={{ background: 'var(--site-surface-alt)' }}
+              >
+                <img src={imageUrl} alt={event.name} className={`w-full h-full ${imgFitCls}`} />
+              </div>
             ) : (
               <div className="w-14 h-14 rounded-xl flex flex-col items-center justify-center shrink-0 font-bold" style={{ background: 'var(--site-surface-alt)', color: 'var(--site-primary)' }}>
                 {validStart ? (
@@ -352,9 +360,18 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
         </article>
       ) : (
         <article className="overflow-hidden border shadow-sm grid md:grid-cols-12" style={cardStyle}>
-          <div className={`md:col-span-5 relative min-h-[240px] ${ratioCls} md:aspect-auto`} style={{ background: 'var(--site-surface-alt)' }}>
+          <div
+            className={`md:col-span-5 relative overflow-hidden flex items-center justify-center ${
+              ratioMode === 'auto' ? 'min-h-[200px]' : `min-h-[220px] ${ratioCls} md:aspect-auto`
+            }`}
+            style={{ background: 'var(--site-surface-alt)' }}
+          >
             {imageUrl ? (
-              <img src={imageUrl} alt={event.name || 'Featured Event'} className="w-full h-full object-cover" />
+              <img
+                src={imageUrl}
+                alt={event.name || 'Featured Event'}
+                className={ratioMode === 'auto' ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+              />
             ) : (
               <div
                 className="w-full h-full p-8 flex flex-col items-center justify-center text-center"
