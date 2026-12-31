@@ -2109,7 +2109,20 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
           : 0;
       const alternateSides = block.data?.alternateSides !== false;
       const ratioCss = imageRatio === '16:9' ? '16/9' : imageRatio === '1:1' ? '1/1' : '4/3';
-      const minMediaFrameCss = minPhotoSize ? `height:${minPhotoSize}px;` : `aspect-ratio:${ratioCss};`;
+      const minRatioScale = imageRatio === '16:9' ? 0.75 : imageRatio === '1:1' ? 1.333 : 1;
+      const scaledMinHeight = minPhotoSize
+        ? Math.max(105, Math.min(560, Math.round(minPhotoSize * minRatioScale)))
+        : 0;
+      const scaledSpotHeight = minPhotoSize
+        ? Math.max(120, Math.min(560, Math.round(minPhotoSize * minRatioScale * 1.15)))
+        : 0;
+      const minMediaFrameCss = scaledMinHeight
+        ? `position:relative;width:100%;height:${scaledMinHeight}px;`
+        : `position:relative;width:100%;aspect-ratio:${ratioCss};`;
+      const minSpotMediaCss = scaledSpotHeight
+        ? `position:relative;width:100%;height:${scaledSpotHeight}px;border-radius:calc(var(--r-card) * 0.65);overflow:hidden;`
+        : `position:relative;width:100%;aspect-ratio:${ratioCss};border-radius:calc(var(--r-card) * 0.65);overflow:hidden;`;
+      const minImgAbsCss = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;';
       const viewAllHref = typeof block.data?.viewAllHref === 'string' ? block.data.viewAllHref.trim() : '';
 
       const headerHtml = viewAllHref
@@ -2142,7 +2155,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
       const renderCardHtml = (m: any) => {
         const hasPhoto = showImages && Boolean(m.imageUrl);
         return `<article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">
-          ${hasPhoto ? `<div style="${minMediaFrameCss}overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+          ${hasPhoto ? `<div style="${minMediaFrameCss}overflow:hidden;flex-shrink:0"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="${minImgAbsCss}${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
           <div style="padding:22px;display:flex;flex-direction:column;flex:1">
             ${m.ageGroup ? `<span class="s-badge" style="align-self:flex-start">${escapeHtml(m.ageGroup)}</span>` : ''}
             <h3 class="s-h3" style="font-family:var(--font-h)">${escapeHtml(m.name || '')}</h3>
@@ -2176,7 +2189,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
                 const flip = alternateSides && idx % 2 === 1;
                 return `<article class="s-min-alt-row${flip ? ' is-flip' : ''}">
                   <div class="s-min-alt-media" style="${minMediaFrameCss}">
-                    <img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" />
+                    <img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="${minImgAbsCss}${getSsrImageFocusCss(m.imageFocus)}" />
                   </div>
                   <div class="s-min-alt-body">
                     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
@@ -2202,7 +2215,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
           ${
             lead
               ? `<article class="s-card s-min-spot${leadHasPhoto ? '' : ' is-no-media'}" style="padding:0;overflow:hidden;margin-bottom:24px">
-                  ${leadHasPhoto ? `<div style="${minPhotoSize ? `height:${Math.min(520, Math.round(minPhotoSize * 1.15))}px;` : `aspect-ratio:${ratioCss};min-height:280px;`}overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(lead.imageUrl))}" alt="${escapeHtml(lead.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(lead.imageFocus)}" /></div>` : ''}
+                  ${leadHasPhoto ? `<div style="background:var(--surface-alt);padding:20px;display:flex;align-items:center"><div style="${minSpotMediaCss}"><img loading="lazy" src="${escapeHtml(safeUrl(lead.imageUrl))}" alt="${escapeHtml(lead.name || '')}" style="${minImgAbsCss}${getSsrImageFocusCss(lead.imageFocus)}" /></div></div>` : ''}
                   <div style="padding:32px;display:flex;flex-direction:column;justify-content:center">
                     ${lead.ageGroup ? `<span class="s-badge" style="align-self:flex-start;margin-bottom:10px">${escapeHtml(lead.ageGroup)}</span>` : ''}
                     <h3 class="s-h2" style="font-size:clamp(1.45rem,2.4vw,2rem);margin:0 0 10px">${escapeHtml(lead.name || '')}</h3>
@@ -2233,7 +2246,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
                   ${
                     showImages
                       ? m.imageUrl
-                        ? `<div class="s-min-hcard-thumb"${minPhotoSize ? ` style="--min-thumb-size:${Math.round(minPhotoSize * 0.65)}px"` : ''}><img loading="lazy" decoding="async" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>`
+                        ? `<div class="s-min-hcard-thumb" style="position:relative;aspect-ratio:${ratioCss};height:auto${minPhotoSize ? `;--min-thumb-size:${Math.round(minPhotoSize * 0.72)}px` : ''}"><img loading="lazy" decoding="async" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="${minImgAbsCss}${getSsrImageFocusCss(m.imageFocus)}" /></div>`
                         : `<div class="s-avatar s-avatar-init">${escapeHtml(initials || 'M')}</div>`
                       : ''
                   }
@@ -2260,7 +2273,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
                 (m: any, i: number) => `<div class="s-min-ed-row">
                   <div style="display:flex;align-items:flex-start;gap:12px">
                     <span style="font-size:.78rem;font-weight:700;color:var(--sec-eyebrow,var(--primary));padding-top:4px">${String(i + 1).padStart(2, '0')}</span>
-                    ${showImages && m.imageUrl ? `<div style="width:${minPhotoSize ? Math.round(minPhotoSize * 0.45) : 64}px;height:${minPhotoSize ? Math.round(minPhotoSize * 0.34) : 48}px;border-radius:8px;overflow:hidden;flex-shrink:0"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+                    ${showImages && m.imageUrl ? `<div style="position:relative;width:${minPhotoSize ? Math.round(minPhotoSize * 0.45) : 72}px;aspect-ratio:${ratioCss};border-radius:8px;overflow:hidden;flex-shrink:0"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="${minImgAbsCss}${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
                     <div>
                       <h3 class="s-h3" style="margin:0;font-family:var(--font-h)">${escapeHtml(m.name || '')}</h3>
                       ${m.ageGroup ? `<div style="font-size:.72rem;font-weight:700;text-transform:uppercase;color:var(--sec-eyebrow,var(--primary));margin-top:2px">${escapeHtml(m.ageGroup)}</div>` : ''}
@@ -2305,7 +2318,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
                 return `<div role="tabpanel" aria-labelledby="${escapeHtml(tabsId)}-tab-${idx}" data-s-panel-idx="${idx}" ${idx === 0 ? 'tabindex="0"' : 'hidden="until-found"'}>
                   <div style="padding-top:22px">
                     <article class="s-card s-min-spot${hasPhoto ? '' : ' is-no-media'}" style="padding:0;overflow:hidden">
-                      ${hasPhoto ? `<div style="${minPhotoSize ? `height:${Math.min(500, Math.round(minPhotoSize * 1.15))}px;` : `aspect-ratio:${ratioCss};min-height:280px;`}overflow:hidden"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>` : ''}
+                      ${hasPhoto ? `<div style="background:var(--surface-alt);padding:20px;display:flex;align-items:center"><div style="${minSpotMediaCss}"><img loading="lazy" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="${minImgAbsCss}${getSsrImageFocusCss(m.imageFocus)}" /></div></div>` : ''}
                       <div style="padding:32px;display:flex;flex-direction:column;justify-content:center">
                         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
                           <span class="s-role" style="margin:0">${String(idx + 1).padStart(2, '0')} / ${String(items.length).padStart(2, '0')}</span>
@@ -5508,8 +5521,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var isAutoRatio = cfg.imageRatio === 'auto';
               var rawEvPs = Number(cfg.photoSize);
               var evPhotoSize = isFinite(rawEvPs) && rawEvPs > 0 ? Math.max(120, Math.min(420, Math.round(rawEvPs))) : 0;
-              var useAutoEvImg = isAutoRatio && !evPhotoSize;
-              var ratioStyle = evPhotoSize ? ('height:'+evPhotoSize+'px;') : (isAutoRatio ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;'));
+              var evScaledH = evPhotoSize ? Math.max(110, Math.min(560, Math.round(evPhotoSize * (cfg.imageRatio === '1:1' ? 1.45 : 1)))) : 0;
+              var useAutoEvImg = isAutoRatio && !evScaledH;
+              var ratioStyle = evScaledH ? ('height:'+evScaledH+'px;') : (isAutoRatio ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;'));
               var evImgFit = cfg.imageFit === 'cover' ? 'cover' : 'contain';
               var evImgStyle = useAutoEvImg ? 'width:100%;height:auto;display:block' : ('width:100%;height:100%;object-fit:'+evImgFit+';display:block');
               var evListMediaStyle = evPhotoSize ? ('--ev-media-size:'+evPhotoSize+'px;--ev-media-h:'+Math.round(evPhotoSize*0.68)+'px;--ev-media-mob-h:'+Math.round(evPhotoSize*0.68)+'px') : '';
@@ -5733,8 +5747,9 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             var featAuto = cfg.imageRatio === 'auto';
             var rawFeatPs = Number(cfg.photoSize);
             var featPhotoSize = isFinite(rawFeatPs) && rawFeatPs > 0 ? Math.max(140, Math.min(460, Math.round(rawFeatPs))) : 0;
-            var featUseAutoImg = featAuto && !featPhotoSize;
-            var featImgStyle = featUseAutoImg ? 'width:100%;height:auto;display:block' : ('width:100%;height:100%;object-fit:'+featFit+';display:block');
+            var featScaledH = featPhotoSize ? Math.max(120, Math.min(560, Math.round(featPhotoSize * (cfg.imageRatio === '1:1' ? 1.45 : 1)))) : 0;
+            var featUseAutoImg = featAuto && !featScaledH;
+            var featImgStyle = featUseAutoImg ? 'width:100%;height:auto;display:block' : ('position:absolute;inset:0;width:100%;height:100%;object-fit:'+featFit+';display:block');
             if (st === 'hero') {
               el.innerHTML = '<article style="position:relative;overflow:hidden;border-radius:var(--r-card);min-height:'+(featPhotoSize ? Math.max(260, featPhotoSize + 120) : 360)+'px;display:flex;align-items:flex-end;padding:36px;color:#fff;background:'+(img?'linear-gradient(to top,rgba(15,23,42,.92),rgba(15,23,42,.35)),url('+esc(safeHref(img))+') center/cover':'linear-gradient(135deg,var(--primary),#0f172a)')+'">' +
                 '<div style="max-width:640px"><span class="s-pill">Featured Event</span><h3 class="s-h1" style="font-size:clamp(1.8rem,4vw,2.8rem);margin:6px 0 10px">'+esc(ev.name||ev.title)+'</h3>' +
@@ -5750,11 +5765,13 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   '<div><div class="s-eyebrow" style="margin-bottom:2px">Featured'+(dateStr?' · '+esc(dateStr):'')+'</div><strong style="font-size:1.05rem">'+esc(ev.name||ev.title)+'</strong>'+(showLoc&&ev.location?'<div class="s-muted" style="font-size:.82rem">&#128205; '+esc(ev.location)+'</div>':'')+'</div></div>' +
                 (link!=='#' ? '<a class="s-btn s-btn-primary" style="padding:10px 18px;font-size:.85rem" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">'+esc(cfg.ctaText||'Register Now')+' &#8599;</a>' : '') + '</article>';
             } else {
-              var featRatio = featPhotoSize ? ('height:'+featPhotoSize+'px;') : (featAuto ? '' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;'));
+              var featRatio = featScaledH ? ('height:'+featScaledH+'px;') : (featAuto ? 'min-height:200px;' : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1;' : 'aspect-ratio:16/9;'));
               el.innerHTML = '<article class="s-card s-grid-2" style="padding:0;overflow:hidden;gap:0;align-items:stretch">' +
-                '<div style="'+(featPhotoSize ? '' : 'min-height:220px;')+featRatio+'background:'+(img?'var(--surface-alt)':'linear-gradient(135deg,var(--primary),#0f172a)')+';color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
-                  (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Featured Event')+'" style="'+featImgStyle+'" />'
-                    : (validDt ? '<div style="text-align:center;padding:24px"><div style="font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.18em">'+esc(validDt.toLocaleDateString('en-US',{month:'long'}))+'</div><div style="font-size:3.5rem;font-weight:800;line-height:1">'+validDt.getDate()+'</div></div>' : '')) +
+                '<div style="background:'+(img?'var(--surface-alt)':'linear-gradient(135deg,var(--primary),#0f172a)')+';padding:16px;display:flex;align-items:center;justify-content:center">' +
+                  '<div style="position:relative;width:100%;'+featRatio+(img?'border-radius:calc(var(--r-card) * 0.55);':'')+'color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
+                    (img ? '<img src="'+esc(safeHref(img))+'" alt="'+esc(ev.name||'Featured Event')+'" style="'+featImgStyle+'" />'
+                      : (validDt ? '<div style="text-align:center;padding:24px"><div style="font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.18em">'+esc(validDt.toLocaleDateString('en-US',{month:'long'}))+'</div><div style="font-size:3.5rem;font-weight:800;line-height:1">'+validDt.getDate()+'</div></div>' : '')) +
+                  '</div>' +
                 '</div>' +
                 '<div style="padding:28px"><span class="s-badge">Featured Event</span><h3 class="s-h2" style="font-size:1.8rem;margin:10px 0">'+esc(ev.name||ev.title)+'</h3>' +
                   (dateStr ? '<p class="s-muted" style="font-size:.9rem;margin:0 0 8px">'+esc(dateStr)+'</p>' : '') +
@@ -5789,7 +5806,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
               var selType = '', searchQ = '';
               var rawGrpPs = Number(cfg.photoSize);
               var grpPhotoSize = isFinite(rawGrpPs) && rawGrpPs > 0 ? Math.max(120, Math.min(400, Math.round(rawGrpPs))) : 0;
-              var ratioStyle = grpPhotoSize ? ('height:'+grpPhotoSize+'px') : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1' : 'aspect-ratio:16/9');
+              var grpScaledH = grpPhotoSize ? Math.max(110, Math.min(520, Math.round(grpPhotoSize * (cfg.imageRatio === '1:1' ? 1.45 : 1)))) : 0;
+              var ratioStyle = grpScaledH ? ('height:'+grpScaledH+'px') : (cfg.imageRatio === '1:1' ? 'aspect-ratio:1/1' : 'aspect-ratio:16/9');
               var grpListMediaStyle = grpPhotoSize ? ('--ev-media-size:'+grpPhotoSize+'px;--ev-media-h:'+Math.round(grpPhotoSize*0.68)+'px;--ev-media-mob-h:'+Math.round(grpPhotoSize*0.68)+'px') : '--ev-media-size:220px;--ev-media-h:150px';
               var rawMax = Number(cfg.maxItems == null ? 12 : cfg.maxItems);
               var maxN = isFinite(rawMax) && rawMax > 0 ? rawMax : 0;

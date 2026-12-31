@@ -962,6 +962,38 @@ export function normalizeWidgetPhotoSize(
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
+export function getMinistriesAspectRatioCss(ratio?: string): string {
+  if (ratio === '16:9') return '16 / 9';
+  if (ratio === '1:1') return '1 / 1';
+  return '4 / 3';
+}
+
+/**
+ * Scales a custom widget `photoSize` height proportionally to the selected
+ * aspect ratio so changing Photo Shape / Image Frame Ratio still visibly
+ * reshapes photos even when a custom Photo Size slider value is active.
+ */
+export function resolveRatioScaledPhotoHeight(
+  photoSize: number | undefined,
+  ratio?: string,
+  opts?: { baseline?: '4:3' | '16:9'; multiplier?: number; min?: number; max?: number }
+): number | undefined {
+  if (!photoSize || !Number.isFinite(photoSize) || photoSize <= 0) return undefined;
+  const baseline = opts?.baseline || '4:3';
+  const multiplier = opts?.multiplier ?? 1;
+  const min = opts?.min ?? 96;
+  const max = opts?.max ?? 560;
+  let scale = 1;
+  if (baseline === '4:3') {
+    if (ratio === '16:9') scale = 0.75;
+    else if (ratio === '1:1') scale = 1.333;
+  } else {
+    if (ratio === '1:1') scale = 1.45;
+    else if (ratio === '4:3') scale = 1.25;
+  }
+  return Math.max(min, Math.min(max, Math.round(photoSize * scale * multiplier)));
+}
+
 export interface NormalizedButtonLinksData {
   body: string;
   textPosition: ButtonLinksTextPosition;

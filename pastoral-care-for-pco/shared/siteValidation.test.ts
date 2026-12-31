@@ -57,7 +57,9 @@ import {
   getBlockBackgroundConfig,
   getBlockImageFocus,
   getBlockSectionCta,
+  getMinistriesAspectRatioCss,
   normalizeYoutubeLiveBlockData,
+  resolveRatioScaledPhotoHeight,
   sanitizeYoutubeChannelInput,
   getBlockVideoConfig,
   getImageFocusCssStyle,
@@ -1275,5 +1277,16 @@ assert.equal(
   ),
   null
 );
+
+// 20. Photo Shape + Photo Size proportional scaling
+assert.equal(getMinistriesAspectRatioCss('16:9'), '16 / 9');
+assert.equal(getMinistriesAspectRatioCss('4:3'), '4 / 3');
+assert.equal(getMinistriesAspectRatioCss('1:1'), '1 / 1');
+assert.equal(resolveRatioScaledPhotoHeight(undefined, '1:1'), undefined);
+assert.equal(resolveRatioScaledPhotoHeight(220, '16:9', { baseline: '4:3' }), 165);
+assert.equal(resolveRatioScaledPhotoHeight(220, '4:3', { baseline: '4:3' }), 220);
+assert.equal(resolveRatioScaledPhotoHeight(220, '1:1', { baseline: '4:3' }), 293);
+assert.equal(resolveRatioScaledPhotoHeight(220, '16:9', { baseline: '16:9' }), 220);
+assert.equal(resolveRatioScaledPhotoHeight(220, '1:1', { baseline: '16:9' }), 319);
 
 console.log('✓ All siteValidation tests passed!');

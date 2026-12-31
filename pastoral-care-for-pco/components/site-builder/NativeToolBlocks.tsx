@@ -55,6 +55,7 @@ import {
   normalizeWidgetPhotoSize,
   PLEDGE_ACCENT_PALETTES,
   resolvePledgeCampaignDisplayConfig,
+  resolveRatioScaledPhotoHeight,
 } from '../../shared/siteToolHelpers';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { CanvasPhotoDragOverlay } from './ImagePositionEditor';
@@ -350,9 +351,16 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
   const ratioMode = String(block.data?.imageRatio || '16:9');
   const ratioCls =
     ratioMode === '1:1' ? 'aspect-square' : ratioMode === 'auto' ? '' : 'aspect-video';
+  const ratioCss =
+    ratioMode === '1:1' ? '1 / 1' : ratioMode === 'auto' ? undefined : '16 / 9';
   const imgFitCls = block.data?.imageFit === 'cover' ? 'object-cover' : 'object-contain';
   const photoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 120, 420);
-  const useNaturalAutoImg = ratioMode === 'auto' && !photoSize;
+  const scaledPhotoHeight = resolveRatioScaledPhotoHeight(photoSize, ratioMode, {
+    baseline: '16:9',
+    min: 110,
+    max: 560,
+  });
+  const useNaturalAutoImg = ratioMode === 'auto' && !scaledPhotoHeight;
 
   const filtered = useMemo(() => {
     let list = preFiltered;
@@ -910,14 +918,18 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                 style={cardStyle}
               >
                 <div
-                  className={`relative w-full overflow-hidden flex items-center justify-center ${
-                    photoSize ? '' : ratioMode === 'auto' ? 'min-h-[160px]' : ratioCls
+                  className={`relative w-full shrink-0 overflow-hidden flex items-center justify-center ${
+                    scaledPhotoHeight ? '' : ratioMode === 'auto' ? 'min-h-[160px]' : ratioCls
                   }`}
                   style={{
                     background: imageUrl
                       ? 'var(--site-surface-alt)'
                       : 'linear-gradient(135deg, var(--site-primary), #1e293b)',
-                    ...(photoSize ? { height: `${photoSize}px` } : {}),
+                    ...(scaledPhotoHeight
+                      ? { height: `${scaledPhotoHeight}px` }
+                      : ratioCss
+                      ? { aspectRatio: ratioCss }
+                      : {}),
                   }}
                 >
                   {imageUrl ? (
@@ -926,7 +938,9 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
                       alt={ev.name || 'Event'}
                       loading="lazy"
                       className={`${
-                        useNaturalAutoImg ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`
+                        useNaturalAutoImg
+                          ? 'w-full h-auto block'
+                          : `absolute inset-0 w-full h-full ${imgFitCls}`
                       } group-hover:scale-[1.02] transition duration-300`}
                     />
                   ) : (
@@ -1077,19 +1091,27 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
               >
                 {imageUrl ? (
                   <div
-                    className={`w-full overflow-hidden flex items-center justify-center ${
-                      photoSize ? '' : ratioCls
+                    className={`relative w-full shrink-0 overflow-hidden flex items-center justify-center ${
+                      scaledPhotoHeight ? '' : ratioCls
                     }`}
                     style={{
                       background: 'var(--site-surface-alt)',
-                      ...(photoSize ? { height: `${photoSize}px` } : {}),
+                      ...(scaledPhotoHeight
+                        ? { height: `${scaledPhotoHeight}px` }
+                        : ratioCss
+                        ? { aspectRatio: ratioCss }
+                        : {}),
                     }}
                   >
                     <img
                       src={imageUrl}
                       alt={ev.name || ev.title || 'Event'}
                       loading="lazy"
-                      className={useNaturalAutoImg ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
+                      className={
+                        useNaturalAutoImg
+                          ? 'w-full h-auto block'
+                          : `absolute inset-0 w-full h-full ${imgFitCls}`
+                      }
                     />
                   </div>
                 ) : (
@@ -1327,8 +1349,15 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
   const maxItems = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 0;
   const layout = block.data?.layout === 'list' ? 'list' : 'grid';
   const gridCols = String(block.data?.gridCols || '3');
-  const ratioCls = block.data?.imageRatio === '1:1' ? 'aspect-square' : 'aspect-video';
+  const groupRatioMode = block.data?.imageRatio === '1:1' ? '1:1' : '16:9';
+  const ratioCls = groupRatioMode === '1:1' ? 'aspect-square' : 'aspect-video';
+  const groupRatioCss = groupRatioMode === '1:1' ? '1 / 1' : '16 / 9';
   const groupPhotoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 120, 400);
+  const scaledGroupPhotoHeight = resolveRatioScaledPhotoHeight(groupPhotoSize, groupRatioMode, {
+    baseline: '16:9',
+    min: 110,
+    max: 520,
+  });
   const showTags = block.data?.showTags !== false;
   const showSearch = block.data?.showSearch !== false;
 
@@ -1506,13 +1535,22 @@ export const NativeGroupsBlock: React.FC<ToolBlockProps> = ({ churchId, block, a
               <article key={g.id || idx} className="overflow-hidden border flex flex-col shadow-sm hover:shadow-md transition" style={cardStyle}>
                 {g.headerImage && (
                   <div
-                    className={`w-full overflow-hidden ${groupPhotoSize ? '' : ratioCls}`}
+                    className={`relative w-full shrink-0 overflow-hidden ${
+                      scaledGroupPhotoHeight ? '' : ratioCls
+                    }`}
                     style={{
                       background: 'var(--site-surface-alt)',
-                      ...(groupPhotoSize ? { height: `${groupPhotoSize}px` } : {}),
+                      ...(scaledGroupPhotoHeight
+                        ? { height: `${scaledGroupPhotoHeight}px` }
+                        : { aspectRatio: groupRatioCss }),
                     }}
                   >
-                    <img src={g.headerImage} alt={g.name} loading="lazy" className="w-full h-full object-cover" />
+                    <img
+                      src={g.headerImage}
+                      alt={g.name}
+                      loading="lazy"
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
                   </div>
                 )}
                 <div className="p-6 flex-1 flex flex-col">

@@ -3164,6 +3164,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           <BlockInspectorPanel
             churchId={churchId}
             churchName={config.brand.churchName}
+            themeId={config.themeId}
             block={selectedBlock}
             tools={tools}
             pages={config.pages}

@@ -28,8 +28,10 @@ import {
   getBlockSectionCta,
   getBlockVideoConfig,
   getImageFocusCssStyle,
+  getMinistriesAspectRatioCss,
   normalizeButtonLinksBlockData,
   normalizeWidgetPhotoSize,
+  resolveRatioScaledPhotoHeight,
 } from '../../shared/siteToolHelpers';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { BlockAmbientVideoLayer, BlockPlayableVideoPlayer, BlockVideoModal } from './BlockVideoMedia';
@@ -310,8 +312,11 @@ const MinistriesTabbedShowcase: React.FC<MinistriesTabbedShowcaseProps> = ({
               >
                 <div className={hasMedia ? 'grid @site-lg/site:grid-cols-12 items-stretch' : 'p-6 @site-sm/site:p-10'}>
                   {hasMedia && (
-                    <div className="@site-lg/site:col-span-6">
-                      {renderMedia(item, idx, `${ratioClass} @site-lg/site:h-full @site-lg/site:aspect-auto @site-lg/site:min-h-[320px]`, 'tab')}
+                    <div
+                      className="@site-lg/site:col-span-6 p-4 @site-sm/site:p-6 flex items-center"
+                      style={{ background: 'var(--site-surface-alt)' }}
+                    >
+                      {renderMedia(item, idx, `${ratioClass} shadow-xs`, 'tab')}
                     </div>
                   )}
                   <div className={`${hasMedia ? '@site-lg/site:col-span-6 p-6 @site-sm/site:p-10' : ''} flex flex-col justify-center`}>
@@ -3392,7 +3397,19 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       const imageRatio = String(block.data?.imageRatio || '4:3');
       const photoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 140, 440);
       const alternateSides = block.data?.alternateSides !== false;
-      const ratioClass = photoSize ? '' : getMinistriesRatioClass(imageRatio);
+      const ratioCss = getMinistriesAspectRatioCss(imageRatio);
+      const scaledPhotoHeight = resolveRatioScaledPhotoHeight(photoSize, imageRatio, {
+        baseline: '4:3',
+        min: 105,
+        max: 560,
+      });
+      const spotlightPhotoHeight = resolveRatioScaledPhotoHeight(photoSize, imageRatio, {
+        baseline: '4:3',
+        multiplier: 1.15,
+        min: 120,
+        max: 560,
+      });
+      const ratioClass = scaledPhotoHeight ? '' : getMinistriesRatioClass(imageRatio);
       const itemAccentColor = isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)';
 
       const header = (
@@ -3493,16 +3510,20 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         idx: number,
         sizeClass: string,
         keyPrefix = 'min',
-        roundedStyle?: React.CSSProperties
+        frameStyle?: React.CSSProperties
       ) => {
         const moveKey = `${keyPrefix}_${idx}`;
         const isMoving = editable && repositioningKey === moveKey;
+        const hasExplicitHeight = Boolean(frameStyle && frameStyle.height);
         return (
           <div
-            className={`relative overflow-hidden group ${sizeClass}`}
+            className={`relative w-full shrink-0 overflow-hidden group ${sizeClass}`}
             style={{
               background: 'linear-gradient(135deg, var(--site-primary), #1e293b)',
-              ...roundedStyle,
+              ...(!hasExplicitHeight && !(frameStyle && frameStyle.aspectRatio)
+                ? { aspectRatio: ratioCss }
+                : {}),
+              ...frameStyle,
             }}
           >
             {item.imageUrl ? (
@@ -3510,12 +3531,12 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 src={item.imageUrl}
                 alt={item.name || 'Ministry photo'}
                 loading="lazy"
-                className="w-full h-full object-cover"
+                className="absolute inset-0 w-full h-full object-cover"
                 style={getImageFocusCssStyle(item.imageFocus)}
               />
             ) : (
               <div
-                className="w-full h-full flex items-center justify-center p-4 text-center text-white/90 font-bold text-lg"
+                className="absolute inset-0 w-full h-full flex items-center justify-center p-4 text-center text-white/90 font-bold text-lg"
                 style={headingStyle}
               >
                 {editable ? (
@@ -3579,7 +3600,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 idx,
                 ratioClass,
                 keyPrefix,
-                photoSize ? { height: `${photoSize}px` } : undefined
+                scaledPhotoHeight ? { height: `${scaledPhotoHeight}px` } : { aspectRatio: ratioCss }
               )}
             <div className="p-5 @site-sm/site:p-6 flex-1 flex flex-col">
               {item.ageGroup && (
@@ -3665,7 +3686,9 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     <div className={`@site-lg/site:col-span-6 ${flipDesktop ? '@site-lg/site:order-2' : ''}`}>
                       {renderItemMedia(item, idx, `${ratioClass} shadow-md`, 'altrow', {
                         borderRadius: 'var(--site-radius-card)',
-                        ...(photoSize ? { height: `${photoSize}px` } : {}),
+                        ...(scaledPhotoHeight
+                          ? { height: `${scaledPhotoHeight}px` }
+                          : { aspectRatio: ratioCss }),
                       })}
                     </div>
                     <div className={`@site-lg/site:col-span-6 space-y-3 ${flipDesktop ? '@site-lg/site:order-1' : ''}`}>
@@ -3726,13 +3749,21 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               >
                 <div className={leadHasMedia ? 'grid @site-lg/site:grid-cols-12 items-stretch' : 'p-6 @site-sm/site:p-10'}>
                   {leadHasMedia && (
-                    <div className="@site-lg/site:col-span-6">
+                    <div
+                      className="@site-lg/site:col-span-6 p-4 @site-sm/site:p-6 flex items-center"
+                      style={{ background: 'var(--site-surface-alt)' }}
+                    >
                       {renderItemMedia(
                         lead,
                         0,
-                        photoSize ? '' : `${ratioClass} @site-lg/site:h-full @site-lg/site:aspect-auto @site-lg/site:min-h-[300px]`,
+                        `${ratioClass} shadow-xs`,
                         'spot',
-                        photoSize ? { height: `${Math.min(520, Math.round(photoSize * 1.15))}px` } : undefined
+                        {
+                          borderRadius: 'calc(var(--site-radius-card) * 0.65)',
+                          ...(spotlightPhotoHeight
+                            ? { height: `${spotlightPhotoHeight}px` }
+                            : { aspectRatio: ratioCss }),
+                        }
                       )}
                     </div>
                   )}
@@ -3790,17 +3821,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     {showImages && (
                       hasImg || editable ? (
                         <div
-                          className={`${photoSize ? 'w-full' : 'w-full @site-sm/site:w-28 @site-md/site:w-32'} shrink-0`}
-                          style={photoSize ? { maxWidth: `${Math.round(photoSize * 0.65)}px` } : undefined}
+                          className={`${photoSize ? 'w-full' : 'w-full @site-sm/site:w-32 @site-md/site:w-36'} shrink-0`}
+                          style={photoSize ? { maxWidth: `${Math.round(photoSize * 0.72)}px` } : undefined}
                         >
                           {renderItemMedia(
                             item,
                             idx,
-                            photoSize ? '' : 'aspect-[4/3] @site-sm/site:aspect-square',
+                            getMinistriesRatioClass(imageRatio),
                             'hcard',
                             {
                               borderRadius: 'calc(var(--site-radius-card) * 0.65)',
-                              ...(photoSize ? { height: `${Math.round(photoSize * 0.65)}px` } : {}),
+                              aspectRatio: ratioCss,
                             }
                           )}
                         </div>
@@ -3861,22 +3892,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                     </span>
                     {showImages && item.imageUrl && (
                       <div
-                        className={`${photoSize ? '' : 'w-16 h-12'} shrink-0 overflow-hidden`}
+                        className="relative shrink-0 overflow-hidden"
                         style={{
                           borderRadius: 'calc(var(--site-radius-card) * 0.4)',
-                          ...(photoSize
-                            ? {
-                                width: `${Math.round(photoSize * 0.45)}px`,
-                                height: `${Math.round(photoSize * 0.34)}px`,
-                              }
-                            : {}),
+                          width: `${photoSize ? Math.round(photoSize * 0.45) : 72}px`,
+                          aspectRatio: ratioCss,
                         }}
                       >
                         <img
                           src={item.imageUrl}
                           alt={item.name || ''}
                           loading="lazy"
-                          className="w-full h-full object-cover"
+                          className="absolute inset-0 w-full h-full object-cover"
                           style={getImageFocusCssStyle(item.imageFocus)}
                         />
                       </div>
@@ -3934,9 +3961,14 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 renderItemMedia(
                   it,
                   i,
-                  photoSize ? '' : rCls,
+                  spotlightPhotoHeight ? 'shadow-xs' : rCls,
                   prefix,
-                  photoSize ? { height: `${Math.min(500, Math.round(photoSize * 1.15))}px` } : undefined
+                  {
+                    borderRadius: 'calc(var(--site-radius-card) * 0.65)',
+                    ...(spotlightPhotoHeight
+                      ? { height: `${spotlightPhotoHeight}px` }
+                      : { aspectRatio: ratioCss }),
+                  }
                 )
               }
               handleLinkClick={handleLinkClick}

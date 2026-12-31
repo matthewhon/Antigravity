@@ -52,6 +52,7 @@ import {
   computeNextServiceOccurrence,
   getBlockBackgroundConfig,
   normalizeWidgetPhotoSize,
+  resolveRatioScaledPhotoHeight,
   type ParsedPodcastEpisode,
   type ParsedPodcastFeed,
 } from '../../shared/siteToolHelpers';
@@ -236,9 +237,16 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
   const ratioMode = String(block.data?.imageRatio || '16:9');
   const ratioCls =
     ratioMode === '1:1' ? 'aspect-square' : ratioMode === 'auto' ? '' : 'aspect-video';
+  const ratioCss =
+    ratioMode === '1:1' ? '1 / 1' : ratioMode === 'auto' ? undefined : '16 / 9';
   const imgFitCls = block.data?.imageFit === 'cover' ? 'object-cover' : 'object-contain';
   const photoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 140, 460);
-  const useNaturalAutoImg = ratioMode === 'auto' && !photoSize;
+  const scaledPhotoHeight = resolveRatioScaledPhotoHeight(photoSize, ratioMode, {
+    baseline: '16:9',
+    min: 120,
+    max: 560,
+  });
+  const useNaturalAutoImg = ratioMode === 'auto' && !scaledPhotoHeight;
 
   return (
     <div>
@@ -370,44 +378,61 @@ export const NativeFeaturedEventBlock: React.FC<ExtendedToolBlockProps> = ({
           </div>
         </article>
       ) : (
-        <article className="overflow-hidden border shadow-sm grid @site-md/site:grid-cols-12" style={cardStyle}>
+        <article className="overflow-hidden border shadow-sm grid @site-md/site:grid-cols-12 items-stretch" style={cardStyle}>
           <div
-            className={`@site-md/site:col-span-5 relative overflow-hidden flex items-center justify-center ${
-              photoSize
-                ? ''
-                : ratioMode === 'auto'
-                ? 'min-h-[200px]'
-                : `min-h-[220px] ${ratioCls} @site-md/site:aspect-auto`
-            }`}
+            className="@site-md/site:col-span-5 flex items-center justify-center p-4 @site-sm/site:p-5"
             style={{
-              background: 'var(--site-surface-alt)',
-              ...(photoSize ? { height: `${photoSize}px` } : {}),
+              background: imageUrl
+                ? 'var(--site-surface-alt)'
+                : 'linear-gradient(135deg, var(--site-primary), #0f172a)',
             }}
           >
-            {imageUrl ? (
-              <img
-                src={imageUrl}
-                alt={event.name || 'Featured Event'}
-                className={useNaturalAutoImg ? 'w-full h-auto block' : `w-full h-full ${imgFitCls}`}
-              />
-            ) : (
-              <div
-                className="w-full h-full p-8 flex flex-col items-center justify-center text-center"
-                style={{ background: 'linear-gradient(135deg, var(--site-primary), #0f172a)', color: '#fff' }}
-              >
-                {validStart && (
-                  <>
-                    <span className="text-xs font-extrabold uppercase tracking-[0.2em] opacity-80">
-                      {validStart.toLocaleDateString('en-US', { month: 'long' })}
-                    </span>
-                    <span className="text-6xl font-extrabold leading-none my-1">{validStart.getDate()}</span>
-                    <span className="text-sm font-semibold opacity-90">
-                      {validStart.toLocaleDateString('en-US', { weekday: 'long' })}
-                    </span>
-                  </>
-                )}
-              </div>
-            )}
+            <div
+              className={`relative w-full overflow-hidden flex items-center justify-center ${
+                scaledPhotoHeight
+                  ? ''
+                  : ratioMode === 'auto'
+                  ? 'min-h-[200px]'
+                  : ratioCls
+              }`}
+              style={{
+                borderRadius: imageUrl ? 'calc(var(--site-radius-card) * 0.55)' : undefined,
+                ...(scaledPhotoHeight
+                  ? { height: `${scaledPhotoHeight}px` }
+                  : ratioCss
+                  ? { aspectRatio: ratioCss }
+                  : {}),
+              }}
+            >
+              {imageUrl ? (
+                <img
+                  src={imageUrl}
+                  alt={event.name || 'Featured Event'}
+                  className={
+                    useNaturalAutoImg
+                      ? 'w-full h-auto block'
+                      : `absolute inset-0 w-full h-full ${imgFitCls}`
+                  }
+                />
+              ) : (
+                <div
+                  className="w-full h-full p-8 flex flex-col items-center justify-center text-center"
+                  style={{ color: '#fff' }}
+                >
+                  {validStart && (
+                    <>
+                      <span className="text-xs font-extrabold uppercase tracking-[0.2em] opacity-80">
+                        {validStart.toLocaleDateString('en-US', { month: 'long' })}
+                      </span>
+                      <span className="text-6xl font-extrabold leading-none my-1">{validStart.getDate()}</span>
+                      <span className="text-sm font-semibold opacity-90">
+                        {validStart.toLocaleDateString('en-US', { weekday: 'long' })}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
           <div className="@site-md/site:col-span-7 p-6 @site-sm/site:p-8 flex flex-col justify-center">
             <span

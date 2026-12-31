@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
 import {
+  getSiteTheme,
   GIVING_SECTION_LAYOUTS,
   MINISTRIES_LIST_LAYOUTS,
   SERVICE_TIMES_MAP_LAYOUTS,
@@ -63,6 +64,7 @@ import type {
   SiteSectionCtaAlign,
   SiteSectionCtaStyle,
   SiteSermon,
+  SiteThemeId,
   SiteYoutubeLiveStatus,
   SiteYoutubePlaylist,
 } from '../../types/siteBuilder';
@@ -96,6 +98,7 @@ export interface StudioToolsInventory {
 interface BlockInspectorPanelProps {
   churchId: string;
   churchName: string;
+  themeId?: SiteThemeId;
   block: SiteBlock;
   tools: StudioToolsInventory;
   pages?: Array<Pick<SitePage, 'id' | 'slug' | 'title' | 'enabled'>>;
@@ -187,6 +190,7 @@ const WidgetPhotoSizeSlider: React.FC<{
 export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   churchId,
   churchName,
+  themeId,
   block,
   tools,
   pages = [],
@@ -5429,17 +5433,21 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           const showImages = block.data?.showImages !== false;
           const imageRatio = String(block.data?.imageRatio || '4:3');
           const alternateSides = block.data?.alternateSides !== false;
+          const themeCardVariant = getSiteTheme(themeId).layout.cardVariant;
+          const isThemeAutoTextOnly =
+            activeLayout === 'theme_auto' &&
+            (themeCardVariant === 'color_blocks' ||
+              themeCardVariant === 'hairline_editorial' ||
+              themeCardVariant === 'swiss_rules' ||
+              themeCardVariant === 'airy_unboxed');
+          const isThemeAutoCircular =
+            activeLayout === 'theme_auto' && themeCardVariant === 'circular_rustic';
           const supportsCols =
-            activeLayout === 'theme_auto' ||
+            (activeLayout === 'theme_auto' && !isThemeAutoTextOnly && !isThemeAutoCircular) ||
             activeLayout === 'cards_grid' ||
             activeLayout === 'spotlight_grid';
           const supportsRatio =
-            showImages &&
-            (activeLayout === 'theme_auto' ||
-              activeLayout === 'cards_grid' ||
-              activeLayout === 'alternating_rows' ||
-              activeLayout === 'spotlight_grid' ||
-              activeLayout === 'tabbed_showcase');
+            showImages && !isThemeAutoTextOnly && !isThemeAutoCircular;
 
           const renderMiniLayout = (id: string) => {
             if (id === 'alternating_rows') {
@@ -5579,6 +5587,24 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                         </button>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {showImages && (isThemeAutoTextOnly || isThemeAutoCircular) && (
+                  <div className="p-2.5 rounded-lg border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/60 dark:bg-indigo-950/30 space-y-2">
+                    <p className="text-[10px] leading-snug text-slate-600 dark:text-slate-300">
+                      {isThemeAutoCircular
+                        ? 'Your active theme uses circular photo thumbnails in Theme Default.'
+                        : 'Your active theme hides item photos in Theme Default.'}{' '}
+                      Switch to a photo layout to customize Photo Shape.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => updateData('layout', 'cards_grid')}
+                      className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold transition"
+                    >
+                      Switch to Photo Cards
+                    </button>
                   </div>
                 )}
 
