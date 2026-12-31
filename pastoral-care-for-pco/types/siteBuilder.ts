@@ -91,6 +91,17 @@ export interface SiteCta {
   style?: 'primary' | 'secondary' | 'outline';
 }
 
+export type SiteSectionCtaStyle = 'primary' | 'outline' | 'link';
+export type SiteSectionCtaAlign = 'left' | 'center' | 'right';
+
+export interface SiteSectionCta {
+  label: string;
+  href: string;
+  style?: SiteSectionCtaStyle;
+  align?: SiteSectionCtaAlign;
+  openInNewTab?: boolean;
+}
+
 export type PledgeCampaignViewMode = 'campaign_card' | 'studio_native' | 'embed_widget';
 export type PledgeCampaignGraphicStyle =
   | 'auto'
@@ -607,4 +618,112 @@ export interface AiPageBlueprintSuggestion {
   recommendedWidgets: SiteBlockType[];
   alreadyExists?: boolean;
   priority: 'high' | 'medium' | 'low';
+}
+
+export type SiteReviewCategoryId =
+  | 'visitor_experience'
+  | 'pages_architecture'
+  | 'barnabas_features'
+  | 'content_design'
+  | 'seo_readiness';
+
+export type SiteReviewRecommendationKind = 'feature' | 'page' | 'improvement';
+
+export type SiteReviewPriority = 'high' | 'medium' | 'low';
+
+export type SiteReviewActionType =
+  | 'create_page'
+  | 'add_section'
+  | 'improve_page'
+  | 'configure_announcement_bar'
+  | 'configure_floating_widget'
+  | 'fix_seo'
+  | 'optimize_navigation';
+
+export interface SiteReviewCategoryScore {
+  id: SiteReviewCategoryId;
+  label: string;
+  score: number; // 0..100
+  summary: string;
+}
+
+export interface SiteReviewRecommendation {
+  id: string;
+  kind: SiteReviewRecommendationKind;
+  priority: SiteReviewPriority;
+  category: SiteReviewCategoryId;
+  title: string;
+  summary: string;
+  rationale: string;
+  impact: string;
+  actionType: SiteReviewActionType;
+  targetPageId?: string;
+  targetPageSlug?: string;
+  targetPageTitle?: string;
+  suggestedSlug?: string;
+  suggestedNavLabel?: string;
+  recommendedWidgets?: SiteBlockType[];
+  buildPrompt: string;
+  builtAt?: string;
+  builtSummary?: string;
+  builtPageId?: string;
+  builtBlockId?: string;
+}
+
+export interface SiteReviewMetrics {
+  totalPages: number;
+  enabledPages: number;
+  totalBlocks: number;
+  liveWidgetsUsed: number;
+  unusedActiveTools: string[];
+  pagesMissingMeta: number;
+  brokenInternalLinks: number;
+  hasServiceTimes: boolean;
+  hasAddress: boolean;
+  hasLogo: boolean;
+  hasFloatingWidget: boolean;
+  hasAnnouncementBar: boolean;
+  hasUnpublishedChanges: boolean;
+  hasCustomDomain: boolean;
+}
+
+export interface SiteReviewReport {
+  id: string;
+  churchId: string;
+  createdAt: string;
+  focus?: string;
+  overallScore: number; // 0..100
+  grade: 'A' | 'B' | 'C' | 'D' | 'F';
+  headline: string;
+  executiveSummary: string;
+  strengths: string[];
+  categoryScores: SiteReviewCategoryScore[];
+  recommendations: SiteReviewRecommendation[];
+  metrics: SiteReviewMetrics;
+  usedFallback?: boolean;
+}
+
+export interface SiteReviewBuildChange {
+  id: string;
+  recommendationId?: string;
+  actionType: SiteReviewActionType;
+  title: string;
+  summary: string;
+  pageId?: string;
+  pageSlug?: string;
+  pageTitle?: string;
+  blockId?: string;
+  toolsBound?: string[];
+}
+
+export interface SiteReviewBuildResult {
+  summary: string;
+  changes: SiteReviewBuildChange[];
+  builtRecommendationIds: string[];
+  config?: ChurchSiteConfig;
+  pages?: SitePage[];
+  review?: SiteReviewReport | null;
+  focusPageId?: string;
+  focusBlockId?: string;
+  usedFallback?: boolean;
 }

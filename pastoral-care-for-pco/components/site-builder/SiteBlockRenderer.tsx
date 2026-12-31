@@ -25,6 +25,7 @@ import { sanitizeHtml } from '../../services/sanitizeHtml';
 import {
   getBlockBackgroundConfig,
   getBlockImageFocus,
+  getBlockSectionCta,
   getBlockVideoConfig,
   getImageFocusCssStyle,
 } from '../../shared/siteToolHelpers';
@@ -437,6 +438,84 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
     borderRadius: 'var(--site-radius-btn)',
   };
 
+  const sectionCta = getBlockSectionCta(block);
+  const renderSectionCta = (): React.ReactNode => {
+    if (!sectionCta) return null;
+    const sectionBg = getBlockBackgroundConfig(block);
+    const hasDarkSectionSurface = Boolean(
+      (sectionBg && sectionBg.placement === 'section' && !sectionBg.isLightOverlay) ||
+        block.variant === 'dark' ||
+        (theme.layout.darkSermonBand &&
+          !(sectionBg && sectionBg.placement === 'section') &&
+          (block.type === 'tool_sermons' || block.type === 'tool_youtube_featured') &&
+          (!block.variant || block.variant === 'default'))
+    );
+    const openNewTab = Boolean(sectionCta.openInNewTab);
+    const isExternalHref = /^https?:\/\//i.test(sectionCta.href);
+    const alignCls =
+      sectionCta.align === 'left'
+        ? 'justify-start'
+        : sectionCta.align === 'right'
+        ? 'justify-end'
+        : 'justify-center';
+    const widthCls =
+      block.type === 'rich_text'
+        ? 'max-w-3xl mx-auto'
+        : block.type === 'beliefs_accordion'
+        ? 'max-w-4xl mx-auto'
+        : '';
+    const ctaStyleMode = sectionCta.style || 'primary';
+    const linkIcon = openNewTab || isExternalHref ? <ExternalLink size={15} /> : <ArrowRight size={15} />;
+
+    return (
+      <div className={`mt-8 flex flex-wrap ${alignCls} ${widthCls}`}>
+        <a
+          href={sectionCta.href}
+          target={openNewTab ? '_blank' : undefined}
+          rel={openNewTab ? 'noopener noreferrer' : undefined}
+          onClick={e => {
+            if (editable) {
+              e.preventDefault();
+              return;
+            }
+            if (!openNewTab) {
+              handleLinkClick(e, sectionCta.href);
+            }
+          }}
+          className={
+            ctaStyleMode === 'link'
+              ? 'inline-flex items-center gap-1.5 text-sm font-bold hover:opacity-80 transition'
+              : ctaStyleMode === 'outline'
+              ? 'inline-flex items-center gap-2 px-7 py-3 text-sm font-bold border-2 hover:opacity-85 transition'
+              : 'inline-flex items-center gap-2 px-7 py-3 text-sm font-bold shadow-xs hover:opacity-90 transition'
+          }
+          style={
+            ctaStyleMode === 'link'
+              ? { color: 'var(--site-section-eyebrow, var(--site-primary))' }
+              : ctaStyleMode === 'outline'
+              ? hasDarkSectionSurface
+                ? {
+                    borderColor: 'rgba(255,255,255,0.85)',
+                    color: '#ffffff',
+                    background: 'transparent',
+                    borderRadius: 'var(--site-radius-btn)',
+                  }
+                : {
+                    borderColor: 'var(--site-primary)',
+                    color: 'var(--site-primary)',
+                    background: 'transparent',
+                    borderRadius: 'var(--site-radius-btn)',
+                  }
+              : primaryBtn
+          }
+        >
+          {sectionCta.label} {linkIcon}
+        </a>
+      </div>
+    );
+  };
+
+  const renderBlockBody = (): React.ReactNode => {
   // Delegate Native Barnabas Website Tool Blocks (passing themeId + YouTube playlists/settings!)
   if (block.type.startsWith('tool_')) {
     const toolProps = {
@@ -4170,4 +4249,15 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       );
     }
   }
+  };
+
+  const bodyNode = renderBlockBody();
+  const sectionCtaNode = renderSectionCta();
+  if (!sectionCtaNode) return <>{bodyNode}</>;
+  return (
+    <>
+      {bodyNode}
+      {sectionCtaNode}
+    </>
+  );
 };

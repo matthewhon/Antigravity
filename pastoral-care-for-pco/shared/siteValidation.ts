@@ -6,6 +6,7 @@ import {
   normalizeImageFocus,
   sanitizePledgeActionHref,
   sanitizePledgeCustomButtons,
+  sanitizeSectionCtaDraft,
 } from './siteToolHelpers';
 import type {
   ExtractedCustomEmbed,
@@ -982,6 +983,11 @@ function sanitizeBlockImageFraming(data: Record<string, any>): Record<string, an
         ? { ...item, imageFocus: normalizeImageFocus(item.imageFocus) }
         : item
     );
+  }
+  if ('sectionCta' in next) {
+    const cleanCta = sanitizeSectionCtaDraft(next.sectionCta);
+    if (cleanCta) next.sectionCta = cleanCta;
+    else delete next.sectionCta;
   }
   return next;
 }

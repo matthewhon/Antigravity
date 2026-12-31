@@ -165,6 +165,60 @@ const SSR_BANNER_BG_TYPES = new Set([
   'tool_assessment',
 ]);
 const SSR_NO_BG_TYPES = new Set(['hero', 'tool_photo_gallery', 'tool_custom_html']);
+const SSR_NO_SECTION_CTA_TYPES = new Set([
+  'hero',
+  'cta_banner',
+  'split_feature',
+  'service_times_map',
+  'tool_giving',
+  'tool_custom_html',
+]);
+
+function renderSsrSectionCta(
+  block: any,
+  basePrefix = '',
+  effectiveVariant?: string,
+  sectionBg?: SsrBlockBg | null
+): string {
+  if (!block || SSR_NO_SECTION_CTA_TYPES.has(String(block.type || ''))) return '';
+  const raw = block.data?.sectionCta;
+  if (!raw || typeof raw !== 'object') return '';
+  const label = typeof raw.label === 'string' ? raw.label.trim().slice(0, 80) : '';
+  let href = typeof raw.href === 'string' ? raw.href.trim().slice(0, 500) : '';
+  if (!label || !href || /^(javascript|data|vbscript):/i.test(href)) return '';
+  if (!/^(https?:\/\/|\/|#|mailto:|tel:)/i.test(href)) {
+    if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(href)) href = `https://${href}`;
+    else if (/^[a-z0-9/_-]+$/i.test(href)) href = `/${href.replace(/^\/+/, '')}`;
+    else return '';
+  }
+  const styleMode = raw.style === 'outline' || raw.style === 'link' ? raw.style : 'primary';
+  const align = raw.align === 'left' || raw.align === 'right' ? raw.align : 'center';
+  const openNewTab = typeof raw.openInNewTab === 'boolean' ? raw.openInNewTab : /^https?:\/\//i.test(href);
+  const resolvedHref = safeUrl(href, basePrefix);
+  if (!resolvedHref) return '';
+
+  const isDarkSurface = Boolean(
+    (sectionBg && sectionBg.placement === 'section' && !sectionBg.isLight) ||
+      effectiveVariant === 'dark'
+  );
+  const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+  const wrapStyle =
+    block.type === 'rich_text'
+      ? 'max-width:780px;margin:32px auto 0;'
+      : block.type === 'beliefs_accordion'
+      ? 'max-width:820px;margin:32px auto 0;'
+      : 'margin-top:32px;';
+  const targetAttr = openNewTab ? ' target="_blank" rel="noopener noreferrer"' : '';
+  const arrow = openNewTab || /^https?:\/\//i.test(href) ? '&#8599;' : '&rarr;';
+  const cls =
+    styleMode === 'link'
+      ? 's-link-more'
+      : styleMode === 'outline'
+      ? `s-btn ${isDarkSurface ? 's-btn-outline-light' : 's-btn-outline'}`
+      : 's-btn s-btn-primary';
+
+  return `<div style="${wrapStyle}display:flex;flex-wrap:wrap;justify-content:${justify}"><a class="${cls}" href="${escapeHtml(resolvedHref)}"${targetAttr}>${escapeHtml(label)} ${arrow}</a></div>`;
+}
 
 interface SsrImageFocus {
   x: number;
@@ -3363,7 +3417,13 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             : '';
           const autoHideLive =
             b.type === 'tool_youtube_live' && (b.data?.offlineBehavior ?? 'hide') === 'hide';
-          return `<section class="${secCls}"${autoHideLive ? ' data-live-autohide="1" hidden' : ''}${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}<div class="${wrapCls} s-bg-inner">${inner}</div></section>`;
+          const sectionCtaHtml = renderSsrSectionCta(
+            b,
+            basePrefix,
+            effectiveVariant,
+            hasSectionBg ? bg : null
+          );
+          return `<section class="${secCls}"${autoHideLive ? ' data-live-autohide="1" hidden' : ''}${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}<div class="${wrapCls} s-bg-inner">${inner}${sectionCtaHtml}</div></section>`;
         })
         .join('')}
     </main>

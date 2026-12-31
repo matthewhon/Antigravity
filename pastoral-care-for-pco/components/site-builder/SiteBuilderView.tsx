@@ -64,6 +64,7 @@ import {
   CalendarDays,
   PlayCircle,
   BookOpen,
+  ClipboardCheck,
   ClipboardList,
   Heart,
   Image,
@@ -119,6 +120,7 @@ import { SiteHeader } from './SiteHeader';
 import { SiteMenuManager } from './SiteMenuManager';
 import { SiteScannerOnboarding } from './SiteScannerOnboarding';
 import { AiPageBuilderModal } from './AiPageBuilderModal';
+import { AiWebsiteReviewerModal } from './AiWebsiteReviewerModal';
 import { SiteDomainsPanel } from './SiteDomainsPanel';
 import { BlockInspectorPanel, type StudioToolsInventory } from './BlockInspectorPanel';
 
@@ -337,6 +339,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [showRescanModal, setShowRescanModal] = useState(false);
   const [aiPageBuilderOpen, setAiPageBuilderOpen] = useState(false);
   const [aiPageBuilderInitialUrl, setAiPageBuilderInitialUrl] = useState('');
+  const [aiReviewerOpen, setAiReviewerOpen] = useState(false);
 
   // Undo/Redo history for active page's blocks
   const [historyPast, setHistoryPast] = useState<SiteBlock[][]>([]);
@@ -1282,6 +1285,14 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           >
             <Wand2 size={13} /> AI Build Page
           </button>
+
+          <button
+            type="button"
+            onClick={() => setAiReviewerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
+          >
+            <ClipboardCheck size={13} /> AI Review Site
+          </button>
         </div>
 
         {/* Viewport & Undo/Redo Controls */}
@@ -1620,6 +1631,13 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     className="w-full py-2 px-3 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition"
                   >
                     <Sparkles size={13} /> Build a Page With AI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAiReviewerOpen(true)}
+                    className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition"
+                  >
+                    <ClipboardCheck size={13} /> AI Review &amp; Recommend
                   </button>
                 </div>
 
@@ -3061,6 +3079,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             churchName={config.brand.churchName}
             block={selectedBlock}
             tools={tools}
+            pages={config.pages}
             sermons={sermons}
             youtubePlaylists={youtubePlaylists}
             onChange={handleUpdateBlock}
@@ -3283,6 +3302,35 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                 ? `Added AI sections to "${page.navLabel || page.title}"`
                 : `Rebuilt "${page.navLabel || page.title}" with AI`
             );
+          }}
+        />
+      )}
+
+      {/* AI Website Reviewer & Automated Builder Modal */}
+      {aiReviewerOpen && (
+        <AiWebsiteReviewerModal
+          churchId={churchId}
+          churchName={config.brand.churchName}
+          onBeforeMutate={async () => {
+            await flushPendingMenuPatch();
+            if (dirty && activePage) {
+              await persistPageDraft(activePage);
+            }
+          }}
+          onClose={() => setAiReviewerOpen(false)}
+          onAppliedChanges={result => {
+            if (result.config) setConfig(result.config);
+            if (Array.isArray(result.pages)) setPages(result.pages);
+            setDirty(false);
+            setHistoryPast([]);
+            setHistoryFuture([]);
+            if (result.summary) showToast(result.summary);
+          }}
+          onNavigateToTarget={(pageId, blockId) => {
+            setActivePageId(pageId);
+            setSelectedBlockId(blockId || null);
+            setHistoryPast([]);
+            setHistoryFuture([]);
           }}
         />
       )}

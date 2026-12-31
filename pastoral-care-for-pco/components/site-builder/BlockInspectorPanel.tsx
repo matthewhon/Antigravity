@@ -22,6 +22,7 @@ import {
   ArrowUp,
   ArrowDown,
   Radio,
+  Link2,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
 import { MINISTRIES_LIST_LAYOUTS, SERVICE_TIMES_MAP_LAYOUTS } from '../../constants/siteThemes';
@@ -34,9 +35,20 @@ import {
   normalizeImageFocus,
   sanitizeYoutubeChannelInput,
   supportsBlockBackgroundImage,
+  supportsSectionCta,
 } from '../../shared/siteToolHelpers';
 import { ImagePositionEditor } from './ImagePositionEditor';
-import type { SiteBlock, SiteImageFocus, SiteSermon, SiteYoutubeLiveStatus, SiteYoutubePlaylist } from '../../types/siteBuilder';
+import type {
+  SiteBlock,
+  SiteImageFocus,
+  SitePage,
+  SiteSectionCta,
+  SiteSectionCtaAlign,
+  SiteSectionCtaStyle,
+  SiteSermon,
+  SiteYoutubeLiveStatus,
+  SiteYoutubePlaylist,
+} from '../../types/siteBuilder';
 
 export interface StudioToolsInventory {
   forms: Array<{ id: string; title: string; workflowNames?: string[] }>;
@@ -69,6 +81,7 @@ interface BlockInspectorPanelProps {
   churchName: string;
   block: SiteBlock;
   tools: StudioToolsInventory;
+  pages?: Array<Pick<SitePage, 'id' | 'slug' | 'title' | 'enabled'>>;
   sermons?: SiteSermon[];
   youtubePlaylists?: SiteYoutubePlaylist[];
   onChange: (updated: SiteBlock) => void;
@@ -86,6 +99,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   churchName,
   block,
   tools,
+  pages = [],
   sermons = [],
   youtubePlaylists = [],
   onChange,
@@ -670,6 +684,213 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
             )}
           </div>
         )}
+
+        {supportsSectionCta(block.type) && (() => {
+          const sectionCta: SiteSectionCta | undefined =
+            block.data?.sectionCta && typeof block.data.sectionCta === 'object'
+              ? (block.data.sectionCta as SiteSectionCta)
+              : undefined;
+          const enabledPages = pages.filter(p => p.enabled !== false);
+          const matchingPage = sectionCta?.href
+            ? enabledPages.find(p => p.slug === sectionCta.href)
+            : undefined;
+          const defaultSectionCtaLabel =
+            block.type === 'ministries_grid'
+              ? 'Explore All Ministries'
+              : block.type === 'staff_grid'
+              ? 'Contact Our Team'
+              : block.type === 'beliefs_accordion'
+              ? 'Plan Your Visit'
+              : block.type === 'next_steps'
+              ? 'Get Connected'
+              : block.type === 'tool_events' || block.type === 'tool_registrations'
+              ? 'View All Events'
+              : block.type === 'tool_groups'
+              ? 'Browse All Groups'
+              : block.type === 'tool_photo_gallery'
+              ? 'View Full Gallery'
+              : 'Learn More';
+          const defaultSectionCtaHref =
+            enabledPages.find(p => p.slug === '/visit')?.slug ||
+            enabledPages.find(p => p.slug === '/about')?.slug ||
+            enabledPages.find(p => p.slug !== '/')?.slug ||
+            '/visit';
+
+          const patchSectionCta = (patch: Partial<SiteSectionCta>) => {
+            updateData('sectionCta', {
+              label: sectionCta?.label ?? '',
+              href: sectionCta?.href ?? '',
+              style: sectionCta?.style ?? 'primary',
+              align: sectionCta?.align ?? 'center',
+              openInNewTab: sectionCta?.openInNewTab ?? false,
+              ...patch,
+            });
+          };
+
+          return (
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
+                  <Link2 size={13} className="text-indigo-500" />
+                  Section Button (Optional)
+                </label>
+                {sectionCta && (
+                  <button
+                    type="button"
+                    onClick={() => updateData('sectionCta', undefined)}
+                    className="text-[10px] font-bold text-red-500 hover:underline"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+
+              {sectionCta ? (
+                <>
+                  <div>
+                    <label className={labelCls}>Button Text</label>
+                    <input
+                      type="text"
+                      value={sectionCta.label || ''}
+                      onChange={e => patchSectionCta({ label: e.target.value })}
+                      placeholder={defaultSectionCtaLabel}
+                      className={inputCls}
+                    />
+                  </div>
+
+                  {enabledPages.length > 0 && (
+                    <div>
+                      <label className={labelCls}>Link to Website Page</label>
+                      <select
+                        value={matchingPage ? matchingPage.slug : '__custom__'}
+                        onChange={e => {
+                          const val = e.target.value;
+                          if (val === '__custom__') return;
+                          const picked = enabledPages.find(p => p.slug === val);
+                          patchSectionCta({
+                            href: val,
+                            openInNewTab: false,
+                            ...(picked && !sectionCta.label?.trim() ? { label: picked.title } : {}),
+                          });
+                        }}
+                        className={inputCls}
+                      >
+                        <option value="__custom__">Custom URL or path...</option>
+                        {enabledPages.map(p => (
+                          <option key={p.id} value={p.slug}>
+                            {p.title} ({p.slug})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className={labelCls}>Destination Path or URL</label>
+                    <input
+                      type="text"
+                      value={sectionCta.href || ''}
+                      onChange={e => {
+                        const nextHref = e.target.value;
+                        const looksExternal = /^https?:\/\//i.test(nextHref.trim());
+                        patchSectionCta({
+                          href: nextHref,
+                          ...(looksExternal ? { openInNewTab: true } : {}),
+                        });
+                      }}
+                      placeholder="/ministries or https://..."
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={labelCls}>Button Style</label>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            { id: 'primary', label: 'Solid' },
+                            { id: 'outline', label: 'Outline' },
+                            { id: 'link', label: 'Link' },
+                          ] as Array<{ id: SiteSectionCtaStyle; label: string }>
+                        ).map(opt => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => patchSectionCta({ style: opt.id })}
+                            className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                              (sectionCta.style || 'primary') === opt.id
+                                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className={labelCls}>Alignment</label>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            { id: 'left', label: 'Left' },
+                            { id: 'center', label: 'Center' },
+                            { id: 'right', label: 'Right' },
+                          ] as Array<{ id: SiteSectionCtaAlign; label: string }>
+                        ).map(opt => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => patchSectionCta({ align: opt.id })}
+                            className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                              (sectionCta.align || 'center') === opt.id
+                                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer pt-0.5">
+                    <span>Open link in a new tab</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(sectionCta.openInNewTab)}
+                      onChange={e => patchSectionCta({ openInNewTab: e.target.checked })}
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateData('sectionCta', {
+                        label: defaultSectionCtaLabel,
+                        href: defaultSectionCtaHref,
+                        style: 'primary',
+                        align: 'center',
+                        openInNewTab: false,
+                      })
+                    }
+                    className="w-full py-2 rounded-lg border border-dashed border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Plus size={13} /> Add Section Button
+                  </button>
+                  <p className="text-[10px] text-slate-500 leading-relaxed">
+                    Add a button at the bottom of this whole section to link visitors to another page or URL.
+                  </p>
+                </>
+              )}
+            </div>
+          );
+        })()}
 
         <hr className="border-slate-200 dark:border-slate-800" />
 

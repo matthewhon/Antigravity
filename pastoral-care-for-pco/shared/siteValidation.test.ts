@@ -45,6 +45,7 @@ import {
   extractVimeoVideoInfo,
   getBlockBackgroundConfig,
   getBlockImageFocus,
+  getBlockSectionCta,
   normalizeYoutubeLiveBlockData,
   sanitizeYoutubeChannelInput,
   getBlockVideoConfig,
@@ -57,7 +58,10 @@ import {
   resolvePledgeCampaignDisplayConfig,
   sanitizePledgeActionHref,
   sanitizePledgeCustomButtons,
+  sanitizeSectionCtaDraft,
+  sanitizeSectionCtaHref,
   supportsBlockBackgroundImage,
+  supportsSectionCta,
 } from './siteToolHelpers';
 
 // 1. SSRF Private IP & Hostname Protection
@@ -797,5 +801,92 @@ assert.equal(
   'https://www.youtube.com/live_chat?v=dQw4w9WgXcQ&embed_domain=www.gracechurch.org'
 );
 assert.equal(buildYoutubeLiveChatUrl('dQw4w9WgXcQ', 'bad host!'), '');
+
+// 15. Overall Section CTA Button Helpers & Sanitization
+assert.equal(supportsSectionCta('ministries_grid'), true);
+assert.equal(supportsSectionCta('staff_grid'), true);
+assert.equal(supportsSectionCta('beliefs_accordion'), true);
+assert.equal(supportsSectionCta('next_steps'), true);
+assert.equal(supportsSectionCta('rich_text'), true);
+assert.equal(supportsSectionCta('tool_events'), true);
+assert.equal(supportsSectionCta('hero'), false);
+assert.equal(supportsSectionCta('cta_banner'), false);
+assert.equal(supportsSectionCta('split_feature'), false);
+assert.equal(supportsSectionCta('service_times_map'), false);
+
+assert.equal(sanitizeSectionCtaHref('/ministries'), '/ministries');
+assert.equal(sanitizeSectionCtaHref('about'), '/about');
+assert.equal(sanitizeSectionCtaHref('gracechurch.org/serve'), 'https://gracechurch.org/serve');
+assert.equal(sanitizeSectionCtaHref('javascript:alert(1)'), '');
+assert.equal(sanitizeSectionCtaHref('data:text/html,<script>alert(1)</script>'), '');
+
+const validSectionCta = getBlockSectionCta({
+  type: 'ministries_grid',
+  data: {
+    sectionCta: {
+      label: '  Explore All Ministries  ',
+      href: '/ministries',
+      style: 'outline',
+      align: 'left',
+      openInNewTab: false,
+    },
+  },
+});
+assert.deepEqual(validSectionCta, {
+  label: 'Explore All Ministries',
+  href: '/ministries',
+  style: 'outline',
+  align: 'left',
+  openInNewTab: false,
+});
+
+// Incomplete or hero-attached sectionCta does not render
+assert.equal(
+  getBlockSectionCta({ type: 'staff_grid', data: { sectionCta: { label: 'Meet Team', href: '' } } }),
+  null
+);
+assert.equal(
+  getBlockSectionCta({ type: 'hero', data: { sectionCta: { label: 'Visit', href: '/visit' } } }),
+  null
+);
+assert.equal(sanitizeSectionCtaDraft({ label: '', href: '' }), undefined);
+
+const sanitizedSectionCtaBlocks = sanitizeSiteBlocks([
+  {
+    id: 'min_sec_cta',
+    type: 'ministries_grid',
+    visible: true,
+    data: {
+      sectionCta: {
+        label: 'View Ministries',
+        href: 'ministries',
+        style: 'evil_style',
+        align: 'diagonal',
+      },
+      items: [],
+    },
+  },
+  {
+    id: 'staff_xss_cta',
+    type: 'staff_grid',
+    visible: true,
+    data: {
+      sectionCta: {
+        label: 'Contact Us',
+        href: 'javascript:alert(1)',
+      },
+      items: [],
+    },
+  },
+]);
+assert.deepEqual(sanitizedSectionCtaBlocks[0].data.sectionCta, {
+  label: 'View Ministries',
+  href: '/ministries',
+  style: 'primary',
+  align: 'center',
+  openInNewTab: false,
+});
+assert.equal(sanitizedSectionCtaBlocks[1].data.sectionCta.href, '');
+assert.equal(getBlockSectionCta(sanitizedSectionCtaBlocks[1]), null);
 
 console.log('✓ All siteValidation tests passed!');

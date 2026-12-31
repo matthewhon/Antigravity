@@ -12,6 +12,9 @@ import type {
   SiteBlock,
   SiteBlockType,
   SiteImageFocus,
+  SiteSectionCta,
+  SiteSectionCtaAlign,
+  SiteSectionCtaStyle,
   SiteServiceTime,
   YoutubeLiveLayout,
   YoutubeLiveOfflineBehavior,
@@ -333,6 +336,54 @@ export function getImageFocusCssStyle(focus?: Partial<SiteImageFocus> | null): {
 
 export function supportsBlockBackgroundImage(type: SiteBlockType): boolean {
   return !NO_SECTION_BG_BLOCK_TYPES.has(type);
+}
+
+const NO_SECTION_CTA_BLOCK_TYPES = new Set<SiteBlockType>([
+  'hero',
+  'cta_banner',
+  'split_feature',
+  'service_times_map',
+  'tool_giving',
+  'tool_custom_html',
+]);
+
+export function supportsSectionCta(type: SiteBlockType): boolean {
+  return !NO_SECTION_CTA_BLOCK_TYPES.has(type);
+}
+
+export function sanitizeSectionCtaHref(raw?: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 500);
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
+  if (/^(https?:\/\/|\/|#|mailto:|tel:)/i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(trimmed)) return `https://${trimmed}`;
+  if (/^[a-z0-9/_-]+$/i.test(trimmed)) return `/${trimmed.replace(/^\/+/, '')}`;
+  return '';
+}
+
+export function sanitizeSectionCtaDraft(raw: unknown): SiteSectionCta | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const label = typeof obj.label === 'string' ? obj.label.trim().slice(0, 80) : '';
+  const href = sanitizeSectionCtaHref(obj.href);
+  if (!label && !href) return undefined;
+  const style: SiteSectionCtaStyle =
+    obj.style === 'outline' || obj.style === 'link' ? obj.style : 'primary';
+  const align: SiteSectionCtaAlign =
+    obj.align === 'left' || obj.align === 'right' ? obj.align : 'center';
+  const openInNewTab =
+    typeof obj.openInNewTab === 'boolean' ? obj.openInNewTab : /^https?:\/\//i.test(href);
+  return { label, href, style, align, openInNewTab };
+}
+
+export function getBlockSectionCta(
+  block?: Pick<SiteBlock, 'type' | 'data'> | null
+): SiteSectionCta | null {
+  if (!block || !supportsSectionCta(block.type)) return null;
+  const clean = sanitizeSectionCtaDraft(block.data?.sectionCta);
+  if (!clean || !clean.label || !clean.href) return null;
+  return clean;
 }
 
 export function isBannerBackgroundBlock(type: SiteBlockType): boolean {

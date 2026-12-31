@@ -23,6 +23,10 @@ import {
   generateAiTenantPage,
 } from './sitePageBuilder';
 import {
+  planAndBuildReviewChanges,
+  reviewChurchWebsite,
+} from './siteReviewer';
+import {
   compactSnapshotYoutubeData,
   reconcileYoutubePagesAndNav,
   syncChurchYoutubeMedia,
@@ -63,6 +67,7 @@ import type {
   SiteBlockType,
   SitePage,
   SitePublishedSnapshot,
+  SiteReviewReport,
   SiteScanJob,
   SiteScanOptions,
   SiteSermon,
@@ -1215,6 +1220,161 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
       return res.json({ text: result.text.trim() });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'AI rewrite failed' });
+    }
+  });
+
+  // ── 10b. AI Website Reviewer & Automated Builder ──────────────────
+  app.get('/api/site-builder/ai-review', requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.query.churchId || '').trim();
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+      const db = getDb();
+      const reviewSnap = await db
+        .collection('church_sites')
+        .doc(churchId)
+        .collection('reviews')
+        .doc('latest')
+        .get();
+      if (!reviewSnap.exists) {
+        return res.json({ review: null });
+      }
+      return res.json({ review: reviewSnap.data() as SiteReviewReport });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load website review' });
+    }
+  });
+
+  app.post('/api/site-builder/ai-review', json, requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const { churchId, focus = '' } = req.body || {};
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const [siteSnap, pagesSnap, sermonsSnap, playlistsSnap, tools] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(100).get().catch(() => null),
+        siteRef.collection('youtube_playlists').get().catch(() => null),
+        discoverChurchBarnabasTools(churchId),
+      ]);
+
+      if (!siteSnap.exists) {
+        return res.status(404).json({ error: 'Create or scan a website before running an AI review.' });
+      }
+
+      const config = siteSnap.data() as ChurchSiteConfig;
+      const pages: SitePage[] = pagesSnap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .sort((a, b) => (a.navOrder ?? 99) - (b.navOrder ?? 99));
+      const sermons: SiteSermon[] = (sermonsSnap?.docs || []).map(d => ({ id: d.id, ...(d.data() as any) }));
+      const playlists: SiteYoutubePlaylist[] = (playlistsSnap?.docs || []).map(d => ({ id: d.id, ...(d.data() as any) }));
+
+      const review = await reviewChurchWebsite({
+        churchId,
+        config,
+        pages,
+        tools,
+        sermons,
+        playlists,
+        focus: typeof focus === 'string' ? focus.trim().slice(0, 240) : undefined,
+      });
+
+      await siteRef.collection('reviews').doc('latest').set(review);
+      return res.json({ review });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'AI website review failed' });
+    }
+  });
+
+  app.post('/api/site-builder/ai-review/build', json, requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const {
+        churchId,
+        recommendationIds = [],
+        instruction = '',
+        history = [],
+      } = req.body || {};
+
+      if (!churchId) return res.status(400).json({ error: 'Missing churchId' });
+      const cleanIds = Array.isArray(recommendationIds)
+        ? recommendationIds.map((x: any) => String(x || '').trim()).filter(Boolean)
+        : [];
+      const cleanInstruction = typeof instruction === 'string' ? instruction.trim().slice(0, 1200) : '';
+      if (cleanIds.length === 0 && !cleanInstruction) {
+        return res.status(400).json({
+          error: 'Select at least one recommendation or describe what you want AI to build.',
+        });
+      }
+
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const [siteSnap, pagesSnap, sermonsSnap, playlistsSnap, reviewSnap, tools] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(100).get().catch(() => null),
+        siteRef.collection('youtube_playlists').get().catch(() => null),
+        siteRef.collection('reviews').doc('latest').get().catch(() => null),
+        discoverChurchBarnabasTools(churchId),
+      ]);
+
+      if (!siteSnap.exists) {
+        return res.status(404).json({ error: 'Website configuration not found.' });
+      }
+
+      const config = siteSnap.data() as ChurchSiteConfig;
+      const pages: SitePage[] = pagesSnap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .sort((a, b) => (a.navOrder ?? 99) - (b.navOrder ?? 99));
+      const sermons: SiteSermon[] = (sermonsSnap?.docs || []).map(d => ({ id: d.id, ...(d.data() as any) }));
+      const playlists: SiteYoutubePlaylist[] = (playlistsSnap?.docs || []).map(d => ({ id: d.id, ...(d.data() as any) }));
+      const latestReview = reviewSnap?.exists ? (reviewSnap.data() as SiteReviewReport) : null;
+
+      const cleanHistory = Array.isArray(history)
+        ? history
+            .filter(
+              (m: any) =>
+                m &&
+                (m.role === 'user' || m.role === 'assistant') &&
+                typeof m.text === 'string' &&
+                m.text.trim()
+            )
+            .slice(-8)
+            .map((m: any) => ({ role: m.role as 'user' | 'assistant', text: m.text.trim().slice(0, 400) }))
+        : [];
+
+      const { result, mutatedConfig, mutatedPageIds, updatedPagesList, updatedReview } =
+        await planAndBuildReviewChanges({
+          churchId,
+          config,
+          pages,
+          tools,
+          sermons,
+          playlists,
+          review: latestReview,
+          recommendationIds: cleanIds,
+          instruction: cleanInstruction,
+          history: cleanHistory,
+        });
+
+      // Persist all mutated pages, updated site config, and updated review report atomically
+      const batch = db.batch();
+      batch.set(siteRef, mutatedConfig, { merge: true });
+      const pageById = new Map(updatedPagesList.map(p => [p.id, p]));
+      for (const pid of mutatedPageIds) {
+        const p = pageById.get(pid);
+        if (p) {
+          batch.set(siteRef.collection('pages').doc(pid), p);
+        }
+      }
+      if (updatedReview) {
+        batch.set(siteRef.collection('reviews').doc('latest'), updatedReview);
+      }
+      await batch.commit();
+
+      return res.json(result);
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'AI build execution failed' });
     }
   });
 
