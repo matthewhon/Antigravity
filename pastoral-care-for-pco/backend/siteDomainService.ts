@@ -116,14 +116,33 @@ export async function addTenantCustomDomain(
     }
     const result = json.result;
     const mapped = mapCloudflareStatus(result);
+    const sslTxtRecord = Array.isArray(result.ssl?.validation_records)
+      ? result.ssl.validation_records.find(
+          (r: any) =>
+            r?.txt_name &&
+            r?.txt_value &&
+            (r.txt_name !== result.ownership_verification?.name ||
+              r.txt_value !== result.ownership_verification?.value)
+        )
+      : null;
     entry = {
       ...entry,
       cfHostnameId: result.id,
       status: mapped.status,
       sslStatus: mapped.sslStatus,
-      txtVerificationName: result.ownership_verification?.name,
-      txtVerificationValue: result.ownership_verification?.value,
-      errorMessage: mapped.errorMessage,
+      ...(result.ownership_verification?.name
+        ? { txtVerificationName: result.ownership_verification.name }
+        : {}),
+      ...(result.ownership_verification?.value
+        ? { txtVerificationValue: result.ownership_verification.value }
+        : {}),
+      ...(sslTxtRecord
+        ? {
+            sslValidationName: String(sslTxtRecord.txt_name),
+            sslValidationValue: String(sslTxtRecord.txt_value),
+          }
+        : {}),
+      ...(mapped.errorMessage ? { errorMessage: mapped.errorMessage } : {}),
       ...(mapped.status === 'active' ? { verifiedAt: now } : {}),
     };
   } else {
@@ -151,13 +170,17 @@ export async function addTenantCustomDomain(
   const currentDomains: SiteDomainEntry[] = Array.isArray(siteSnap.data()?.domains)
     ? siteSnap.data()!.domains
     : [];
+  const savedEntry: SiteDomainEntry = {
+    ...entry,
+    isPrimary: currentDomains.length === 0,
+  };
   const nextDomains = [
     ...currentDomains.filter(d => d.hostname !== hostname),
-    { ...entry, isPrimary: currentDomains.length === 0 },
+    savedEntry,
   ];
   await siteRef.set({ domains: nextDomains, updatedAt: now }, { merge: true });
 
-  return entry;
+  return savedEntry;
 }
 
 /**
@@ -199,15 +222,32 @@ export async function verifyTenantCustomDomain(
     const json: any = await resp.json();
     if (resp.ok && json?.success && json.result) {
       const mapped = mapCloudflareStatus(json.result);
+      const nextTxtName = json.result.ownership_verification?.name || updated.txtVerificationName;
+      const nextTxtValue = json.result.ownership_verification?.value || updated.txtVerificationValue;
+      const sslTxtRecord = Array.isArray(json.result.ssl?.validation_records)
+        ? json.result.ssl.validation_records.find(
+            (r: any) =>
+              r?.txt_name &&
+              r?.txt_value &&
+              (r.txt_name !== nextTxtName || r.txt_value !== nextTxtValue)
+          )
+        : null;
+      const nextSslName = sslTxtRecord ? String(sslTxtRecord.txt_name) : updated.sslValidationName;
+      const nextSslValue = sslTxtRecord ? String(sslTxtRecord.txt_value) : updated.sslValidationValue;
       updated = {
         ...updated,
         status: mapped.status,
         sslStatus: mapped.sslStatus,
-        txtVerificationName: json.result.ownership_verification?.name || updated.txtVerificationName,
-        txtVerificationValue: json.result.ownership_verification?.value || updated.txtVerificationValue,
-        errorMessage: mapped.errorMessage,
+        ...(nextTxtName ? { txtVerificationName: nextTxtName } : {}),
+        ...(nextTxtValue ? { txtVerificationValue: nextTxtValue } : {}),
+        ...(nextSslName ? { sslValidationName: nextSslName } : {}),
+        ...(nextSslValue ? { sslValidationValue: nextSslValue } : {}),
+        ...(mapped.errorMessage ? { errorMessage: mapped.errorMessage } : { errorMessage: undefined }),
         ...(mapped.status === 'active' && !updated.verifiedAt ? { verifiedAt: now } : {}),
       };
+      if (!mapped.errorMessage) {
+        delete updated.errorMessage;
+      }
     }
   } else {
     // Fallback DNS CNAME check via Node dns.promises when Cloudflare creds aren't set yet

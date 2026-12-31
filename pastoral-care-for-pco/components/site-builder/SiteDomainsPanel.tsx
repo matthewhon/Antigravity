@@ -2,13 +2,12 @@
  * Multi-Tenant Publishing, Custom Domains (Cloudflare for SaaS DNS Wizard),
  * Legacy 301 Redirects, and 1-Click Snapshot Rollback Panel.
  */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Globe,
   CheckCircle2,
   Clock,
   AlertCircle,
-  Copy,
   RefreshCw,
   Trash2,
   Plus,
@@ -17,9 +16,12 @@ import {
   ShieldCheck,
   Loader2,
   ArrowRight,
+  Maximize2,
 } from 'lucide-react';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
+import { buildDomainDnsPlan } from '../../shared/siteDnsHelper';
 import type { ChurchSiteConfig, SiteDomainEntry, SiteRedirectRule } from '../../types/siteBuilder';
+import { DomainDnsSetupModal } from './DomainDnsSetupModal';
 
 interface SiteDomainsPanelProps {
   churchId: string;
@@ -51,20 +53,21 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
   const [addingDomain, setAddingDomain] = useState(false);
   const [verifyingHost, setVerifyingHost] = useState<string | null>(null);
   const [rollingBackVer, setRollingBackVer] = useState<number | null>(null);
-  const [copiedText, setCopiedText] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [activeDnsHostname, setActiveDnsHostname] = useState<string | null>(null);
+  const [modalVerifyFeedback, setModalVerifyFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [newFromPath, setNewFromPath] = useState('');
   const [newToPath, setNewToPath] = useState('/');
 
-  const copyVal = async (val: string) => {
-    try {
-      await navigator.clipboard.writeText(val);
-      setCopiedText(val);
-      setTimeout(() => setCopiedText(''), 2000);
-    } catch {
-      // ignore
-    }
+  const activeDnsDomain = useMemo(
+    () => (config.domains || []).find(d => d.hostname === activeDnsHostname) || null,
+    [config.domains, activeDnsHostname]
+  );
+
+  const openDnsModal = (hostname: string) => {
+    setModalVerifyFeedback(null);
+    setActiveDnsHostname(hostname);
   };
 
   const handleSaveSubdomain = async () => {
@@ -102,9 +105,21 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
       });
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || 'Failed to add custom domain');
+      const added: SiteDomainEntry = json.domain;
       setNewHostname('');
-      await onRefreshStudio();
-      setStatusMsg({ type: 'ok', text: `Added ${json.domain.hostname}. Point your CNAME record below, then click Verify.` });
+      onConfigChange({
+        ...config,
+        domains: [
+          ...(config.domains || []).filter(d => d.hostname !== added.hostname),
+          added,
+        ],
+      });
+      setModalVerifyFeedback(null);
+      setActiveDnsHostname(added.hostname);
+      setStatusMsg({
+        type: 'ok',
+        text: `Added ${added.hostname}. Follow the DNS setup popup to connect your domain.`,
+      });
     } catch (err: any) {
       setStatusMsg({ type: 'err', text: err?.message || 'Failed to add domain' });
     } finally {
@@ -115,6 +130,7 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
   const handleVerifyDomain = async (hostname: string) => {
     setVerifyingHost(hostname);
     setStatusMsg(null);
+    setModalVerifyFeedback(null);
     try {
       const headers = await getAuthJsonHeaders();
       const resp = await fetch('/api/site-builder/domains/verify', {
@@ -124,16 +140,30 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
       });
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || 'Verification check failed');
-      await onRefreshStudio();
-      setStatusMsg({
-        type: json.domain.status === 'active' ? 'ok' : 'err',
-        text:
-          json.domain.status === 'active'
-            ? `${hostname} is verified with active SSL!`
-            : json.domain.errorMessage || `DNS status for ${hostname}: ${json.domain.status}`,
+      const updated: SiteDomainEntry = json.domain;
+      onConfigChange({
+        ...config,
+        domains: (config.domains || []).map(d => (d.hostname === updated.hostname ? updated : d)),
       });
+      const feedback: { type: 'ok' | 'err'; text: string } = {
+        type: updated.status === 'active' ? 'ok' : 'err',
+        text:
+          updated.status === 'active'
+            ? `${hostname} is verified with active SSL!`
+            : updated.status === 'pending_ssl'
+            ? `DNS detected for ${hostname}! Cloudflare is issuing your SSL certificate — check again in a couple minutes.`
+            : updated.errorMessage || `DNS records for ${hostname} are still propagating (${updated.status}). Check again in 5–15 minutes.`,
+      };
+      setStatusMsg(feedback);
+      if (activeDnsHostname === hostname) {
+        setModalVerifyFeedback(feedback);
+      }
     } catch (err: any) {
-      setStatusMsg({ type: 'err', text: err?.message || 'Verification failed' });
+      const feedback = { type: 'err' as const, text: err?.message || 'Verification failed' };
+      setStatusMsg(feedback);
+      if (activeDnsHostname === hostname) {
+        setModalVerifyFeedback(feedback);
+      }
     } finally {
       setVerifyingHost(null);
     }
@@ -143,13 +173,26 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
     if (!confirm(`Remove custom domain "${hostname}"?`)) return;
     try {
       const headers = await getAuthJsonHeaders();
-      await fetch(`/api/site-builder/domains/${encodeURIComponent(hostname)}?churchId=${encodeURIComponent(churchId)}`, {
-        method: 'DELETE',
-        headers,
+      const resp = await fetch(
+        `/api/site-builder/domains/${encodeURIComponent(hostname)}?churchId=${encodeURIComponent(churchId)}`,
+        {
+          method: 'DELETE',
+          headers,
+        }
+      );
+      if (!resp.ok) {
+        const json = await resp.json().catch(() => null);
+        throw new Error(json?.error || 'Failed to remove domain');
+      }
+      if (activeDnsHostname === hostname) {
+        setActiveDnsHostname(null);
+      }
+      onConfigChange({
+        ...config,
+        domains: (config.domains || []).filter(d => d.hostname !== hostname),
       });
-      await onRefreshStudio();
-    } catch {
-      // ignore
+    } catch (err: any) {
+      setStatusMsg({ type: 'err', text: err?.message || 'Failed to remove domain' });
     }
   };
 
@@ -305,69 +348,88 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
         </form>
 
         <div className="space-y-3">
-          {(config.domains || []).map(d => (
-            <div
-              key={d.hostname}
-              className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold font-mono truncate">{d.hostname}</span>
-                {renderStatusBadge(d)}
-              </div>
+          {(config.domains || []).map(d => {
+            const plan = buildDomainDnsPlan(d, cnameTarget);
+            const txtCount = plan.records.filter(r => r.type === 'TXT').length;
+            return (
+              <div
+                key={d.hostname}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-bold font-mono break-all leading-snug">{d.hostname}</span>
+                  <div className="shrink-0">{renderStatusBadge(d)}</div>
+                </div>
 
-              {/* DNS Instructions */}
-              <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] space-y-1.5">
-                <div className="font-semibold text-slate-600 dark:text-slate-300">DNS Record (GoDaddy / Cloudflare / Namecheap):</div>
-                <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
-                  <span>
-                    <strong>CNAME</strong> {d.hostname.startsWith('www.') ? 'www' : '@'} → {d.cnameTarget || cnameTarget}
-                  </span>
+                {/* Compact DNS Record Summary + Prominent Popup Trigger */}
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 font-mono font-bold">
+                      CNAME ({plan.hostLabel})
+                    </span>
+                    {txtCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-mono font-bold">
+                        +{txtCount} TXT {txtCount === 1 ? 'record' : 'records'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                    {d.status === 'active'
+                      ? 'DNS records verified and HTTPS is live.'
+                      : `Open full setup popup to copy your exact ${plan.records.length === 1 ? 'DNS record' : `${plan.records.length} DNS records`}.`}
+                  </p>
+                  {d.errorMessage && (
+                    <p className="text-[10px] text-rose-600 dark:text-rose-400 leading-snug">
+                      {d.errorMessage}
+                    </p>
+                  )}
                   <button
                     type="button"
-                    onClick={() => copyVal(d.cnameTarget || cnameTarget)}
-                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
-                    title="Copy CNAME target"
+                    onClick={() => openDnsModal(d.hostname)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs transition"
                   >
-                    {copiedText === (d.cnameTarget || cnameTarget) ? <CheckCircle2 size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                    <Maximize2 size={12} aria-hidden="true" />
+                    View DNS Records &amp; Setup Guide
                   </button>
                 </div>
-                {d.txtVerificationName && d.txtVerificationValue && (
-                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] pt-1 border-t border-slate-100 dark:border-slate-800">
-                    <span className="truncate">
-                      <strong>TXT</strong> {d.txtVerificationName} = {d.txtVerificationValue}
-                    </span>
+
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleVerifyDomain(d.hostname)}
+                    disabled={verifyingHost === d.hostname}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold hover:bg-indigo-100 transition disabled:opacity-50"
+                  >
+                    <RefreshCw size={11} className={verifyingHost === d.hostname ? 'animate-spin' : ''} />
+                    Verify DNS &amp; SSL
+                  </button>
+                  <div className="flex items-center gap-1">
+                    {d.status === 'active' && (
+                      <a
+                        href={`https://${d.hostname}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition"
+                        title={`Open https://${d.hostname}`}
+                        aria-label={`Open https://${d.hostname}`}
+                      >
+                        <ExternalLink size={13} />
+                      </a>
+                    )}
                     <button
                       type="button"
-                      onClick={() => copyVal(d.txtVerificationValue!)}
-                      className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                      onClick={() => handleRemoveDomain(d.hostname)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition"
+                      title="Remove domain"
+                      aria-label={`Remove ${d.hostname}`}
                     >
-                      <Copy size={12} />
+                      <Trash2 size={13} />
                     </button>
                   </div>
-                )}
+                </div>
               </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleVerifyDomain(d.hostname)}
-                  disabled={verifyingHost === d.hostname}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold hover:bg-indigo-100 transition"
-                >
-                  <RefreshCw size={11} className={verifyingHost === d.hostname ? 'animate-spin' : ''} />
-                  Verify DNS &amp; SSL
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveDomain(d.hostname)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition"
-                  title="Remove domain"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -482,6 +544,21 @@ export const SiteDomainsPanel: React.FC<SiteDomainsPanelProps> = ({
           </div>
         )}
       </div>
+
+      {activeDnsDomain && (
+        <DomainDnsSetupModal
+          domain={activeDnsDomain}
+          fallbackCnameTarget={cnameTarget}
+          cloudflareConfigured={cloudflareConfigured}
+          verifying={verifyingHost === activeDnsDomain.hostname}
+          verifyFeedback={modalVerifyFeedback}
+          onVerify={handleVerifyDomain}
+          onClose={() => {
+            setActiveDnsHostname(null);
+            setModalVerifyFeedback(null);
+          }}
+        />
+      )}
     </div>
   );
 };

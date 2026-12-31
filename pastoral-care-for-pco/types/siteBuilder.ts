@@ -345,6 +345,8 @@ export interface SiteDomainEntry {
   cnameTarget: string;
   txtVerificationName?: string;
   txtVerificationValue?: string;
+  sslValidationName?: string;
+  sslValidationValue?: string;
   sslStatus?: string;
   lastCheckedAt?: string;
   verifiedAt?: string;

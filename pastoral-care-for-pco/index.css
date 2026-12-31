@@ -366,6 +366,120 @@ input[type="range"].studio-range-slider:focus-visible {
   border-radius: 6px;
 }
 
+/* ─── Custom Domain DNS Setup native <dialog> & responsive table ──────────── */
+dialog.dns-setup-dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: none;
+  max-height: none;
+  inline-size: min(60rem, calc(100dvw - 1.5rem));
+  max-block-size: min(90dvh, 54rem);
+  margin: auto;
+  overflow: visible;
+}
+
+dialog.dns-setup-dialog[open] {
+  display: flex;
+}
+
+dialog.dns-setup-dialog::backdrop {
+  background: rgb(2 6 23 / 0.62);
+  backdrop-filter: blur(5px);
+}
+
+.dns-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.dns-records-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-2: "Name / Host";
+  --label-3: "Value / Points To";
+  --label-4: "TTL & Proxy";
+}
+
+.dns-records-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+@container (width < 640px) {
+  .dns-records-table,
+  .dns-records-table tbody,
+  .dns-records-table tr,
+  .dns-records-table th,
+  .dns-records-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .dns-records-table thead {
+    display: none;
+  }
+
+  .dns-records-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.75rem;
+  }
+
+  .dns-records-table tbody tr {
+    border: 1px solid rgb(226 232 240);
+    border-radius: 0.75rem;
+    overflow: hidden;
+  }
+
+  .dark .dns-records-table tbody tr {
+    border-color: rgb(51 65 85);
+  }
+
+  .dns-records-table tbody th,
+  .dns-records-table tbody td {
+    border-top: 0;
+    padding: 0.625rem 0.75rem;
+  }
+
+  .dns-records-table tbody td:nth-child(2)::before {
+    content: var(--label-2);
+    display: block;
+    font-size: 0.625rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: rgb(100 116 139);
+    margin-block-end: 0.25rem;
+  }
+
+  .dns-records-table tbody td:nth-child(3)::before {
+    content: var(--label-3);
+    display: block;
+    font-size: 0.625rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: rgb(100 116 139);
+    margin-block-end: 0.25rem;
+  }
+
+  .dns-records-table tbody td:nth-child(4)::before {
+    content: var(--label-4);
+    display: block;
+    font-size: 0.625rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: rgb(100 116 139);
+    margin-block-end: 0.25rem;
+  }
+}
+
 /* ─── Performance & Accessibility utilities ───────────────────────────────── */
 .cv-auto {
   content-visibility: auto;
