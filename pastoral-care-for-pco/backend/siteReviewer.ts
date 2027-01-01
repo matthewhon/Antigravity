@@ -1056,7 +1056,7 @@ Your review MUST:
 4. Every recommendation MUST include a clear, self-contained "buildPrompt" so the user can click "Build This" and have AI immediately build it.
 5. For actionType "add_section" or "improve_page", targetPageId MUST be one of the real page "id" values from SITE_DIGEST.pages!
 6. For "recommendedWidgets", ONLY use valid block types from:
-   hero, split_feature, service_times_map, ministries_grid, staff_grid, beliefs_accordion, next_steps, cta_banner, rich_text,
+   hero, split_feature, service_times_map, ministries_grid, staff_grid, history_timeline, beliefs_accordion, next_steps, cta_banner, button_links, rich_text,
    tool_events, tool_featured_event, tool_registrations, tool_groups, tool_form, tool_forms_directory, tool_sermons,
    tool_youtube_live, tool_youtube_featured, tool_youtube_shorts, tool_youtube_playlists, tool_livestream_banner,
    tool_podcast, tool_bulletin, tool_poll, tool_assessment, tool_sermon_notes, tool_prayer_request,

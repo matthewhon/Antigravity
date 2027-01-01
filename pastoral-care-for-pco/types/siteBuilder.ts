@@ -31,6 +31,7 @@ export type ContentBlockType =
   | 'service_times_map'
   | 'ministries_grid'
   | 'staff_grid'
+  | 'history_timeline'
   | 'beliefs_accordion'
   | 'next_steps'
   | 'cta_banner'
@@ -98,6 +99,39 @@ export type MinistriesListLayout =
 
 export type MinistriesGridColumns = 'auto' | '2' | '3' | '4';
 export type MinistriesImageRatio = '16:9' | '4:3' | '1:1';
+
+export type StaffGridLayout =
+  | 'avatar_cards'
+  | 'portrait_cards'
+  | 'pastor_spotlight'
+  | 'centered_circles'
+  | 'magazine_overlay'
+  | 'editorial_rows';
+
+export type StaffGridColumns = 'auto' | '2' | '3' | '4';
+export type StaffImageRatio = '3:4' | '1:1' | '4:3';
+
+export type HistoryTimelineLayout =
+  | 'center_spine'
+  | 'alternating_editorial'
+  | 'left_rail';
+
+export type HistoryTimelineSortOrder = 'manual' | 'chronological' | 'reverse';
+
+export interface HistoryTimelineItem {
+  id: string;
+  year: string;
+  day?: string;
+  month?: string;
+  title: string;
+  subtitle?: string;
+  description?: string;
+  imageUrl?: string;
+  imageFocus?: SiteImageFocus;
+  videoUrl?: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+}
 
 export interface SiteCta {
   label: string;

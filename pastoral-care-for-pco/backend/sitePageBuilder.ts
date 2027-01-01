@@ -15,8 +15,10 @@ import {
   extractYoutubeVideoId,
   isValidBlockType,
   normalizeCustomHtmlBlockData,
+  normalizeHistoryTimelineData,
   normalizeMinistriesGridData,
   normalizePageSlug,
+  normalizeStaffGridData,
   sanitizeSiteBlocks,
 } from '../shared/siteValidation';
 import type {
@@ -59,12 +61,13 @@ const WIDGET_LABELS: Record<NativeToolBlockType, string> = {
 
 export type AiPageImportMode = 'faithful' | 'modernize';
 
-const CONTENT_BLOCKS_SPEC = `AVAILABLE CONTENT BLOCKS (10):
+const CONTENT_BLOCKS_SPEC = `AVAILABLE CONTENT BLOCKS (11):
 - "hero": data { images: string[], primaryCta?: { label, href, style }, secondaryCta?: { label, href, style } }
 - "split_feature": data { body: string, images: string[], cta?: { label, href, style } }
 - "service_times_map": data { showMap: boolean, primaryCta?: { label, href, style } }
 - "ministries_grid": data { layout: "theme_auto"|"alternating_rows"|"cards_grid"|"spotlight_grid"|"horizontal_cards"|"editorial_list"|"tabbed_showcase", columns?: "auto"|"2"|"3"|"4", showImages?: boolean, imageRatio?: "16:9"|"4:3"|"1:1", alternateSides?: boolean, items: [{ id, name, ageGroup?, schedule?, description, imageUrl?, ctaLabel?, ctaHref? }], viewAllHref? }
-- "staff_grid": data { items: [{ id, name, role, bio?, email?, imageUrl? }] }
+- "staff_grid": data { layout?: "avatar_cards"|"portrait_cards"|"pastor_spotlight"|"centered_circles"|"magazine_overlay"|"editorial_rows", columns?: "auto"|"2"|"3"|"4", imageRatio?: "3:4"|"1:1"|"4:3", showImages?: boolean, showBio?: boolean, showEmail?: boolean, alternateSides?: boolean, items: [{ id, name, role, bio?, email?, imageUrl? }] }
+- "history_timeline": data { layout?: "center_spine"|"alternating_editorial"|"left_rail", sortOrder?: "manual"|"chronological"|"reverse", showMedia?: boolean, showYearNav?: boolean, alternateSingleYears?: boolean, items: [{ id, year, day?, month?, title, subtitle?, description?, imageUrl?, videoUrl?, ctaLabel?, ctaHref? }] }
 - "beliefs_accordion": data { items: [{ id, title, body, scripture? }] }
 - "next_steps": data { steps: [{ id, stepNumber, title, description, ctaLabel, ctaHref }] }
 - "cta_banner": data { primaryCta: { label, href, style } }
@@ -135,7 +138,7 @@ STRICT FIDELITY RULES:
 3. LINK HUBS, FUNNELS & STACKED BUTTONS: When the source page is a link-in-bio, QR card, funnel page, or action-button list (e.g., short headings + stacked links such as "Give Here", "Connect Card", "Prayer Request", and/or "Install our church app" with Apple App Store / Google Play links), represent it cleanly using 1–2 "button_links" blocks (layout: "stack", containerWidth: "mobile", padding: "compact", align: "center"). Preserve the EXACT button labels and exact destination hrefs from PAGE_LINKS (set openInNewTab: true for external URLs). If the page has a second heading for app downloads, put the App Store & Google Play links in their own clean "button_links" block under that heading.
 4. KEEP SIMPLE OUTBOUND LINKS AS BUTTONS — DO NOT SWAP FOR FULL WIDGETS: If the source page only links out to a giving page, form URL, prayer form URL, or app store (and inlineFormCount === 0), keep them as button links inside "button_links" pointing to those exact source URLs! Do NOT replace a simple link button with a full "tool_giving", "tool_form", "tool_prayer_request", "tool_events", "tool_groups", "tool_sermons", or "tool_newsletter" section unless the user explicitly requested it in PREFERRED_WIDGETS or USER_NOTES.
 5. IGNORE SITE CHROME: Ignore global site navigation links and footer boilerplate (entries marked inChrome: true or generic site header/footer chrome). Focus strictly on the target page's own body content.
-6. SINGLE-LIST CONSOLIDATION: If the source page is a list of ministries, outreach programs, missions, or staff, keep ALL discovered items together inside ONE unified "ministries_grid" or "staff_grid" block and preserve full authentic descriptions without dropping items.
+6. SINGLE-LIST CONSOLIDATION: If the source page is a list of ministries, outreach programs, missions, staff, or chronological church history milestones, keep ALL discovered items together inside ONE unified "ministries_grid", "staff_grid", or "history_timeline" block and preserve full authentic descriptions without dropping items.
 7. ACCURATE PHOTO PAIRING & NO BADGE/PLACEHOLDER BLOAT: Use ONLY images from CRAWLED_IMAGE_MANIFEST that genuinely belong to that section. NEVER use entries marked "isRepeatedPlaceholder": true or "isAppBadge": true inside hero/split_feature/ministries_grid images (turn app store badge links into clean buttons in "button_links" instead!). Do NOT create a separate giant "hero" section with invented copy just to display a promotional graphic unless the page genuinely has a top hero headline/banner — and if you include a hero banner image, NEVER invent a "Plan a Visit" CTA button that wasn't on the page.
 8. CLEAN TITLE & SLUG: If the crawled Page Title is a raw URL/hostname or the Source Path is a random preview ID (like /preview/PoOJgRaRE...), derive a clean, concise human title, navLabel (<= 24 chars), and /slug from the page's actual headings and links (e.g., "Quick Links" / "/links").
 9. If PREFERRED_WIDGETS are explicitly provided, include every requested widget type.
@@ -660,6 +663,12 @@ export function normalizeAiGeneratedPage(params: {
       if (blk.type === 'ministries_grid') {
         return { ...blk, data: normalizeMinistriesGridData(data) };
       }
+      if (blk.type === 'staff_grid') {
+        return { ...blk, data: normalizeStaffGridData(data) };
+      }
+      if (blk.type === 'history_timeline') {
+        return { ...blk, data: normalizeHistoryTimelineData(data) };
+      }
       if (Array.isArray(data.steps)) {
         data.steps = data.steps.map((st: any, idx: number) => ({
           id: st?.id || `step_${idx + 1}`,
@@ -861,6 +870,33 @@ export function normalizeAiGeneratedPage(params: {
           items: [
             { id: 'm_1', name: "Children's Ministry", ageGroup: 'Birth – 6th Grade', description: 'Safe, fun Bible classes every service.' },
             { id: 'm_2', name: 'Youth Ministry', ageGroup: '7th – 12th Grade', description: 'Weekly worship, games, and discipleship for students.' },
+          ],
+        },
+      });
+    } else if (pref === 'history_timeline') {
+      hydratedBlocks.push({
+        id: `timeline_${crypto.randomBytes(4).toString('hex')}`,
+        type: 'history_timeline',
+        visible: true,
+        eyebrow: 'Our History',
+        heading: 'God’s Faithfulness Through the Years',
+        subheading: 'Key milestones from our founding to today.',
+        variant,
+        data: {
+          layout: 'center_spine',
+          sortOrder: 'manual',
+          showMedia: true,
+          showYearNav: false,
+          alternateSingleYears: true,
+          items: [
+            {
+              id: 'tl_1',
+              year: '1986',
+              day: '01',
+              month: 'JUN',
+              title: 'Our Church Is Founded',
+              description: 'Founding families gathered with a vision to preach the gospel and serve our community.',
+            },
           ],
         },
       });

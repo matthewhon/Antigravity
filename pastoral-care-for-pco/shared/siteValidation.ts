@@ -3,6 +3,7 @@
  * for the AI Website Scanner, Site Builder, and Multi-Tenant Domain Router.
  */
 import {
+  extractTimelineYoutubeId,
   normalizeButtonLinksBlockData,
   normalizeImageFocus,
   sanitizeHeroPills,
@@ -18,6 +19,8 @@ import type {
   ExtractedSitePayload,
   GivingImpactItem,
   GivingSectionLayout,
+  HistoryTimelineLayout,
+  HistoryTimelineSortOrder,
   MinistriesGridColumns,
   MinistriesImageRatio,
   MinistriesListLayout,
@@ -34,6 +37,9 @@ import type {
   SiteServiceTime,
   SiteThemeId,
   SiteYoutubeSettings,
+  StaffGridColumns,
+  StaffGridLayout,
+  StaffImageRatio,
 } from '../types/siteBuilder';
 
 const VALID_THEMES = new Set<SiteThemeId>([
@@ -65,6 +71,7 @@ const VALID_BLOCK_TYPES = new Set<SiteBlockType>([
   'service_times_map',
   'ministries_grid',
   'staff_grid',
+  'history_timeline',
   'beliefs_accordion',
   'next_steps',
   'cta_banner',
@@ -1125,6 +1132,139 @@ export function normalizeMinistriesGridData(raw: any): Record<string, any> {
   return next;
 }
 
+export const VALID_STAFF_GRID_LAYOUTS = new Set<StaffGridLayout>([
+  'avatar_cards',
+  'portrait_cards',
+  'pastor_spotlight',
+  'centered_circles',
+  'magazine_overlay',
+  'editorial_rows',
+]);
+
+export function normalizeStaffGridData(raw: any): Record<string, any> {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const layout: StaffGridLayout = VALID_STAFF_GRID_LAYOUTS.has(obj.layout)
+    ? obj.layout
+    : 'avatar_cards';
+  const columns: StaffGridColumns =
+    obj.columns === '2' || obj.columns === '3' || obj.columns === '4' || obj.columns === 'auto'
+      ? obj.columns
+      : 'auto';
+  const imageRatio: StaffImageRatio =
+    obj.imageRatio === '3:4' || obj.imageRatio === '1:1' || obj.imageRatio === '4:3'
+      ? obj.imageRatio
+      : '3:4';
+
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  const items = rawItems
+    .filter((it: any) => it && typeof it === 'object')
+    .slice(0, 40)
+    .map((it: any, idx: number) => {
+      const cleanImg =
+        typeof it.imageUrl === 'string' && /^https?:\/\//i.test(it.imageUrl.trim())
+          ? it.imageUrl.trim().slice(0, 1000)
+          : undefined;
+      const rawEmail = typeof it.email === 'string' ? it.email.trim().slice(0, 160) : '';
+      const cleanEmail = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(rawEmail) ? rawEmail : undefined;
+      return {
+        id: typeof it.id === 'string' && it.id.trim() ? it.id.trim().slice(0, 64) : `stf_${idx + 1}`,
+        name: typeof it.name === 'string' ? it.name.slice(0, 140) : '',
+        role: typeof it.role === 'string' ? it.role.slice(0, 140) : '',
+        ...(typeof it.bio === 'string' && it.bio.trim() ? { bio: it.bio.slice(0, 1600) } : {}),
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        ...(cleanImg ? { imageUrl: cleanImg } : {}),
+        ...(it.imageFocus && typeof it.imageFocus === 'object'
+          ? { imageFocus: normalizeImageFocus(it.imageFocus) }
+          : {}),
+      };
+    });
+
+  return {
+    ...obj,
+    layout,
+    columns,
+    imageRatio,
+    showImages: obj.showImages !== false,
+    showBio: obj.showBio !== false,
+    showEmail: obj.showEmail !== false,
+    alternateSides: obj.alternateSides !== false,
+    items,
+  };
+}
+
+export const VALID_HISTORY_TIMELINE_LAYOUTS = new Set<HistoryTimelineLayout>([
+  'center_spine',
+  'alternating_editorial',
+  'left_rail',
+]);
+
+export function normalizeHistoryTimelineData(raw: any): Record<string, any> {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const layout: HistoryTimelineLayout = VALID_HISTORY_TIMELINE_LAYOUTS.has(obj.layout)
+    ? obj.layout
+    : 'center_spine';
+  const sortOrder: HistoryTimelineSortOrder =
+    obj.sortOrder === 'chronological' || obj.sortOrder === 'reverse'
+      ? obj.sortOrder
+      : 'manual';
+
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  const items = rawItems
+    .filter((it: any) => it && typeof it === 'object')
+    .slice(0, 120)
+    .map((it: any, idx: number) => {
+      const cleanImg =
+        typeof it.imageUrl === 'string' && /^https?:\/\//i.test(it.imageUrl.trim())
+          ? it.imageUrl.trim().slice(0, 1000)
+          : undefined;
+      const ytId = extractTimelineYoutubeId(it.videoUrl);
+      const cleanVideoUrl = ytId ? `https://www.youtube.com/watch?v=${ytId}` : undefined;
+      const cleanCtaHref = sanitizeSectionCtaHref(it.ctaHref) || undefined;
+      const cleanCtaLabel =
+        typeof it.ctaLabel === 'string' && it.ctaLabel.trim()
+          ? it.ctaLabel.trim().slice(0, 60)
+          : undefined;
+      const cleanDay =
+        typeof it.day === 'string' && it.day.trim() ? it.day.trim().slice(0, 12) : undefined;
+      const cleanMonth =
+        typeof it.month === 'string' && it.month.trim()
+          ? it.month.trim().slice(0, 16)
+          : undefined;
+      const cleanSubtitle =
+        typeof it.subtitle === 'string' && it.subtitle.trim()
+          ? it.subtitle.slice(0, 180)
+          : undefined;
+      return {
+        id: typeof it.id === 'string' && it.id.trim() ? it.id.trim().slice(0, 64) : `tl_${idx + 1}`,
+        year: typeof it.year === 'string' ? it.year.slice(0, 24) : '',
+        ...(cleanDay ? { day: cleanDay } : {}),
+        ...(cleanMonth ? { month: cleanMonth } : {}),
+        title: typeof it.title === 'string' ? it.title.slice(0, 180) : '',
+        ...(cleanSubtitle ? { subtitle: cleanSubtitle } : {}),
+        ...(typeof it.description === 'string' && it.description.trim()
+          ? { description: it.description.slice(0, 2400) }
+          : {}),
+        ...(cleanImg ? { imageUrl: cleanImg } : {}),
+        ...(it.imageFocus && typeof it.imageFocus === 'object'
+          ? { imageFocus: normalizeImageFocus(it.imageFocus) }
+          : {}),
+        ...(cleanVideoUrl ? { videoUrl: cleanVideoUrl } : {}),
+        ...(cleanCtaLabel ? { ctaLabel: cleanCtaLabel } : {}),
+        ...(cleanCtaHref ? { ctaHref: cleanCtaHref } : {}),
+      };
+    });
+
+  return {
+    ...obj,
+    layout,
+    sortOrder,
+    showMedia: obj.showMedia !== false,
+    showYearNav: obj.showYearNav === true,
+    alternateSingleYears: obj.alternateSingleYears !== false,
+    items,
+  };
+}
+
 export function normalizeNextStepsBlockData(raw: any): Record<string, any> {
   const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const rawSteps = Array.isArray(obj.steps) ? obj.steps : [];
@@ -1234,6 +1374,10 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
           ? sanitizeBlockImageFraming(normalizeServiceTimesMapData(b.data))
           : b.type === 'ministries_grid'
           ? sanitizeBlockImageFraming(normalizeMinistriesGridData(b.data))
+          : b.type === 'staff_grid'
+          ? sanitizeBlockImageFraming(normalizeStaffGridData(b.data))
+          : b.type === 'history_timeline'
+          ? sanitizeBlockImageFraming(normalizeHistoryTimelineData(b.data))
           : b.type === 'next_steps'
           ? sanitizeBlockImageFraming(normalizeNextStepsBlockData(b.data))
           : b.type === 'button_links'

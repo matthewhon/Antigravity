@@ -2425,33 +2425,553 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
 
     case 'staff_grid': {
       const items = Array.isArray(block.data?.items) ? block.data.items : [];
+      const staffLayout =
+        block.data?.layout === 'portrait_cards' ||
+        block.data?.layout === 'pastor_spotlight' ||
+        block.data?.layout === 'centered_circles' ||
+        block.data?.layout === 'magazine_overlay' ||
+        block.data?.layout === 'editorial_rows'
+          ? String(block.data.layout)
+          : 'avatar_cards';
+      const colsPref =
+        block.data?.columns === '2' || block.data?.columns === '3' || block.data?.columns === '4'
+          ? String(block.data.columns)
+          : 'auto';
+      const imageRatio =
+        block.data?.imageRatio === '1:1' || block.data?.imageRatio === '4:3'
+          ? String(block.data.imageRatio)
+          : '3:4';
+      const showImages = block.data?.showImages !== false;
+      const showBio = block.data?.showBio !== false;
+      const showEmail = block.data?.showEmail !== false;
+      const alternateSides = block.data?.alternateSides !== false;
+
       const rawStaffSize = Number(block.data?.photoSize);
-      const staffPhotoSize =
+      const staffAvatarSize =
         Number.isFinite(rawStaffSize) && rawStaffSize > 0
-          ? Math.max(48, Math.min(144, Math.round(rawStaffSize)))
+          ? Math.max(48, Math.min(staffLayout === 'centered_circles' ? 180 : 160, Math.round(rawStaffSize)))
           : 0;
-      const staffSizeCss = staffPhotoSize ? `width:${staffPhotoSize}px;height:${staffPhotoSize}px;` : '';
+      const staffPortraitSize =
+        Number.isFinite(rawStaffSize) && rawStaffSize > 0
+          ? Math.max(160, Math.min(420, Math.round(rawStaffSize)))
+          : 0;
+      const staffRatioScale = imageRatio === '1:1' ? 1.333 : imageRatio === '4:3' ? 1 : 1.6;
+      const staffPortraitHeight = staffPortraitSize
+        ? Math.max(140, Math.min(520, Math.round(staffPortraitSize * staffRatioScale)))
+        : 0;
+      const staffAspectCss = imageRatio === '1:1' ? '1/1' : imageRatio === '4:3' ? '4/3' : '3/4';
+
+      const getStaffColsClass = (count: number) => {
+        if (colsPref === '2') return 's-cols-2';
+        if (colsPref === '3') return 's-cols-3';
+        if (colsPref === '4') return 's-cols-4';
+        if (count <= 1) return 's-min-cols-1';
+        if (count === 2 || count === 4) return 's-cols-2';
+        return 's-cols-3';
+      };
+
+      const getStaffInitials = (name: unknown) =>
+        String(name || 'S')
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map(w => w[0]?.toUpperCase() || '')
+          .join('') || 'S';
+
+      const cleanStaffEmail = (raw: unknown): string => {
+        const s = typeof raw === 'string' ? raw.trim().slice(0, 120) : '';
+        return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(s) ? s : '';
+      };
+
+      const mailSvg =
+        '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>';
+
+      const renderEmailHtml = (p: any, variant: 'link' | 'pill' | 'button' = 'link') => {
+        if (!showEmail) return '';
+        const email = cleanStaffEmail(p?.email);
+        if (!email) return '';
+        const firstName = String(p?.name || '').trim().split(/\s+/)[0] || 'Staff';
+        const href = `mailto:${email}`;
+        if (variant === 'button') {
+          return `<div style="margin-top:16px"><a class="s-btn s-btn-primary" style="padding:9px 18px;font-size:.82rem" href="${escapeHtml(href)}">${mailSvg} Email ${escapeHtml(firstName)}</a></div>`;
+        }
+        if (variant === 'pill') {
+          return `<div style="margin-top:12px"><a class="s-staff-email-pill" href="${escapeHtml(href)}">${mailSvg} ${escapeHtml(email)}</a></div>`;
+        }
+        return `<div style="margin-top:10px"><a class="s-staff-email-link" href="${escapeHtml(href)}">${mailSvg} Email ${escapeHtml(firstName)}</a></div>`;
+      };
+
+      const renderPortraitMediaHtml = (p: any, heightOverride?: number) => {
+        const useH = heightOverride ?? staffPortraitHeight;
+        const sizeCss = useH ? `height:${useH}px;` : `aspect-ratio:${staffAspectCss};`;
+        const initials = getStaffInitials(p?.name);
+        return `<div style="position:relative;width:100%;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,var(--primary),var(--footer-bg,#1e293b));${sizeCss}">${
+          p?.imageUrl
+            ? `<img loading="lazy" decoding="async" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name || 'Staff member')}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(p.imageFocus)}" />`
+            : `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--primary-fg,#fff);font-weight:700;font-size:1.875rem;letter-spacing:.05em">${escapeHtml(initials)}</div>`
+        }</div>`;
+      };
+
+      const renderPortraitCardHtml = (p: any) => `
+        <article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">
+          ${showImages ? renderPortraitMediaHtml(p) : ''}
+          <div style="padding:20px;display:flex;flex-direction:column;flex:1">
+            ${p?.role ? `<div style="font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.14em;color:var(--sec-eyebrow,var(--primary));margin-bottom:4px">${escapeHtml(p.role)}</div>` : ''}
+            <h3 class="s-h3" style="margin:0;font-family:var(--font-h);font-size:1.15rem">${escapeHtml(p?.name || '')}</h3>
+            ${showBio && p?.bio ? `<p class="s-muted" style="margin:8px 0 0;font-size:.88rem;line-height:1.6;white-space:pre-line;flex:1">${escapeHtml(p.bio)}</p>` : ''}
+            ${renderEmailHtml(p, 'link')}
+          </div>
+        </article>`;
+
+      // 1. Portrait Cards
+      if (staffLayout === 'portrait_cards') {
+        return `
+          ${eyebrow}${heading}${sub}
+          <div class="${getStaffColsClass(items.length)}">
+            ${items.map(renderPortraitCardHtml).join('')}
+          </div>`;
+      }
+
+      // 2. Lead Pastor Spotlight + Team Grid
+      if (staffLayout === 'pastor_spotlight') {
+        const [lead, ...rest] = items;
+        const spotHeight = staffPortraitHeight ? Math.min(480, Math.round(staffPortraitHeight * 1.15)) : 0;
+        return `
+          ${eyebrow}${heading}${sub}
+          ${
+            lead
+              ? `<article class="s-card s-staff-spot${showImages ? '' : ' is-no-media'}" style="padding:0;overflow:hidden;margin-bottom:28px">
+                  ${showImages ? `<div>${renderPortraitMediaHtml(lead, spotHeight)}</div>` : ''}
+                  <div style="padding:28px 32px;display:flex;flex-direction:column;justify-content:center">
+                    ${lead.role ? `<span class="s-badge" style="align-self:flex-start;margin-bottom:10px;color:var(--sec-eyebrow,var(--primary))">${escapeHtml(lead.role)}</span>` : ''}
+                    <h3 class="s-h2" style="margin:0;font-size:clamp(1.5rem,2.4vw,2rem)">${escapeHtml(lead.name || '')}</h3>
+                    ${showBio && lead.bio ? `<p class="s-muted" style="margin:12px 0 0;line-height:1.68;max-width:680px;white-space:pre-line">${escapeHtml(lead.bio)}</p>` : ''}
+                    ${renderEmailHtml(lead, 'button')}
+                  </div>
+                </article>`
+              : ''
+          }
+          ${rest.length > 0 ? `<div class="${getStaffColsClass(rest.length)}">${rest.map(renderPortraitCardHtml).join('')}</div>` : ''}`;
+      }
+
+      // 3. Centered Headshots
+      if (staffLayout === 'centered_circles') {
+        const circlePx = staffAvatarSize || 112;
+        return `
+          ${eyebrow}${heading}${sub}
+          <div class="${getStaffColsClass(items.length)}">
+            ${items
+              .map((p: any) => {
+                const initials = getStaffInitials(p?.name);
+                return `
+                  <article class="s-card" style="padding:26px;display:flex;flex-direction:column;align-items:center;text-align:center">
+                    ${
+                      showImages
+                        ? `<div class="s-staff-circle" style="width:${circlePx}px;height:${circlePx}px">${
+                            p?.imageUrl
+                              ? `<img loading="lazy" decoding="async" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name || 'Staff member')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(p.imageFocus)}" />`
+                              : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--primary);color:var(--primary-fg,#fff);font-weight:700;font-size:1.5rem">${escapeHtml(initials)}</div>`
+                          }</div>`
+                        : ''
+                    }
+                    <h3 class="s-h3" style="margin:0;font-family:var(--font-h);font-size:1.15rem">${escapeHtml(p?.name || '')}</h3>
+                    ${p?.role ? `<div style="font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--sec-eyebrow,var(--primary));margin-top:4px">${escapeHtml(p.role)}</div>` : ''}
+                    ${showBio && p?.bio ? `<p class="s-muted" style="margin:12px 0 0;font-size:.88rem;line-height:1.6;white-space:pre-line;flex:1">${escapeHtml(p.bio)}</p>` : ''}
+                    ${renderEmailHtml(p, 'pill')}
+                  </article>`;
+              })
+              .join('')}
+          </div>`;
+      }
+
+      // 4. Photo Overlay Cards
+      if (staffLayout === 'magazine_overlay') {
+        const mediaSizeCss = staffPortraitHeight
+          ? `height:${staffPortraitHeight}px;`
+          : `aspect-ratio:${staffAspectCss};min-height:280px;`;
+        return `
+          ${eyebrow}${heading}${sub}
+          <div class="${getStaffColsClass(items.length)}">
+            ${items
+              .map((p: any) => {
+                const initials = getStaffInitials(p?.name);
+                const emailHtml = renderEmailHtml(p, 'link');
+                const hasFooterBody = Boolean((showBio && p?.bio) || emailHtml);
+                return `
+                  <article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">
+                    <div style="position:relative;width:100%;overflow:hidden;display:flex;align-items:flex-end;background:linear-gradient(145deg,var(--primary),var(--footer-bg,#0f172a));${mediaSizeCss}">
+                      ${
+                        showImages && p?.imageUrl
+                          ? `<img loading="lazy" decoding="async" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name || 'Staff member')}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(p.imageFocus)}" />`
+                          : `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.25);font-weight:800;font-size:3.75rem;user-select:none">${escapeHtml(initials)}</div>`
+                      }
+                      <div style="position:absolute;inset:0;pointer-events:none;background:linear-gradient(to top,rgba(15,23,42,.88) 0%,rgba(15,23,42,.38) 42%,rgba(15,23,42,.04) 75%)"></div>
+                      <div style="position:relative;z-index:2;padding:20px;color:#fff;width:100%">
+                        ${p?.role ? `<div style="font-size:.66rem;font-weight:800;text-transform:uppercase;letter-spacing:.16em;color:color-mix(in srgb,var(--accent) 70%,#fff);margin-bottom:4px">${escapeHtml(p.role)}</div>` : ''}
+                        <h3 class="s-h3" style="margin:0;font-family:var(--font-h);font-size:1.25rem;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.3)">${escapeHtml(p?.name || '')}</h3>
+                      </div>
+                    </div>
+                    ${
+                      hasFooterBody
+                        ? `<div style="padding:16px 20px;display:flex;flex-direction:column;justify-content:space-between;flex:1">
+                            ${showBio && p?.bio ? `<p class="s-muted" style="margin:0;font-size:.84rem;line-height:1.58;white-space:pre-line">${escapeHtml(p.bio)}</p>` : ''}
+                            ${emailHtml}
+                          </div>`
+                        : ''
+                    }
+                  </article>`;
+              })
+              .join('')}
+          </div>`;
+      }
+
+      // 5. Editorial Bios (Alternating wide rows)
+      if (staffLayout === 'editorial_rows') {
+        const rowPhotoHeight = staffPortraitHeight ? Math.min(440, staffPortraitHeight) : 0;
+        return `
+          ${eyebrow}${heading}${sub}
+          <div class="s-staff-ed-list">
+            ${items
+              .map((p: any, idx: number) => {
+                const flip = alternateSides && idx % 2 === 1;
+                return `
+                  <article class="s-staff-ed-row${showImages ? '' : ' is-no-media'}${flip ? ' is-flip' : ''}">
+                    ${
+                      showImages
+                        ? `<div class="s-staff-ed-media" style="border-radius:var(--r-card);overflow:hidden;box-shadow:0 10px 28px rgba(0,0,0,.1)">${renderPortraitMediaHtml(p, rowPhotoHeight)}</div>`
+                        : ''
+                    }
+                    <div class="s-staff-ed-body">
+                      ${p?.role ? `<div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.16em;color:var(--sec-eyebrow,var(--primary));margin-bottom:6px">${escapeHtml(p.role)}</div>` : ''}
+                      <h3 class="s-h2" style="margin:0;font-size:clamp(1.5rem,2.4vw,1.9rem)">${escapeHtml(p?.name || '')}</h3>
+                      ${showBio && p?.bio ? `<p style="margin:12px 0 0;color:var(--sec-muted,var(--muted));line-height:1.7;white-space:pre-line">${escapeHtml(p.bio)}</p>` : ''}
+                      ${renderEmailHtml(p, 'button')}
+                    </div>
+                  </article>`;
+              })
+              .join('')}
+          </div>`;
+      }
+
+      // 6. Default: Classic Avatar Cards
+      const staffSizeCss = staffAvatarSize ? `width:${staffAvatarSize}px;height:${staffAvatarSize}px;` : '';
       return `
         ${eyebrow}${heading}${sub}
-        <div class="s-grid-3">
+        <div class="${getStaffColsClass(items.length)}">
           ${items
             .map((p: any) => {
-              const initials = String(p.name || 'S')
-                .split(/\s+/)
-                .slice(0, 2)
-                .map(w => w[0]?.toUpperCase() || '')
-                .join('');
+              const initials = getStaffInitials(p?.name);
               return `
                 <article class="s-card" style="display:flex;gap:16px;align-items:flex-start">
-                  ${p.imageUrl ? `<div class="s-avatar" style="overflow:hidden;${staffSizeCss}"><img loading="lazy" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(p.imageFocus)}" /></div>` : `<div class="s-avatar s-avatar-init"${staffSizeCss ? ` style="${staffSizeCss}"` : ''}>${escapeHtml(initials)}</div>`}
-                  <div>
-                    <h3 class="s-h3" style="margin:0">${escapeHtml(p.name)}</h3>
-                    <div class="s-role">${escapeHtml(p.role || '')}</div>
-                    ${p.bio ? `<p class="s-muted">${escapeHtml(p.bio)}</p>` : ''}
+                  ${
+                    showImages
+                      ? p?.imageUrl
+                        ? `<div class="s-avatar" style="overflow:hidden;${staffSizeCss}"><img loading="lazy" decoding="async" src="${escapeHtml(safeUrl(p.imageUrl))}" alt="${escapeHtml(p.name || 'Staff member')}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(p.imageFocus)}" /></div>`
+                        : `<div class="s-avatar s-avatar-init"${staffSizeCss ? ` style="${staffSizeCss}"` : ''}>${escapeHtml(initials)}</div>`
+                      : ''
+                  }
+                  <div style="min-width:0;flex:1">
+                    <h3 class="s-h3" style="margin:0">${escapeHtml(p?.name || '')}</h3>
+                    ${p?.role ? `<div class="s-role" style="color:var(--sec-eyebrow,var(--primary))">${escapeHtml(p.role)}</div>` : ''}
+                    ${showBio && p?.bio ? `<p class="s-muted" style="margin:0;white-space:pre-line">${escapeHtml(p.bio)}</p>` : ''}
+                    ${renderEmailHtml(p, 'link')}
                   </div>
                 </article>`;
             })
             .join('')}
+        </div>`;
+    }
+
+    case 'history_timeline': {
+      const items = Array.isArray(block.data?.items) ? block.data.items : [];
+      const tlLayout =
+        block.data?.layout === 'alternating_editorial' || block.data?.layout === 'left_rail'
+          ? String(block.data.layout)
+          : 'center_spine';
+      const sortOrder =
+        block.data?.sortOrder === 'chronological' || block.data?.sortOrder === 'reverse'
+          ? String(block.data.sortOrder)
+          : 'manual';
+      const showMedia = block.data?.showMedia !== false;
+      const showYearNav = block.data?.showYearNav === true;
+      const alternateSingleYears = block.data?.alternateSingleYears !== false;
+      const rawTlPhoto = Number(block.data?.photoSize);
+      const tlPhotoHeight =
+        Number.isFinite(rawTlPhoto) && rawTlPhoto > 0
+          ? Math.max(140, Math.min(420, Math.round(rawTlPhoto)))
+          : 0;
+      const safeBlockId = String(block.id || 'tl').replace(/[^a-zA-Z0-9_-]/g, '');
+
+      const monthIdxMap: Record<string, number> = {
+        jan: 0, january: 0, '1': 0, '01': 0,
+        feb: 1, february: 1, '2': 1, '02': 1,
+        mar: 2, march: 2, '3': 2, '03': 2,
+        apr: 3, april: 3, '4': 3, '04': 3,
+        may: 4, '5': 4, '05': 4,
+        jun: 5, june: 5, '6': 5, '06': 5,
+        jul: 6, july: 6, '7': 6, '07': 6,
+        aug: 7, august: 7, '8': 7, '08': 7,
+        sep: 8, sept: 8, september: 8, '9': 8, '09': 8,
+        oct: 9, october: 9, '10': 9,
+        nov: 10, november: 10, '11': 10,
+        dec: 11, december: 11, '12': 11,
+      };
+      const parseMon = (m: unknown) => {
+        const k = String(m || '').trim().toLowerCase().replace(/\.$/, '');
+        return k in monthIdxMap ? monthIdxMap[k] : 99;
+      };
+      const parseYr = (y: unknown) => {
+        const m = String(y || '').match(/\d{3,4}/);
+        return m ? Number(m[0]) : 99999;
+      };
+      const parseDy = (d: unknown) => {
+        const n = Number(String(d || '').replace(/[^\d]/g, ''));
+        return Number.isFinite(n) && n > 0 ? n : 99;
+      };
+
+      const indexed = items.map((item: any, idx: number) => ({ item, originalIndex: idx }));
+      const ordered =
+        sortOrder === 'chronological' || sortOrder === 'reverse'
+          ? [...indexed].sort((a, b) => {
+              const dir = sortOrder === 'reverse' ? -1 : 1;
+              const ya = parseYr(a.item?.year);
+              const yb = parseYr(b.item?.year);
+              if (ya !== yb) return (ya - yb) * dir;
+              const ma = parseMon(a.item?.month);
+              const mb = parseMon(b.item?.month);
+              if (ma !== mb) return (ma - mb) * dir;
+              const da = parseDy(a.item?.day);
+              const db = parseDy(b.item?.day);
+              if (da !== db) return (da - db) * dir;
+              return a.originalIndex - b.originalIndex;
+            })
+          : indexed;
+
+      const yearGroups: Array<{ year: string; anchorSlug: string; entries: typeof indexed }> = [];
+      const usedSlugs = new Set<string>();
+      for (const entry of ordered) {
+        const label = String(entry.item?.year || '').trim() || 'Milestone';
+        const prev = yearGroups[yearGroups.length - 1];
+        if (prev && prev.year.toLowerCase() === label.toLowerCase()) {
+          prev.entries.push(entry);
+        } else {
+          const base =
+            label
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '') || `group-${yearGroups.length + 1}`;
+          let slug = base;
+          let sfx = 2;
+          while (usedSlugs.has(slug)) slug = `${base}-${sfx++}`;
+          usedSlugs.add(slug);
+          yearGroups.push({ year: label, anchorSlug: slug, entries: [entry] });
+        }
+      }
+
+      const extractTlYtId = (raw: unknown): string => {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+        try {
+          const parsed = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+          const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+          if (host === 'youtu.be') {
+            const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+            return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+          }
+          if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+            const v = parsed.searchParams.get('v');
+            if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+            const parts = parsed.pathname.split('/').filter(Boolean);
+            if (
+              (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live') &&
+              parts[1] &&
+              /^[A-Za-z0-9_-]{11}$/.test(parts[1])
+            ) {
+              return parts[1];
+            }
+          }
+        } catch {
+          return '';
+        }
+        return '';
+      };
+
+      const isCenteredHeader = tlLayout !== 'left_rail';
+      const headerHtml = `<div style="${isCenteredHeader ? 'max-width:720px;margin:0 auto 38px;text-align:center' : 'max-width:720px;margin-bottom:38px'}">${eyebrow}${heading}${sub}</div>`;
+      const yearNavHtml =
+        showYearNav && yearGroups.length > 1
+          ? `<nav class="s-tl-nav${isCenteredHeader ? ' is-center' : ''}" aria-label="Timeline years">${yearGroups
+              .map(
+                g =>
+                  `<a class="s-tl-pill" href="#tl-${escapeHtml(safeBlockId)}-${escapeHtml(g.anchorSlug)}">${escapeHtml(g.year)}</a>`
+              )
+              .join('')}</nav>`
+          : '';
+
+      const renderMediaHtml = (item: any, flushTop = false) => {
+        if (!showMedia) return '';
+        const ytId = extractTlYtId(item?.videoUrl);
+        if (ytId) {
+          return `<div class="s-vid-box" style="${flushTop ? '' : 'margin-bottom:14px;border-radius:4px'}"><iframe loading="lazy" src="https://www.youtube-nocookie.com/embed/${escapeHtml(ytId)}?rel=0" title="${escapeHtml(item?.title || 'Timeline video')}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>`;
+        }
+        if (!item?.imageUrl) return '';
+        const frameCss = tlPhotoHeight ? `height:${tlPhotoHeight}px;` : 'aspect-ratio:3/2;';
+        return `<div style="position:relative;width:100%;overflow:hidden;background:var(--surface-alt);${frameCss}${flushTop ? '' : 'margin-bottom:14px;border-radius:calc(var(--r-card) * .35)'}"><img loading="lazy" decoding="async" src="${escapeHtml(safeUrl(item.imageUrl))}" alt="${escapeHtml(item?.title || 'Timeline milestone')}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(item.imageFocus)}" /></div>`;
+      };
+
+      const renderLinkHtml = (item: any) => {
+        const rawHref = typeof item?.ctaHref === 'string' ? item.ctaHref.trim() : '';
+        const label =
+          typeof item?.ctaLabel === 'string' && item.ctaLabel.trim()
+            ? item.ctaLabel.trim()
+            : rawHref
+            ? 'Learn More'
+            : '';
+        if (!rawHref || !label) return '';
+        const href = safeUrl(rawHref, basePrefix);
+        if (!href) return '';
+        const isExt = /^https?:\/\//i.test(rawHref);
+        return `<div style="margin-top:12px"><a class="s-link-more" style="font-size:.82rem" href="${escapeHtml(href)}"${isExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(label)} ${isExt ? '&#8599;' : '&rarr;'}</a></div>`;
+      };
+
+      const renderYearBadgeHtml = (yearText: string, size: 'lg' | 'md' = 'lg') => {
+        const isShort = yearText.length <= 5;
+        const txtCls = isShort ? (size === 'lg' ? 's-tl-badge-lg' : 's-tl-badge-md') : 's-tl-badge-sm';
+        return `<div class="s-tl-badge${size === 'md' ? ' is-md' : ''}"><span class="${txtCls}">${escapeHtml(yearText)}</span></div>`;
+      };
+
+      const renderLancasterCardHtml = (item: any, pointerSide: 'left' | 'right' | 'none') => {
+        const hasDate = Boolean(item?.day || item?.month);
+        const ptrHtml =
+          pointerSide === 'right'
+            ? '<span class="s-tl-ptr is-right" aria-hidden="true"></span>'
+            : pointerSide === 'left'
+            ? '<span class="s-tl-ptr is-left" aria-hidden="true"></span>'
+            : '';
+        const bodyHtml = `
+          <div style="min-width:0;flex:1;width:100%">
+            ${renderMediaHtml(item, false)}
+            <h3 class="s-h3" style="margin:0;font-family:var(--font-h);font-size:1.22rem;color:var(--sec-eyebrow,var(--primary))">${escapeHtml(item?.title || 'Milestone')}</h3>
+            ${item?.subtitle ? `<h4 style="margin:4px 0 0;font-size:.92rem;font-weight:700;color:var(--sec-fg,var(--text))">${escapeHtml(item.subtitle)}</h4>` : ''}
+            ${item?.description ? `<p class="s-muted" style="margin:8px 0 0;font-size:.92rem;line-height:1.68;white-space:pre-line">${escapeHtml(item.description)}</p>` : ''}
+            ${renderLinkHtml(item)}
+          </div>`;
+        return `
+          <article class="s-card s-tl-card">
+            ${ptrHtml}
+            ${
+              hasDate
+                ? `<div class="s-tl-inner">
+                    <div class="s-tl-date">
+                      ${item?.day ? `<span class="s-tl-day">${escapeHtml(item.day)}</span>` : ''}
+                      ${item?.month ? `<span class="s-tl-mon">${escapeHtml(item.month)}</span>` : ''}
+                    </div>
+                    ${bodyHtml}
+                  </div>`
+                : bodyHtml
+            }
+          </article>`;
+      };
+
+      if (items.length === 0) return '';
+
+      // 2. Alternating Editorial Milestones
+      if (tlLayout === 'alternating_editorial') {
+        const seenAnchors = new Set<string>();
+        return `
+          ${headerHtml}
+          ${yearNavHtml}
+          <div class="s-tl-wrap">
+            <div class="s-tl-spine is-soft" aria-hidden="true"></div>
+            <div style="display:flex;flex-direction:column;gap:36px">
+              ${ordered
+                .map(({ item }, idx) => {
+                  const isRight = idx % 2 === 1;
+                  const yLabel = String(item?.year || '').trim() || 'Milestone';
+                  const yGroup = yearGroups.find(g => g.year.toLowerCase() === yLabel.toLowerCase());
+                  const anchorAttr =
+                    yGroup && !seenAnchors.has(yGroup.anchorSlug)
+                      ? (seenAnchors.add(yGroup.anchorSlug),
+                        ` id="tl-${escapeHtml(safeBlockId)}-${escapeHtml(yGroup.anchorSlug)}"`)
+                      : '';
+                  const dateLabel = [item?.month, item?.day].filter(Boolean).join(' ');
+                  const cardHtml = `
+                    <article class="s-card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">
+                      ${renderMediaHtml(item, true)}
+                      <div style="padding:24px">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                          <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:var(--primary);color:var(--primary-fg,#fff);font-size:.76rem;font-weight:800;font-variant-numeric:tabular-nums">${escapeHtml(yLabel)}</span>
+                          ${dateLabel ? `<span style="font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--sec-eyebrow,var(--primary))">${escapeHtml(dateLabel)}</span>` : ''}
+                        </div>
+                        <h3 class="s-h3" style="margin:0;font-family:var(--font-h);font-size:1.25rem">${escapeHtml(item?.title || 'Milestone')}</h3>
+                        ${item?.subtitle ? `<h4 style="margin:4px 0 0;font-size:.9rem;font-weight:700;color:var(--sec-eyebrow,var(--primary))">${escapeHtml(item.subtitle)}</h4>` : ''}
+                        ${item?.description ? `<p class="s-muted" style="margin:10px 0 0;font-size:.92rem;line-height:1.68;white-space:pre-line">${escapeHtml(item.description)}</p>` : ''}
+                        ${renderLinkHtml(item)}
+                      </div>
+                    </article>`;
+                  return `
+                    <div class="s-tl-ed-row"${anchorAttr}>
+                      <span class="s-tl-ed-dot" aria-hidden="true"></span>
+                      ${isRight ? `<div class="s-tl-spacer"></div><div>${cardHtml}</div>` : `<div>${cardHtml}</div><div class="s-tl-spacer"></div>`}
+                    </div>`;
+                })
+                .join('')}
+            </div>
+          </div>`;
+      }
+
+      // 3. Compact Left Rail
+      if (tlLayout === 'left_rail') {
+        return `
+          ${headerHtml}
+          ${yearNavHtml}
+          <div class="s-tl-rail">
+            <div class="s-tl-rail-spine" aria-hidden="true"></div>
+            <div style="display:flex;flex-direction:column;gap:40px">
+              ${yearGroups
+                .map(
+                  g => `
+                  <div class="s-tl-rail-row" id="tl-${escapeHtml(safeBlockId)}-${escapeHtml(g.anchorSlug)}">
+                    <div style="position:relative;z-index:10;padding-top:4px">${renderYearBadgeHtml(g.year, 'md')}</div>
+                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:20px">
+                      ${g.entries.map(({ item }) => renderLancasterCardHtml(item, 'left')).join('')}
+                    </div>
+                  </div>`
+                )
+                .join('')}
+            </div>
+          </div>`;
+      }
+
+      // 1. Default: Classic Year Spine (Lancaster Baptist style)
+      let singleYearCursor = 0;
+      return `
+        ${headerHtml}
+        ${yearNavHtml}
+        <div class="s-tl-wrap">
+          <div class="s-tl-spine" aria-hidden="true"></div>
+          <div class="s-tl-groups">
+            ${yearGroups
+              .map(g => {
+                const isSingle = g.entries.length === 1;
+                const singleOnRight = isSingle && alternateSingleYears && singleYearCursor % 2 === 1;
+                if (isSingle) singleYearCursor += 1;
+                const cardsHtml = isSingle
+                  ? singleOnRight
+                    ? `<div class="s-tl-spacer"></div><div>${renderLancasterCardHtml(g.entries[0].item, 'left')}</div>`
+                    : `<div>${renderLancasterCardHtml(g.entries[0].item, 'right')}</div><div class="s-tl-spacer"></div>`
+                  : g.entries
+                      .map(({ item }, idxInYear) => `<div>${renderLancasterCardHtml(item, idxInYear % 2 === 0 ? 'right' : 'left')}</div>`)
+                      .join('');
+                return `
+                  <div class="s-tl-group" id="tl-${escapeHtml(safeBlockId)}-${escapeHtml(g.anchorSlug)}">
+                    <div class="s-tl-year-pos">${renderYearBadgeHtml(g.year, 'lg')}</div>
+                    <div class="s-tl-grid">${cardsHtml}</div>
+                  </div>`;
+              })
+              .join('')}
+          </div>
         </div>`;
     }
 
@@ -4670,6 +5190,47 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-min-hcard-thumb{width:var(--min-thumb-size,116px);height:var(--min-thumb-size,auto);flex:0 0 var(--min-thumb-size,116px);aspect-ratio:1/1;border-radius:calc(var(--r-card) * .65);overflow:hidden}
     .s-min-ed-row{padding:24px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.8fr) minmax(0,.9fr);gap:20px;align-items:start}
     .s-min-ed-meta{text-align:right}
+    .s-staff-spot{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);align-items:stretch}
+    .s-staff-spot.is-no-media{grid-template-columns:1fr}
+    .s-staff-circle{border-radius:999px;overflow:hidden;flex-shrink:0;margin-bottom:16px;box-shadow:0 0 0 4px var(--surface-alt),0 8px 20px rgba(0,0,0,.12)}
+    .s-staff-ed-list{border-top:1px solid var(--border)}
+    .s-staff-ed-row{padding:32px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:30px;align-items:center}
+    .s-staff-ed-row.is-no-media{grid-template-columns:1fr;max-width:780px}
+    .s-staff-ed-row.is-flip .s-staff-ed-media{order:2}
+    .s-staff-ed-row.is-flip .s-staff-ed-body{order:1}
+    .s-staff-email-link{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:700;color:var(--sec-eyebrow,var(--primary));text-decoration:none}
+    .s-staff-email-link:hover{text-decoration:underline}
+    .s-staff-email-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;border:1px solid var(--border);font-size:.74rem;font-weight:700;color:var(--sec-eyebrow,var(--primary));text-decoration:none;max-width:100%;overflow-wrap:anywhere}
+    .s-staff-email-pill:hover{opacity:.8}
+    .s-tl-nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 36px}
+    .s-tl-nav.is-center{justify-content:center}
+    .s-tl-pill{display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--sec-eyebrow,var(--primary));font-size:.8rem;font-weight:700;text-decoration:none;font-variant-numeric:tabular-nums}
+    .s-tl-pill:hover{opacity:.8}
+    .s-tl-wrap{position:relative;padding:24px 0}
+    .s-tl-spine{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%);width:3px;border-radius:999px;background:var(--primary)}
+    .s-tl-spine.is-soft{background:color-mix(in srgb,var(--primary) 40%,transparent)}
+    .s-tl-groups{display:flex;flex-direction:column;gap:56px}
+    .s-tl-group{position:relative;scroll-margin-top:96px}
+    .s-tl-year-pos{position:absolute;top:4px;left:50%;transform:translateX(-50%);z-index:20}
+    .s-tl-badge{width:72px;height:72px;border-radius:999px;background:var(--primary);color:var(--primary-fg,#fff);display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;padding:0 6px;box-shadow:0 0 0 5px color-mix(in srgb,var(--primary) 18%,transparent),0 6px 16px rgba(0,0,0,.14);flex-shrink:0}
+    .s-tl-badge.is-md{width:58px;height:58px}
+    .s-tl-badge-lg{font-size:22px;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+    .s-tl-badge-md{font-size:17px;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+    .s-tl-badge-sm{font-size:11px;line-height:1.15;text-transform:uppercase;letter-spacing:.06em}
+    .s-tl-grid{position:relative;z-index:10;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:112px;row-gap:26px;align-items:start}
+    .s-tl-ed-row{position:relative;z-index:10;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:64px;align-items:start;scroll-margin-top:96px}
+    .s-tl-ed-dot{position:absolute;left:50%;top:28px;transform:translateX(-50%);width:16px;height:16px;border-radius:999px;background:var(--primary);box-shadow:0 0 0 5px color-mix(in srgb,var(--primary) 20%,transparent);z-index:15}
+    .s-tl-card{position:relative;padding:24px}
+    .s-tl-ptr{position:absolute;top:24px;width:14px;height:14px;background:var(--surface);transform:rotate(45deg)}
+    .s-tl-ptr.is-right{right:-8px;border-top:1px solid var(--border);border-right:1px solid var(--border)}
+    .s-tl-ptr.is-left{left:-8px;border-bottom:1px solid var(--border);border-left:1px solid var(--border)}
+    .s-tl-inner{display:flex;align-items:flex-start;gap:18px}
+    .s-tl-date{width:56px;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;user-select:none}
+    .s-tl-day{font-size:40px;font-weight:300;line-height:1;letter-spacing:-.02em;color:var(--sec-eyebrow,var(--primary));font-variant-numeric:tabular-nums}
+    .s-tl-mon{font-size:18px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;line-height:1.1;color:var(--sec-fg,var(--text))}
+    .s-tl-rail{position:relative;max-width:860px;padding:8px 0}
+    .s-tl-rail-spine{position:absolute;top:0;bottom:0;left:28px;width:3px;border-radius:999px;background:var(--primary)}
+    .s-tl-rail-row{position:relative;display:flex;align-items:flex-start;gap:26px;scroll-margin-top:96px}
     .s-pl-theater{display:grid;grid-template-columns:1.8fr 1fr;gap:22px;align-items:start}
     .s-pl-queue{max-height:540px;display:flex;flex-direction:column}
     .s-pl-queue-head{padding:14px 16px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
@@ -4743,8 +5304,8 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-news-name{flex:1 1 160px;min-width:0}
     .s-news-email{flex:2 1 220px;min-width:0}
     @media (max-width:960px){.s-min-cols-4,.s-cols-4,.s-grid-4,.s-footer-grid,.s-give-ways.is-4{grid-template-columns:repeat(2,minmax(0,1fr))}.s-cols-3,.s-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}.s-split-ed{grid-template-columns:1fr}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
-    @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-grid-2{grid-template-columns:1fr}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
-    @media (max-width:640px){.s-sec-compact{padding:18px 0}.s-wrap,.s-wrap-full{padding:0 16px}.s-sec{padding:44px 0}.s-card{padding:20px}.s-banner{padding:36px 20px}.s-give-dark{padding:28px 20px}.s-give-glass{padding:22px}.s-give-ways.is-4{grid-template-columns:1fr}.s-hero{min-height:360px;padding:32px 18px}.s-hero-pad-stage{min-height:300px;padding:20px 16px}.s-hero-pad-fullbleed{min-height:460px;padding:104px 18px 56px}.s-hero-pad-steeple{min-height:420px;padding:56px 0}.s-hero-pad-bento{min-height:340px;padding:24px 18px}.s-hero-pad-pan{min-height:300px;padding:24px 18px}.s-hero-pad-lg{min-height:360px;padding:28px 18px}.s-hero-bar{padding:12px 16px}.s-header.is-floating,.s-header.is-frosted-overlay{padding:10px 12px 4px}.s-header.is-floating .s-header-in,.s-header.is-frosted-overlay .s-header-in{padding:6px 14px;border-radius:28px;min-height:54px}.s-logo img{height:34px;max-width:136px}.s-ns-stamp,.s-cl-sun{display:none}.s-polaroid-stage{min-height:280px}.s-cl-stage{padding:0 0 24px 12px}.s-cl-pol{width:132px}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;height:auto;flex:none;aspect-ratio:4/3}.s-cols-3,.s-cols-4,.s-grid-3,.s-grid-4,.s-footer-grid{grid-template-columns:1fr}.s-cal-day-rest,.s-cal-pill,.s-cal-more{display:none}.s-cal-dots{display:flex}.s-cal-cell{min-height:48px;align-items:center;justify-content:flex-start;text-align:center;padding:6px 2px}.s-embed-iframe{max-height:70dvh !important}}
+    @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-staff-spot,.s-staff-ed-row,.s-tl-grid,.s-tl-ed-row,.s-grid-2{grid-template-columns:1fr}.s-tl-grid,.s-tl-ed-row{column-gap:0}.s-tl-spacer,.s-tl-ed-dot,.s-tl-spine.is-soft,.s-tl-grid .s-tl-ptr{display:none}.s-tl-year-pos{position:relative;top:auto;left:auto;transform:none;display:flex;justify-content:center;margin-bottom:18px}.s-tl-groups{gap:42px}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body,.s-staff-ed-row.is-flip .s-staff-ed-media,.s-staff-ed-row.is-flip .s-staff-ed-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
+    @media (max-width:640px){.s-sec-compact{padding:18px 0}.s-wrap,.s-wrap-full{padding:0 16px}.s-sec{padding:44px 0}.s-card{padding:20px}.s-tl-card{padding:20px}.s-tl-inner{flex-direction:column;gap:10px}.s-tl-date{width:auto;flex-direction:row;align-items:baseline;gap:8px}.s-tl-day{font-size:30px}.s-tl-mon{font-size:15px}.s-tl-rail-row{gap:16px}.s-banner{padding:36px 20px}.s-give-dark{padding:28px 20px}.s-give-glass{padding:22px}.s-give-ways.is-4{grid-template-columns:1fr}.s-hero{min-height:360px;padding:32px 18px}.s-hero-pad-stage{min-height:300px;padding:20px 16px}.s-hero-pad-fullbleed{min-height:460px;padding:104px 18px 56px}.s-hero-pad-steeple{min-height:420px;padding:56px 0}.s-hero-pad-bento{min-height:340px;padding:24px 18px}.s-hero-pad-pan{min-height:300px;padding:24px 18px}.s-hero-pad-lg{min-height:360px;padding:28px 18px}.s-hero-bar{padding:12px 16px}.s-header.is-floating,.s-header.is-frosted-overlay{padding:10px 12px 4px}.s-header.is-floating .s-header-in,.s-header.is-frosted-overlay .s-header-in{padding:6px 14px;border-radius:28px;min-height:54px}.s-logo img{height:34px;max-width:136px}.s-ns-stamp,.s-cl-sun{display:none}.s-polaroid-stage{min-height:280px}.s-cl-stage{padding:0 0 24px 12px}.s-cl-pol{width:132px}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;height:auto;flex:none;aspect-ratio:4/3}.s-cols-3,.s-cols-4,.s-grid-3,.s-grid-4,.s-footer-grid{grid-template-columns:1fr}.s-cal-day-rest,.s-cal-pill,.s-cal-more{display:none}.s-cal-dots{display:flex}.s-cal-cell{min-height:48px;align-items:center;justify-content:flex-start;text-align:center;padding:6px 2px}.s-embed-iframe{max-height:70dvh !important}}
     @media (max-width:540px){.s-hdr-give{display:none}.s-form-row-2{grid-template-columns:1fr}.s-news-name,.s-news-email,.s-news-form button{flex:1 1 100%;width:100%;justify-content:center}}
   </style>
   ${hasChurchCenterGivingModal ? '<script src="https://js.churchcenter.com/modal/v1" async></script>' : ''}

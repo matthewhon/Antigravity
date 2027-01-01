@@ -987,11 +987,19 @@ export function resolveRatioScaledPhotoHeight(
   if (baseline === '4:3') {
     if (ratio === '16:9') scale = 0.75;
     else if (ratio === '1:1') scale = 1.333;
+    else if (ratio === '3:4') scale = 1.6;
   } else {
     if (ratio === '1:1') scale = 1.45;
     else if (ratio === '4:3') scale = 1.25;
+    else if (ratio === '3:4') scale = 1.85;
   }
   return Math.max(min, Math.min(max, Math.round(photoSize * scale * multiplier)));
+}
+
+export function getStaffAspectRatioCss(ratio?: string): string {
+  if (ratio === '1:1') return '1 / 1';
+  if (ratio === '4:3') return '4 / 3';
+  return '3 / 4';
 }
 
 export interface NormalizedButtonLinksData {
@@ -1558,4 +1566,132 @@ export function resolveHeroPills(params: {
     autoPills,
     isCustom: false,
   };
+}
+
+const TIMELINE_MONTH_MAP: Record<string, number> = {
+  jan: 0, january: 0, '1': 0, '01': 0,
+  feb: 1, february: 1, '2': 1, '02': 1,
+  mar: 2, march: 2, '3': 2, '03': 2,
+  apr: 3, april: 3, '4': 3, '04': 3,
+  may: 4, '5': 4, '05': 4,
+  jun: 5, june: 5, '6': 5, '06': 5,
+  jul: 6, july: 6, '7': 6, '07': 6,
+  aug: 7, august: 7, '8': 7, '08': 7,
+  sep: 8, sept: 8, september: 8, '9': 8, '09': 8,
+  oct: 9, october: 9, '10': 9,
+  nov: 10, november: 10, '11': 10,
+  dec: 11, december: 11, '12': 11,
+};
+
+export function parseTimelineMonthIndex(month?: string): number {
+  const key = String(month || '').trim().toLowerCase().replace(/\.$/, '');
+  return key in TIMELINE_MONTH_MAP ? TIMELINE_MONTH_MAP[key] : 99;
+}
+
+export function extractTimelineYoutubeId(raw?: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      const v = parsed.searchParams.get('v');
+      if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (
+        (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live') &&
+        parts[1] &&
+        /^[A-Za-z0-9_-]{11}$/.test(parts[1])
+      ) {
+        return parts[1];
+      }
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export interface TimelineEntryWithIndex<T> {
+  item: T;
+  originalIndex: number;
+}
+
+export interface TimelineYearGroup<T> {
+  year: string;
+  anchorSlug: string;
+  entries: TimelineEntryWithIndex<T>[];
+}
+
+export function sortTimelineItems<
+  T extends { year?: string; month?: string; day?: string }
+>(items: T[], sortOrder?: string): TimelineEntryWithIndex<T>[] {
+  const indexed = (Array.isArray(items) ? items : []).map((item, originalIndex) => ({
+    item,
+    originalIndex,
+  }));
+  if (sortOrder !== 'chronological' && sortOrder !== 'reverse') {
+    return indexed;
+  }
+  const dir = sortOrder === 'reverse' ? -1 : 1;
+  const parseYearNum = (y?: string) => {
+    const m = String(y || '').match(/\d{3,4}/);
+    return m ? Number(m[0]) : 99999;
+  };
+  const parseDayNum = (d?: string) => {
+    const n = Number(String(d || '').replace(/[^\d]/g, ''));
+    return Number.isFinite(n) && n > 0 ? n : 99;
+  };
+  return [...indexed].sort((a, b) => {
+    const ya = parseYearNum(a.item?.year);
+    const yb = parseYearNum(b.item?.year);
+    if (ya !== yb) return (ya - yb) * dir;
+    const ma = parseTimelineMonthIndex(a.item?.month);
+    const mb = parseTimelineMonthIndex(b.item?.month);
+    if (ma !== mb) return (ma - mb) * dir;
+    const da = parseDayNum(a.item?.day);
+    const db = parseDayNum(b.item?.day);
+    if (da !== db) return (da - db) * dir;
+    return a.originalIndex - b.originalIndex;
+  });
+}
+
+export function groupTimelineItemsByYear<
+  T extends { year?: string; month?: string; day?: string }
+>(items: T[], sortOrder?: string): TimelineYearGroup<T>[] {
+  const ordered = sortTimelineItems(items, sortOrder);
+  const groups: TimelineYearGroup<T>[] = [];
+  const usedSlugs = new Set<string>();
+
+  for (const entry of ordered) {
+    const label = String(entry.item?.year || '').trim() || 'Milestone';
+    const norm = label.toLowerCase();
+    const prev = groups[groups.length - 1];
+    if (prev && prev.year.toLowerCase() === norm) {
+      prev.entries.push(entry);
+    } else {
+      const baseSlug =
+        label
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || `group-${groups.length + 1}`;
+      let anchorSlug = baseSlug;
+      let suffix = 2;
+      while (usedSlugs.has(anchorSlug)) {
+        anchorSlug = `${baseSlug}-${suffix++}`;
+      }
+      usedSlugs.add(anchorSlug);
+      groups.push({
+        year: label,
+        anchorSlug,
+        entries: [entry],
+      });
+    }
+  }
+  return groups;
 }

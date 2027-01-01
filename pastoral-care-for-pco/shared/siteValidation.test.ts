@@ -18,16 +18,20 @@ import {
   normalizeCustomHtmlBlockData,
   normalizeGivingBlockData,
   normalizeHeaderTopBar,
+  normalizeHistoryTimelineData,
   normalizeMinistriesGridData,
   normalizeNextStepsBlockData,
   normalizeServiceTimesMapData,
   normalizeSiteCustomCode,
+  normalizeStaffGridData,
   normalizeYoutubeSettings,
   resolveHeaderTopBarText,
   sanitizeServiceTimes,
   sanitizeSiteBlocks,
   sanitizeSiteColorOverrides,
   slugifyYoutubePlaylist,
+  VALID_HISTORY_TIMELINE_LAYOUTS,
+  VALID_STAFF_GRID_LAYOUTS,
   validateExternalCrawlUrl,
   validateExtractedSitePayload,
 } from './siteValidation';
@@ -42,8 +46,10 @@ import {
   SITE_COLOR_PRESETS,
   SITE_THEME_LIST,
   GIVING_SECTION_LAYOUTS,
+  HISTORY_TIMELINE_LAYOUTS,
   MINISTRIES_LIST_LAYOUTS,
   SERVICE_TIMES_MAP_LAYOUTS,
+  STAFF_GRID_LAYOUTS,
 } from '../constants/siteThemes';
 import {
   buildYoutubeLiveChatUrl,
@@ -52,15 +58,20 @@ import {
   DIRECT_EXTERNAL_IFRAME_ALLOW,
   DIRECT_EXTERNAL_IFRAME_SANDBOX,
   extractDirectExternalIframeEmbed,
+  extractTimelineYoutubeId,
   extractVimeoVideoInfo,
   formatChurchGivingAddress,
+  groupTimelineItemsByYear,
   isChurchCenterGivingUrl,
   normalizeButtonLinksBlockData,
   normalizeWidgetPhotoSize,
+  parseTimelineMonthIndex,
+  sortTimelineItems,
   getBlockBackgroundConfig,
   getBlockImageFocus,
   getBlockSectionCta,
   getMinistriesAspectRatioCss,
+  getStaffAspectRatioCss,
   normalizeYoutubeLiveBlockData,
   resolveHeroPills,
   resolveRatioScaledPhotoHeight,
@@ -1397,5 +1408,224 @@ const sanitizedHeroBlocks = sanitizeSiteBlocks([
 ]);
 assert.deepEqual(sanitizedHeroBlocks[0].data.pills, ['Sunday 9 AM', 'Rowlett, TX']);
 assert.equal(sanitizedHeroBlocks[0].data.showPills, true);
+
+// 23. Leadership & Staff (`staff_grid`) 6 designs, normalization, email validation & aspect ratio helpers
+assert.equal(STAFF_GRID_LAYOUTS.length, 6);
+for (const opt of STAFF_GRID_LAYOUTS) {
+  assert.equal(VALID_STAFF_GRID_LAYOUTS.has(opt.id), true, `Expected ${opt.id} to be a valid staff layout`);
+}
+
+const defaultStaff = normalizeStaffGridData({});
+assert.equal(defaultStaff.layout, 'avatar_cards');
+assert.equal(defaultStaff.columns, 'auto');
+assert.equal(defaultStaff.imageRatio, '3:4');
+assert.equal(defaultStaff.showImages, true);
+assert.equal(defaultStaff.showBio, true);
+assert.equal(defaultStaff.showEmail, true);
+assert.equal(defaultStaff.alternateSides, true);
+assert.deepEqual(defaultStaff.items, []);
+
+const configuredStaff = normalizeStaffGridData({
+  layout: 'pastor_spotlight',
+  columns: '4',
+  imageRatio: '1:1',
+  showImages: false,
+  showBio: false,
+  showEmail: true,
+  alternateSides: false,
+  items: [
+    {
+      id: 'st_1',
+      name: 'Pastor James Miller',
+      role: 'Senior Pastor',
+      bio: 'Leading our church since 2012.',
+      email: ' james@gracechurch.org ',
+      imageUrl: 'https://cdn.example.com/james.jpg',
+      imageFocus: { x: 45, y: 20, zoom: 1.2 },
+    },
+    {
+      name: 'Sarah Chen',
+      role: 'Worship Director',
+      email: 'bad"email@church.org',
+      imageUrl: 'javascript:alert(1)',
+    },
+    null, // non-object entry ignored
+  ],
+});
+assert.equal(configuredStaff.layout, 'pastor_spotlight');
+assert.equal(configuredStaff.columns, '4');
+assert.equal(configuredStaff.imageRatio, '1:1');
+assert.equal(configuredStaff.showImages, false);
+assert.equal(configuredStaff.showBio, false);
+assert.equal(configuredStaff.showEmail, true);
+assert.equal(configuredStaff.alternateSides, false);
+assert.equal(configuredStaff.items.length, 2);
+assert.equal(configuredStaff.items[0].name, 'Pastor James Miller');
+assert.equal(configuredStaff.items[0].role, 'Senior Pastor');
+assert.equal(configuredStaff.items[0].email, 'james@gracechurch.org');
+assert.equal(configuredStaff.items[0].imageUrl, 'https://cdn.example.com/james.jpg');
+assert.deepEqual(configuredStaff.items[0].imageFocus, { x: 45, y: 20, zoom: 1.2 });
+assert.equal(configuredStaff.items[1].email, undefined);
+assert.equal(configuredStaff.items[1].imageUrl, undefined);
+
+const fallbackStaff = normalizeStaffGridData({
+  layout: 'nonexistent_layout',
+  columns: '9',
+  imageRatio: '21:9',
+  items: [{ name: 'Alex' }],
+});
+assert.equal(fallbackStaff.layout, 'avatar_cards');
+assert.equal(fallbackStaff.columns, 'auto');
+assert.equal(fallbackStaff.imageRatio, '3:4');
+
+const sanitizedStaffBlocks = sanitizeSiteBlocks([
+  {
+    id: 'staff_design_1',
+    type: 'staff_grid',
+    visible: true,
+    heading: 'Meet Our Pastors',
+    data: {
+      layout: 'editorial_rows',
+      columns: '3',
+      imageRatio: '3:4',
+      photoSize: 240,
+      showEmail: true,
+      alternateSides: true,
+      items: [
+        {
+          id: 'p1',
+          name: 'Pastor David',
+          role: 'Lead Pastor',
+          bio: 'Shepherding our community.',
+          email: 'david@church.org',
+          imageUrl: 'https://cdn.example.com/david.jpg',
+        },
+      ],
+    },
+  },
+]);
+assert.equal(sanitizedStaffBlocks[0].data.layout, 'editorial_rows');
+assert.equal(sanitizedStaffBlocks[0].data.columns, '3');
+assert.equal(sanitizedStaffBlocks[0].data.imageRatio, '3:4');
+assert.equal(sanitizedStaffBlocks[0].data.photoSize, 240);
+assert.equal(sanitizedStaffBlocks[0].data.items[0].email, 'david@church.org');
+
+assert.equal(getStaffAspectRatioCss('3:4'), '3 / 4');
+assert.equal(getStaffAspectRatioCss('1:1'), '1 / 1');
+assert.equal(getStaffAspectRatioCss('4:3'), '4 / 3');
+assert.equal(getStaffAspectRatioCss(undefined), '3 / 4');
+assert.equal(resolveRatioScaledPhotoHeight(200, '3:4', { baseline: '4:3', min: 140, max: 520 }), 320);
+assert.equal(resolveRatioScaledPhotoHeight(200, '1:1', { baseline: '4:3', min: 140, max: 520 }), 267);
+assert.equal(resolveRatioScaledPhotoHeight(200, '4:3', { baseline: '4:3', min: 140, max: 520 }), 200);
+
+// 24. History Timeline (`history_timeline`) widget — Lancaster-style year spine, sorting, grouping & sanitization
+assert.equal(isValidBlockType('history_timeline'), true);
+assert.equal(supportsSectionCta('history_timeline'), true);
+assert.equal(supportsBlockBackgroundImage('history_timeline'), true);
+assert.equal(HISTORY_TIMELINE_LAYOUTS.length, 3);
+for (const opt of HISTORY_TIMELINE_LAYOUTS) {
+  assert.equal(VALID_HISTORY_TIMELINE_LAYOUTS.has(opt.id), true);
+}
+
+const timelineCatalogEntry = SITE_BLOCK_CATALOG.find(item => item.type === 'history_timeline');
+assert.ok(timelineCatalogEntry, 'history_timeline should exist in SITE_BLOCK_CATALOG');
+const defaultTlBlock = timelineCatalogEntry!.createDefault();
+assert.equal(defaultTlBlock.type, 'history_timeline');
+assert.equal(defaultTlBlock.data.layout, 'center_spine');
+assert.ok(Array.isArray(defaultTlBlock.data.items) && defaultTlBlock.data.items.length === 4);
+
+const defaultTlGroups = groupTimelineItemsByYear(defaultTlBlock.data.items, 'manual');
+assert.equal(defaultTlGroups.length, 3); // 1986 (1), 1989 (2 side-by-side), 2018 (1)
+assert.equal(defaultTlGroups[1].year, '1989');
+assert.equal(defaultTlGroups[1].entries.length, 2);
+
+assert.equal(parseTimelineMonthIndex('MAY'), 4);
+assert.equal(parseTimelineMonthIndex('Sept.'), 8);
+assert.equal(parseTimelineMonthIndex('unknown'), 99);
+
+assert.equal(extractTimelineYoutubeId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+assert.equal(extractTimelineYoutubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5'), 'dQw4w9WgXcQ');
+assert.equal(extractTimelineYoutubeId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+assert.equal(extractTimelineYoutubeId('https://evil.example.com/watch?v=dQw4w9WgXcQ'), '');
+
+const unsortedMilestones = [
+  { id: 'a', year: '2018', month: 'OCT', day: '14', title: 'Sanctuary' },
+  { id: 'b', year: '1989', month: 'SEP', day: '04', title: 'School' },
+  { id: 'c', year: '1989', month: 'MAY', day: '07', title: 'Radio' },
+  { id: 'd', year: '1986', month: 'JUN', day: '01', title: 'Founded' },
+];
+const chronoSorted = sortTimelineItems(unsortedMilestones, 'chronological');
+assert.deepEqual(
+  chronoSorted.map(e => e.item.id),
+  ['d', 'c', 'b', 'a']
+);
+const revSorted = sortTimelineItems(unsortedMilestones, 'reverse');
+assert.deepEqual(
+  revSorted.map(e => e.item.id),
+  ['a', 'b', 'c', 'd']
+);
+
+const normalizedTl = normalizeHistoryTimelineData({
+  layout: 'alternating_editorial',
+  sortOrder: 'chronological',
+  showMedia: true,
+  showYearNav: true,
+  alternateSingleYears: false,
+  items: [
+    {
+      id: 'm1',
+      year: '1989',
+      day: '04',
+      month: 'SEP',
+      title: 'School Begins',
+      subtitle: 'Next Generation',
+      description: 'Forty-seven founding students.',
+      imageUrl: 'https://cdn.example.com/school.jpg',
+      imageFocus: { x: 50, y: 25, zoom: 1.15 },
+      videoUrl: 'https://youtu.be/dQw4w9WgXcQ',
+      ctaLabel: 'Learn More',
+      ctaHref: 'about',
+    },
+    {
+      year: '2026',
+      title: 'Bad Media Test',
+      imageUrl: 'javascript:alert(1)',
+      videoUrl: 'https://vimeo.com/123456',
+      ctaHref: 'javascript:alert(1)',
+    },
+  ],
+});
+assert.equal(normalizedTl.layout, 'alternating_editorial');
+assert.equal(normalizedTl.sortOrder, 'chronological');
+assert.equal(normalizedTl.showYearNav, true);
+assert.equal(normalizedTl.alternateSingleYears, false);
+assert.equal(normalizedTl.items.length, 2);
+assert.equal(normalizedTl.items[0].videoUrl, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+assert.equal(normalizedTl.items[0].ctaHref, '/about');
+assert.deepEqual(normalizedTl.items[0].imageFocus, { x: 50, y: 25, zoom: 1.15 });
+assert.equal(normalizedTl.items[1].imageUrl, undefined);
+assert.equal(normalizedTl.items[1].videoUrl, undefined);
+assert.equal(normalizedTl.items[1].ctaHref, undefined);
+
+const sanitizedTlBlocks = sanitizeSiteBlocks([
+  {
+    id: 'tl_blk_1',
+    type: 'history_timeline',
+    visible: true,
+    heading: 'Our History',
+    data: {
+      layout: 'left_rail',
+      sortOrder: 'reverse',
+      showYearNav: true,
+      photoSize: 260,
+      items: [{ id: 'x1', year: '1986', title: 'Founded' }],
+    },
+  },
+]);
+assert.equal(sanitizedTlBlocks[0].data.layout, 'left_rail');
+assert.equal(sanitizedTlBlocks[0].data.sortOrder, 'reverse');
+assert.equal(sanitizedTlBlocks[0].data.showYearNav, true);
+assert.equal(sanitizedTlBlocks[0].data.photoSize, 260);
+assert.equal(sanitizedTlBlocks[0].data.items.length, 1);
 
 console.log('✓ All siteValidation tests passed!');

@@ -28,8 +28,10 @@ import { getAuthJsonHeaders } from '../../services/authHeaders';
 import {
   getSiteTheme,
   GIVING_SECTION_LAYOUTS,
+  HISTORY_TIMELINE_LAYOUTS,
   MINISTRIES_LIST_LAYOUTS,
   SERVICE_TIMES_MAP_LAYOUTS,
+  STAFF_GRID_LAYOUTS,
 } from '../../constants/siteThemes';
 import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
 import {
@@ -804,6 +806,8 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
               ? 'Explore All Ministries'
               : block.type === 'staff_grid'
               ? 'Contact Our Team'
+              : block.type === 'history_timeline'
+              ? 'Plan Your Visit'
               : block.type === 'beliefs_accordion'
               ? 'Plan Your Visit'
               : block.type === 'next_steps'
@@ -5804,20 +5808,731 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           );
         })()}
 
-        {block.type === 'staff_grid' && (
-          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30">
-            <WidgetPhotoSizeSlider
-              label="Photo Size (All Staff Photos)"
-              value={block.data?.photoSize}
-              min={48}
-              max={144}
-              step={4}
-              defaultDisplay={64}
-              helperText="Resizes every staff headshot circle at once."
-              onChange={next => updateData('photoSize', next)}
-            />
-          </div>
-        )}
+        {block.type === 'staff_grid' && (() => {
+          const activeLayout = String(block.data?.layout || 'avatar_cards');
+          const columns = String(block.data?.columns || 'auto');
+          const imageRatio = String(block.data?.imageRatio || '3:4');
+          const showImages = block.data?.showImages !== false;
+          const showBio = block.data?.showBio !== false;
+          const showEmail = block.data?.showEmail !== false;
+          const alternateSides = block.data?.alternateSides !== false;
+          const isCircular = activeLayout === 'avatar_cards' || activeLayout === 'centered_circles';
+          const supportsCols = activeLayout !== 'editorial_rows';
+          const supportsRatio = !isCircular && showImages;
+
+          const renderMiniStaffLayout = (id: string) => {
+            if (id === 'portrait_cards') {
+              return (
+                <div className="w-full h-9 grid grid-cols-3 gap-1">
+                  {[0, 1, 2].map(i => (
+                    <div key={i} className="rounded bg-slate-200 dark:bg-slate-700 p-0.5 flex flex-col gap-0.5">
+                      <div className="flex-1 rounded-sm bg-indigo-500/45" />
+                      <div className="h-1 bg-slate-400/70 rounded" />
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            if (id === 'pastor_spotlight') {
+              return (
+                <div className="w-full h-9 flex flex-col gap-1">
+                  <div className="h-4.5 rounded bg-slate-200 dark:bg-slate-700 p-0.5 grid grid-cols-3 gap-1">
+                    <div className="rounded-sm bg-indigo-500/60" />
+                    <div className="col-span-2 flex flex-col justify-center gap-0.5">
+                      <div className="h-1 bg-slate-500/70 rounded w-3/4" />
+                      <div className="h-1 bg-slate-400/50 rounded w-full" />
+                    </div>
+                  </div>
+                  <div className="flex-1 grid grid-cols-3 gap-1">
+                    <div className="rounded bg-slate-200 dark:bg-slate-700" />
+                    <div className="rounded bg-slate-200 dark:bg-slate-700" />
+                    <div className="rounded bg-slate-200 dark:bg-slate-700" />
+                  </div>
+                </div>
+              );
+            }
+            if (id === 'centered_circles') {
+              return (
+                <div className="w-full h-9 grid grid-cols-3 gap-1">
+                  {[0, 1, 2].map(i => (
+                    <div key={i} className="rounded bg-slate-200 dark:bg-slate-700 p-1 flex flex-col items-center justify-center gap-0.5">
+                      <div className="w-3.5 h-3.5 rounded-full bg-indigo-500/55" />
+                      <div className="h-1 w-4 bg-slate-400/70 rounded" />
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            if (id === 'magazine_overlay') {
+              return (
+                <div className="w-full h-9 grid grid-cols-3 gap-1">
+                  {[0, 1, 2].map(i => (
+                    <div key={i} className="rounded bg-gradient-to-t from-slate-800 via-indigo-500/50 to-indigo-400/35 p-1 flex items-end">
+                      <div className="h-1 w-full bg-white/80 rounded" />
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            if (id === 'editorial_rows') {
+              return (
+                <div className="w-full h-9 flex flex-col gap-1">
+                  <div className="flex-1 grid grid-cols-3 gap-1 items-center">
+                    <div className="h-full rounded bg-indigo-500/50" />
+                    <div className="col-span-2 space-y-0.5">
+                      <div className="h-1 bg-slate-500/65 rounded w-2/3" />
+                      <div className="h-1 bg-slate-400/45 rounded w-full" />
+                    </div>
+                  </div>
+                  <div className="flex-1 grid grid-cols-3 gap-1 items-center">
+                    <div className="col-span-2 space-y-0.5">
+                      <div className="h-1 bg-slate-500/65 rounded w-2/3" />
+                      <div className="h-1 bg-slate-400/45 rounded w-full" />
+                    </div>
+                    <div className="h-full rounded bg-indigo-500/50" />
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div className="w-full h-9 grid grid-cols-2 gap-1">
+                {[0, 1].map(i => (
+                  <div key={i} className="rounded bg-slate-200 dark:bg-slate-700 p-1 flex items-center gap-1">
+                    <div className="w-3.5 h-3.5 rounded-full bg-indigo-500/55 shrink-0" />
+                    <div className="flex-1 space-y-0.5">
+                      <div className="h-1 bg-slate-500/70 rounded w-3/4" />
+                      <div className="h-1 bg-slate-400/50 rounded w-full" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          };
+
+          return (
+            <div className="space-y-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <label className={labelCls}>Staff Display Design</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {STAFF_GRID_LAYOUTS.map(opt => {
+                    const active = activeLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          const prevCircular =
+                            activeLayout === 'avatar_cards' || activeLayout === 'centered_circles';
+                          const nextCircular =
+                            opt.id === 'avatar_cards' || opt.id === 'centered_circles';
+                          // Reset photoSize when crossing between circular avatar px & rectangular portrait px scales
+                          if (prevCircular !== nextCircular && block.data?.photoSize) {
+                            onChange({
+                              ...block,
+                              data: { ...(block.data || {}), layout: opt.id, photoSize: undefined },
+                            });
+                          } else {
+                            updateData('layout', opt.id);
+                          }
+                        }}
+                        className={`p-2 rounded-xl border text-left transition space-y-1.5 ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-1 ring-indigo-500/30'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {renderMiniStaffLayout(opt.id)}
+                        <div>
+                          <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                          <div className="text-[9px] text-slate-500 leading-tight mt-0.5">{opt.description}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                {supportsCols && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Desktop Columns
+                    </label>
+                    <div className="grid grid-cols-4 gap-1">
+                      {(['auto', '2', '3', '4'] as const).map(col => (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => updateData('columns', col)}
+                          className={`py-1 rounded-md text-[11px] font-bold border transition ${
+                            columns === col
+                              ? 'border-indigo-500 bg-indigo-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {col === 'auto' ? 'Auto' : `${col} col`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {supportsRatio && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Portrait Shape
+                    </label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['3:4', '1:1', '4:3'] as const).map(r => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => updateData('imageRatio', r)}
+                          className={`py-1 rounded-md text-[11px] font-bold border transition ${
+                            imageRatio === r
+                              ? 'border-indigo-500 bg-indigo-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {r === '3:4' ? 'Portrait 3:4' : r === '1:1' ? 'Square 1:1' : 'Classic 4:3'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                  <span>Show Photos / Avatars</span>
+                  <input
+                    type="checkbox"
+                    checked={showImages}
+                    onChange={e => updateData('showImages', e.target.checked)}
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                  <span>Show Bios</span>
+                  <input
+                    type="checkbox"
+                    checked={showBio}
+                    onChange={e => updateData('showBio', e.target.checked)}
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                  <span>Show Email Links</span>
+                  <input
+                    type="checkbox"
+                    checked={showEmail}
+                    onChange={e => updateData('showEmail', e.target.checked)}
+                  />
+                </label>
+
+                {activeLayout === 'editorial_rows' && showImages && (
+                  <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                    <span>Alternate Left / Right Photos</span>
+                    <input
+                      type="checkbox"
+                      checked={alternateSides}
+                      onChange={e => updateData('alternateSides', e.target.checked)}
+                    />
+                  </label>
+                )}
+
+                {showImages && (
+                  <WidgetPhotoSizeSlider
+                    label={isCircular ? 'Headshot Size' : 'Portrait Height'}
+                    value={block.data?.photoSize}
+                    min={isCircular ? 48 : 160}
+                    max={isCircular ? (activeLayout === 'centered_circles' ? 180 : 160) : 420}
+                    step={isCircular ? 4 : 10}
+                    defaultDisplay={
+                      activeLayout === 'centered_circles' ? 112 : isCircular ? 64 : 240
+                    }
+                    helperText={
+                      isCircular
+                        ? 'Resizes every staff headshot circle at once.'
+                        : 'Resizes every staff portrait frame at once.'
+                    }
+                    onChange={next => updateData('photoSize', next)}
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* History Timeline Design Picker & Milestone Editor */}
+        {block.type === 'history_timeline' && (() => {
+          const activeLayout =
+            block.data?.layout === 'alternating_editorial' || block.data?.layout === 'left_rail'
+              ? block.data.layout
+              : 'center_spine';
+          const sortOrder =
+            block.data?.sortOrder === 'chronological' || block.data?.sortOrder === 'reverse'
+              ? block.data.sortOrder
+              : 'manual';
+          const showMedia = block.data?.showMedia !== false;
+          const showYearNav = block.data?.showYearNav === true;
+          const alternateSingleYears = block.data?.alternateSingleYears !== false;
+          const allItems: any[] = Array.isArray(block.data?.items) ? block.data.items : [];
+
+          const renderTimelineThumb = (layoutId: string) => {
+            if (layoutId === 'alternating_editorial') {
+              return (
+                <div className="relative h-10 w-full flex flex-col justify-center gap-1 px-1.5">
+                  <div className="absolute top-0.5 bottom-0.5 left-1/2 -translate-x-1/2 w-0.5 bg-indigo-400/70" />
+                  <div className="grid grid-cols-2 gap-3 items-center relative">
+                    <div className="h-3.5 rounded-[2px] bg-slate-200 dark:bg-slate-700 overflow-hidden flex flex-col">
+                      <div className="h-1.5 bg-indigo-400/60" />
+                    </div>
+                    <div />
+                    <div className="absolute left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 items-center relative">
+                    <div />
+                    <div className="h-3.5 rounded-[2px] bg-slate-200 dark:bg-slate-700 overflow-hidden flex flex-col">
+                      <div className="h-1.5 bg-indigo-400/60" />
+                    </div>
+                    <div className="absolute left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                  </div>
+                </div>
+              );
+            }
+            if (layoutId === 'left_rail') {
+              return (
+                <div className="relative h-10 w-full flex flex-col justify-center gap-1.5 px-1.5">
+                  <div className="absolute top-0.5 bottom-0.5 left-3 w-0.5 bg-indigo-500" />
+                  <div className="flex items-center gap-1.5 relative">
+                    <div className="w-3.5 h-3.5 rounded-full bg-indigo-500 shrink-0" />
+                    <div className="flex-1 h-3.5 rounded-[2px] bg-slate-200 dark:bg-slate-700" />
+                  </div>
+                  <div className="flex items-center gap-1.5 relative">
+                    <div className="w-3.5 h-3.5 rounded-full bg-indigo-500 shrink-0" />
+                    <div className="flex-1 h-3.5 rounded-[2px] bg-slate-200 dark:bg-slate-700" />
+                  </div>
+                </div>
+              );
+            }
+            // center_spine (Classic Year Spine — Lancaster Baptist style)
+            return (
+              <div className="relative h-10 w-full flex flex-col justify-center gap-1 px-1">
+                <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-indigo-500" />
+                <div className="relative grid grid-cols-2 gap-4 items-center">
+                  <div className="h-4 rounded-[2px] bg-slate-200 dark:bg-slate-700 flex items-center gap-0.5 px-0.5">
+                    <div className="w-1.5 h-2 bg-indigo-400/70 rounded-[1px]" />
+                    <div className="flex-1 space-y-0.5">
+                      <div className="h-1 bg-slate-400/80 rounded" />
+                      <div className="h-0.5 bg-slate-300 dark:bg-slate-600 rounded" />
+                    </div>
+                  </div>
+                  <div className="h-4 rounded-[2px] bg-slate-200 dark:bg-slate-700 flex items-center gap-0.5 px-0.5">
+                    <div className="w-1.5 h-2 bg-indigo-400/70 rounded-[1px]" />
+                    <div className="flex-1 space-y-0.5">
+                      <div className="h-1 bg-slate-400/80 rounded" />
+                      <div className="h-0.5 bg-slate-300 dark:bg-slate-600 rounded" />
+                    </div>
+                  </div>
+                  <div className="absolute left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-indigo-500 border-2 border-white dark:border-slate-900" />
+                </div>
+              </div>
+            );
+          };
+
+          const moveTimelineItem = (fromIdx: number, toIdx: number) => {
+            if (toIdx < 0 || toIdx >= allItems.length) return;
+            const next = [...allItems];
+            const [moved] = next.splice(fromIdx, 1);
+            next.splice(toIdx, 0, moved);
+            updateData('items', next);
+            if (activeItemFocusIdx === fromIdx) setActiveItemFocusIdx(toIdx);
+          };
+
+          return (
+            <div className="space-y-4">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className={labelCls}>Timeline Design</label>
+                  <span className="text-[10px] font-semibold text-slate-400">3 styles</span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {HISTORY_TIMELINE_LAYOUTS.map(opt => {
+                    const selected = activeLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('layout', opt.id)}
+                        className={`w-full text-left p-2 rounded-lg border transition flex items-center gap-2.5 ${
+                          selected
+                            ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 ring-1 ring-indigo-500'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="w-20 shrink-0 rounded bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+                          {renderTimelineThumb(opt.id)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight">
+                            {opt.label}
+                          </div>
+                          <div className="text-[9.5px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                            {opt.description}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <label className={labelCls}>Milestone Order</label>
+                  <div className="grid grid-cols-3 gap-1 mt-1">
+                    {(
+                      [
+                        { id: 'manual', label: 'Manual' },
+                        { id: 'chronological', label: 'Oldest → New' },
+                        { id: 'reverse', label: 'Newest → Old' },
+                      ] as const
+                    ).map(ord => (
+                      <button
+                        key={ord.id}
+                        type="button"
+                        onClick={() => updateData('sortOrder', ord.id)}
+                        className={`py-1.5 px-1 text-[10px] font-bold rounded-md border transition ${
+                          sortOrder === ord.id
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {ord.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 pt-1 border-t border-slate-200/80 dark:border-slate-700/80">
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <span>Show Photos &amp; Videos</span>
+                    <input
+                      type="checkbox"
+                      checked={showMedia}
+                      onChange={e => updateData('showMedia', e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <span>Show Year Jump Bar</span>
+                    <input
+                      type="checkbox"
+                      checked={showYearNav}
+                      onChange={e => updateData('showYearNav', e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </label>
+                  {activeLayout === 'center_spine' && (
+                    <label className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <span>Alternate Single-Entry Years</span>
+                      <input
+                        type="checkbox"
+                        checked={alternateSingleYears}
+                        onChange={e => updateData('alternateSingleYears', e.target.checked)}
+                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {showMedia && (
+                  <WidgetPhotoSizeSlider
+                    label="Photo Height"
+                    value={block.data?.photoSize}
+                    min={140}
+                    max={420}
+                    step={10}
+                    defaultDisplay={220}
+                    helperText="Sets a consistent height for timeline photos (auto uses 3:2)."
+                    onChange={next => updateData('photoSize', next)}
+                  />
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className={labelCls}>Milestones ({allItems.length})</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lastYear = allItems[allItems.length - 1]?.year || String(new Date().getFullYear());
+                      const next = [
+                        ...allItems,
+                        {
+                          id: `tl_${Date.now()}`,
+                          year: lastYear,
+                          day: '',
+                          month: '',
+                          title: 'New Milestone',
+                          subtitle: '',
+                          description: '',
+                        },
+                      ];
+                      updateData('items', next);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+                  >
+                    <Plus size={12} /> Add Milestone
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Tip: Give multiple milestones the same <strong>Year</strong> to group them side-by-side under one circular year badge.
+                </p>
+
+                {allItems.map((item: any, idx: number) => (
+                  <div
+                    key={item.id || idx}
+                    className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-extrabold tabular-nums">
+                          {item.year || 'Year'}
+                        </span>
+                        {(item.day || item.month) && (
+                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase truncate">
+                            {[item.day, item.month].filter(Boolean).join(' ')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {sortOrder === 'manual' && (
+                          <>
+                            <button
+                              type="button"
+                              title="Move up"
+                              disabled={idx === 0}
+                              onClick={() => moveTimelineItem(idx, idx - 1)}
+                              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30"
+                            >
+                              <ArrowUp size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Move down"
+                              disabled={idx === allItems.length - 1}
+                              onClick={() => moveTimelineItem(idx, idx + 1)}
+                              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30"
+                            >
+                              <ArrowDown size={11} />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          title="Delete milestone"
+                          onClick={() =>
+                            updateData(
+                              'items',
+                              allItems.filter((_: any, i: number) => i !== idx)
+                            )
+                          }
+                          className="p-1 text-slate-400 hover:text-red-500"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <input
+                        type="text"
+                        value={item.year || ''}
+                        onChange={e => {
+                          const next = [...allItems];
+                          next[idx] = { ...item, year: e.target.value };
+                          updateData('items', next);
+                        }}
+                        placeholder="Year (1989)"
+                        className={inputCls}
+                      />
+                      <input
+                        type="text"
+                        value={item.day || ''}
+                        onChange={e => {
+                          const next = [...allItems];
+                          next[idx] = { ...item, day: e.target.value };
+                          updateData('items', next);
+                        }}
+                        placeholder="Day (07)"
+                        className={inputCls}
+                      />
+                      <input
+                        type="text"
+                        value={item.month || ''}
+                        onChange={e => {
+                          const next = [...allItems];
+                          next[idx] = { ...item, month: e.target.value };
+                          updateData('items', next);
+                        }}
+                        placeholder="Mon (MAY)"
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <input
+                      type="text"
+                      value={item.title || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, title: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Milestone title"
+                      className={inputCls}
+                    />
+
+                    <input
+                      type="text"
+                      value={item.subtitle || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, subtitle: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Subtitle (optional)"
+                      className={inputCls}
+                    />
+
+                    <textarea
+                      rows={3}
+                      value={item.description || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, description: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Tell the story of this milestone..."
+                      className={inputCls}
+                    />
+
+                    <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/80 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {item.imageUrl ? (
+                            <img
+                              src={item.imageUrl}
+                              alt=""
+                              className="w-9 h-7 rounded object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                              style={{
+                                objectPosition: item.imageFocus
+                                  ? `${normalizeImageFocus(item.imageFocus).x}% ${normalizeImageFocus(item.imageFocus).y}%`
+                                  : '50% 50%',
+                              }}
+                            />
+                          ) : (
+                            <span className="w-9 h-7 rounded bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-400 shrink-0">
+                              <ImageIcon size={12} />
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onOpenMediaPicker(`items.${idx}.imageUrl`)}
+                            className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline truncate"
+                          >
+                            {item.imageUrl ? 'Swap Photo' : 'Add Photo'}
+                          </button>
+                        </div>
+                        {item.imageUrl && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setActiveItemFocusIdx(prev => (prev === idx ? null : idx))}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
+                                activeItemFocusIdx === idx || isCustomImageFocus(item.imageFocus)
+                                  ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                              }`}
+                            >
+                              <Move size={10} /> {activeItemFocusIdx === idx ? 'Done' : 'Move'}
+                            </button>
+                            <button
+                              type="button"
+                              title="Remove photo"
+                              onClick={() => {
+                                const next = [...allItems];
+                                next[idx] = { ...item, imageUrl: '', imageFocus: undefined };
+                                updateData('items', next);
+                                if (activeItemFocusIdx === idx) setActiveItemFocusIdx(null);
+                              }}
+                              className="p-1 text-slate-400 hover:text-red-500"
+                            >
+                              <X size={11} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {item.imageUrl && activeItemFocusIdx === idx && (
+                        <ImagePositionEditor
+                          imageUrl={item.imageUrl}
+                          focus={item.imageFocus}
+                          aspectClass="aspect-[3/2]"
+                          compact
+                          label="Drag to frame photo"
+                          onChange={nextFocus => {
+                            const next = [...allItems];
+                            next[idx] = { ...item, imageFocus: nextFocus };
+                            updateData('items', next);
+                          }}
+                        />
+                      )}
+
+                      <div className="flex items-center gap-1.5">
+                        <Video size={12} className="text-slate-400 shrink-0" />
+                        <input
+                          type="url"
+                          value={item.videoUrl || ''}
+                          onChange={e => {
+                            const next = [...allItems];
+                            next[idx] = { ...item, videoUrl: e.target.value };
+                            updateData('items', next);
+                          }}
+                          placeholder="YouTube video URL (optional)"
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={item.ctaLabel || ''}
+                          onChange={e => {
+                            const next = [...allItems];
+                            next[idx] = { ...item, ctaLabel: e.target.value };
+                            updateData('items', next);
+                          }}
+                          placeholder="Link text (optional)"
+                          className={inputCls}
+                        />
+                        <input
+                          type="text"
+                          value={item.ctaHref || ''}
+                          onChange={e => {
+                            const next = [...allItems];
+                            next[idx] = { ...item, ctaHref: e.target.value };
+                            updateData('items', next);
+                          }}
+                          placeholder="Link (/about or https://...)"
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* List Editors for Ministries, Staff, Beliefs */}
         {(block.type === 'ministries_grid' || block.type === 'staff_grid' || block.type === 'beliefs_accordion') && (
@@ -5845,9 +6560,13 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
             {(block.data?.items || []).map((item: any, idx: number) => {
               const allItems: any[] = block.data?.items || [];
               const isSpotlightLead =
-                block.type === 'ministries_grid' &&
-                block.data?.layout === 'spotlight_grid' &&
-                idx === 0;
+                (block.type === 'ministries_grid' && block.data?.layout === 'spotlight_grid' && idx === 0) ||
+                (block.type === 'staff_grid' && block.data?.layout === 'pastor_spotlight' && idx === 0);
+              const isCircularStaffThumb =
+                block.type === 'staff_grid' &&
+                (!block.data?.layout ||
+                  block.data.layout === 'avatar_cards' ||
+                  block.data.layout === 'centered_circles');
               const moveItem = (dir: -1 | 1) => {
                 const target = idx + dir;
                 if (target < 0 || target >= allItems.length) return;
@@ -5861,7 +6580,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
               <div key={item.id || idx} className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 space-y-1.5">
                 {isSpotlightLead && (
                   <div className="text-[9px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                    ★ Featured Spotlight Item
+                    {block.type === 'staff_grid' ? '★ Featured Lead Spotlight' : '★ Featured Spotlight Item'}
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-1">
@@ -5914,17 +6633,30 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   </button>
                 </div>
                 {block.type === 'staff_grid' && (
-                  <input
-                    type="text"
-                    value={item.role || ''}
-                    onChange={e => {
-                      const next = [...allItems];
-                      next[idx] = { ...item, role: e.target.value };
-                      updateData('items', next);
-                    }}
-                    placeholder="Role / Title"
-                    className={inputCls}
-                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={item.role || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, role: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Role / Title"
+                      className={inputCls}
+                    />
+                    <input
+                      type="email"
+                      value={item.email || ''}
+                      onChange={e => {
+                        const next = [...allItems];
+                        next[idx] = { ...item, email: e.target.value };
+                        updateData('items', next);
+                      }}
+                      placeholder="Email (optional)"
+                      className={inputCls}
+                    />
+                  </div>
                 )}
                 {block.type === 'ministries_grid' && (
                   <div className="grid grid-cols-2 gap-1.5">
@@ -5999,7 +6731,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                             src={item.imageUrl}
                             alt=""
                             className={`w-8 h-8 object-cover shrink-0 border border-slate-200 dark:border-slate-700 ${
-                              block.type === 'staff_grid' ? 'rounded-full' : 'rounded-md'
+                              isCircularStaffThumb ? 'rounded-full' : 'rounded-md'
                             }`}
                             style={{
                               objectPosition: item.imageFocus
@@ -6055,8 +6787,16 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                       <ImagePositionEditor
                         imageUrl={item.imageUrl}
                         focus={item.imageFocus}
-                        aspectClass="aspect-[4/3]"
-                        circular={block.type === 'staff_grid'}
+                        aspectClass={
+                          block.type === 'staff_grid' && !isCircularStaffThumb
+                            ? block.data?.imageRatio === '1:1'
+                              ? 'aspect-square'
+                              : block.data?.imageRatio === '4:3'
+                              ? 'aspect-[4/3]'
+                              : 'aspect-[3/4]'
+                            : 'aspect-[4/3]'
+                        }
+                        circular={isCircularStaffThumb}
                         compact
                         label="Drag to frame photo"
                         onChange={nextFocus => {

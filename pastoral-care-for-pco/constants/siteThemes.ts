@@ -11,6 +11,7 @@
  */
 import type {
   GivingSectionLayout,
+  HistoryTimelineLayout,
   MinistriesListLayout,
   ServiceTimesMapLayout,
   SiteBlock,
@@ -18,6 +19,7 @@ import type {
   SiteBrandConfig,
   SiteColorOverrides,
   SiteThemeId,
+  StaffGridLayout,
 } from '../types/siteBuilder';
 
 export interface GivingSectionLayoutOption {
@@ -139,6 +141,69 @@ export const MINISTRIES_LIST_LAYOUTS: MinistriesListLayoutOption[] = [
     id: 'tabbed_showcase',
     label: 'Interactive Tabs',
     description: 'Clickable list with focused detail view',
+  },
+];
+
+export interface StaffGridLayoutOption {
+  id: StaffGridLayout;
+  label: string;
+  description: string;
+}
+
+export const STAFF_GRID_LAYOUTS: StaffGridLayoutOption[] = [
+  {
+    id: 'avatar_cards',
+    label: 'Classic Avatars',
+    description: 'Side circular headshot with role & bio',
+  },
+  {
+    id: 'portrait_cards',
+    label: 'Portrait Cards',
+    description: 'Full-width top portrait above crisp bio',
+  },
+  {
+    id: 'pastor_spotlight',
+    label: 'Lead Spotlight',
+    description: 'Featured lead pastor card above team grid',
+  },
+  {
+    id: 'centered_circles',
+    label: 'Centered Headshots',
+    description: 'Warm centered circular portrait cards',
+  },
+  {
+    id: 'magazine_overlay',
+    label: 'Photo Overlay',
+    description: 'Full-bleed portraits with editorial overlay',
+  },
+  {
+    id: 'editorial_rows',
+    label: 'Editorial Bios',
+    description: 'Wide alternating rows for full pastor bios',
+  },
+];
+
+export interface HistoryTimelineLayoutOption {
+  id: HistoryTimelineLayout;
+  label: string;
+  description: string;
+}
+
+export const HISTORY_TIMELINE_LAYOUTS: HistoryTimelineLayoutOption[] = [
+  {
+    id: 'center_spine',
+    label: 'Classic Year Spine',
+    description: 'Center line with circular year badges & date-stamped cards',
+  },
+  {
+    id: 'alternating_editorial',
+    label: 'Alternating Milestones',
+    description: 'Individual alternating cards with full-bleed top photos',
+  },
+  {
+    id: 'left_rail',
+    label: 'Compact Left Rail',
+    description: 'Single-column vertical timeline ideal for long stories',
   },
 ];
 
@@ -1387,6 +1452,67 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       subheading: 'Dedicated pastors and ministry leaders serving our church family.',
       variant: 'default',
       data: { items: [] },
+    }),
+  },
+  {
+    type: 'history_timeline',
+    category: 'content',
+    label: 'History Timeline',
+    description: 'Milestone timeline with circular year badges, date stamps, photos, and YouTube stories.',
+    createDefault: () => ({
+      id: makeId('timeline'),
+      type: 'history_timeline',
+      visible: true,
+      eyebrow: 'Our History',
+      heading: 'God’s Faithfulness Through the Years',
+      subheading: 'Key milestones from our founding to today.',
+      variant: 'alt',
+      data: {
+        layout: 'center_spine',
+        sortOrder: 'manual',
+        showMedia: true,
+        showYearNav: false,
+        alternateSingleYears: true,
+        items: [
+          {
+            id: makeId('tl'),
+            year: '1986',
+            day: '01',
+            month: 'JUN',
+            title: 'Our Church Is Founded',
+            description:
+              'Twelve founding families gathered in a local school auditorium with a shared vision to preach the gospel and love our community.',
+          },
+          {
+            id: makeId('tl'),
+            year: '1989',
+            day: '07',
+            month: 'MAY',
+            title: 'Weekly Outreach Ministry Launched',
+            description:
+              'Our church launched its first weekly community outreach and radio broadcast, sharing biblical hope across the city every Sunday morning.',
+          },
+          {
+            id: makeId('tl'),
+            year: '1989',
+            day: '04',
+            month: 'SEP',
+            title: 'Next-Generation Ministry Begins',
+            subtitle: 'Investing in Families & Students',
+            description:
+              'Opening dedicated classes for children and teens marked the beginning of decades of discipleship and Christian education for young families.',
+          },
+          {
+            id: makeId('tl'),
+            year: '2018',
+            day: '14',
+            month: 'OCT',
+            title: 'New Worship Center Dedicated',
+            description:
+              'After years of prayer and sacrificial generosity, our church family celebrated the dedication of our expanded sanctuary and fellowship hall.',
+          },
+        ],
+      },
     }),
   },
   {

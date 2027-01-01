@@ -19,20 +19,25 @@ import {
   Play,
   Calendar,
   Move,
+  Mail,
 } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
 import { sanitizeHtml } from '../../services/sanitizeHtml';
 import {
+  extractTimelineYoutubeId,
   getBlockBackgroundConfig,
   getBlockImageFocus,
   getBlockSectionCta,
   getBlockVideoConfig,
   getImageFocusCssStyle,
   getMinistriesAspectRatioCss,
+  getStaffAspectRatioCss,
+  groupTimelineItemsByYear,
   normalizeButtonLinksBlockData,
   normalizeWidgetPhotoSize,
   resolveHeroPills,
   resolveRatioScaledPhotoHeight,
+  sortTimelineItems,
 } from '../../shared/siteToolHelpers';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { BlockAmbientVideoLayer, BlockPlayableVideoPlayer, BlockVideoModal } from './BlockVideoMedia';
@@ -4203,46 +4208,1053 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
 
     case 'staff_grid': {
       const items: any[] = Array.isArray(block.data?.items) ? block.data.items : [];
-      const staffPhotoSize = normalizeWidgetPhotoSize(block.data?.photoSize, 48, 144);
-      return (
-        <div>
-          <div className="max-w-2xl mb-8">
-            <EditableText editable={editable} value={block.eyebrow} placeholder="LEADERSHIP" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Meet Our Team" as="h2" className="text-3xl @site-sm/site:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+      const staffLayout: string =
+        block.data?.layout === 'portrait_cards' ||
+        block.data?.layout === 'pastor_spotlight' ||
+        block.data?.layout === 'centered_circles' ||
+        block.data?.layout === 'magazine_overlay' ||
+        block.data?.layout === 'editorial_rows'
+          ? block.data.layout
+          : 'avatar_cards';
+      const columnsPref: string =
+        block.data?.columns === '2' || block.data?.columns === '3' || block.data?.columns === '4'
+          ? block.data.columns
+          : 'auto';
+      const imageRatio: string =
+        block.data?.imageRatio === '1:1' || block.data?.imageRatio === '4:3'
+          ? block.data.imageRatio
+          : '3:4';
+      const showImages = block.data?.showImages !== false;
+      const showBio = block.data?.showBio !== false;
+      const showEmail = block.data?.showEmail !== false;
+      const alternateSides = block.data?.alternateSides !== false;
+      const isCircularLayout = staffLayout === 'avatar_cards' || staffLayout === 'centered_circles';
+      const staffAvatarSize = normalizeWidgetPhotoSize(
+        block.data?.photoSize,
+        48,
+        staffLayout === 'centered_circles' ? 180 : 160
+      );
+      const staffPortraitSize = normalizeWidgetPhotoSize(block.data?.photoSize, 160, 420);
+      const staffPortraitHeight = resolveRatioScaledPhotoHeight(staffPortraitSize, imageRatio, {
+        baseline: '4:3',
+        min: 140,
+        max: 520,
+      });
+      const staffAspectCss = getStaffAspectRatioCss(imageRatio);
+      const roleColor = isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)';
+
+      const getStaffColsClass = (count: number) => {
+        if (columnsPref === '2') return 'grid @site-sm/site:grid-cols-2 gap-6';
+        if (columnsPref === '3') return 'grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6';
+        if (columnsPref === '4') return 'grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-5';
+        if (count <= 1) return 'grid grid-cols-1 max-w-2xl gap-6';
+        if (count === 2 || count === 4) return 'grid @site-sm/site:grid-cols-2 gap-6';
+        return 'grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6';
+      };
+
+      const staffHeader = (
+        <div className="max-w-2xl mb-8">
+          <EditableText
+            editable={editable}
+            value={block.eyebrow}
+            placeholder="LEADERSHIP"
+            as="p"
+            className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
+            style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+            onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+          />
+          <EditableText
+            editable={editable}
+            value={block.heading}
+            placeholder="Meet Our Team"
+            as="h2"
+            className="text-3xl @site-sm/site:text-4xl font-bold"
+            style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+            onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+          />
+          {(editable || block.subheading) && (
+            <EditableText
+              editable={editable}
+              value={block.subheading}
+              placeholder="Dedicated pastors and ministry leaders serving our church family."
+              as="p"
+              className="text-sm @site-sm/site:text-base mt-2 leading-relaxed"
+              style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+            />
+          )}
+        </div>
+      );
+
+      const renderEmailAction = (person: any, variant: 'link' | 'pill' | 'button' = 'link') => {
+        if (!showEmail || !person.email) return null;
+        const firstName = String(person.name || '').trim().split(/\s+/)[0] || 'Staff';
+        const href = `mailto:${person.email}`;
+        if (variant === 'button') {
+          return (
+            <div className="mt-4">
+              <a
+                href={href}
+                onClick={e => {
+                  if (editable) e.preventDefault();
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold transition hover:opacity-90"
+                style={primaryBtn}
+              >
+                <Mail size={13} /> Email {firstName}
+              </a>
+            </div>
+          );
+        }
+        if (variant === 'pill') {
+          return (
+            <div className="mt-3">
+              <a
+                href={href}
+                onClick={e => {
+                  if (editable) e.preventDefault();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border transition hover:opacity-80"
+                style={{ borderColor: 'var(--site-border)', color: roleColor }}
+              >
+                <Mail size={11} /> {person.email}
+              </a>
+            </div>
+          );
+        }
+        return (
+          <div className="mt-2.5">
+            <a
+              href={href}
+              onClick={e => {
+                if (editable) e.preventDefault();
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-bold hover:underline"
+              style={{ color: roleColor }}
+            >
+              <Mail size={12} /> Email {firstName}
+            </a>
           </div>
-          <div className="grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-6">
-            {items.map((person, idx) => (
-              <div key={person.id || idx} className="p-6 border flex items-start gap-4 shadow-sm" style={cardStyle}>
-                <div
-                  className={`relative ${staffPhotoSize ? '' : 'w-16 h-16'} rounded-full overflow-hidden shrink-0 group`}
-                  style={staffPhotoSize ? { width: `${staffPhotoSize}px`, height: `${staffPhotoSize}px` } : undefined}
+        );
+      };
+
+      const renderSwapPhotoOverlay = (idx: number, hasImg: boolean) =>
+        editable && onRequestImagePicker ? (
+          <button
+            type="button"
+            onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)}
+            className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-1.5 text-white text-xs font-bold"
+            title={hasImg ? 'Swap photo' : 'Add photo'}
+          >
+            <ImageIcon size={14} /> {!isCircularLayout && (hasImg ? 'Swap' : 'Add Photo')}
+          </button>
+        ) : null;
+
+      const renderPortraitMedia = (person: any, idx: number, heightOverride?: number) => {
+        const useHeight = heightOverride ?? staffPortraitHeight;
+        return (
+          <div
+            className="relative w-full overflow-hidden group shrink-0"
+            style={{
+              background: 'linear-gradient(135deg, var(--site-primary), var(--site-footer-bg, #1e293b))',
+              ...(useHeight ? { height: `${useHeight}px` } : { aspectRatio: staffAspectCss }),
+            }}
+          >
+            {person.imageUrl ? (
+              <img
+                src={person.imageUrl}
+                alt={person.name || 'Staff member'}
+                loading="lazy"
+                className="absolute inset-0 w-full h-full object-cover"
+                style={getImageFocusCssStyle(person.imageFocus)}
+              />
+            ) : (
+              <div
+                className="absolute inset-0 flex items-center justify-center font-bold text-3xl tracking-wider"
+                style={{ color: 'var(--site-primary-fg, #ffffff)' }}
+              >
+                {getInitials(person.name || 'S')}
+              </div>
+            )}
+            {renderSwapPhotoOverlay(idx, Boolean(person.imageUrl))}
+          </div>
+        );
+      };
+
+      // 1. Portrait Cards (Full-width top portrait above crisp bio)
+      if (staffLayout === 'portrait_cards') {
+        return (
+          <div>
+            {staffHeader}
+            <div className={getStaffColsClass(items.length)}>
+              {items.map((person, idx) => (
+                <article
+                  key={person.id || idx}
+                  className="border overflow-hidden shadow-sm flex flex-col"
+                  style={cardStyle}
                 >
-                  {person.imageUrl ? (
-                    <img
-                      src={person.imageUrl}
-                      alt={person.name}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                      style={getImageFocusCssStyle(person.imageFocus)}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center font-bold text-lg" style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}>
-                      {getInitials(person.name || 'S')}
+                  {showImages && renderPortraitMedia(person, idx)}
+                  <div className="p-5 flex-1 flex flex-col">
+                    {person.role && (
+                      <span
+                        className="text-[10px] font-extrabold uppercase tracking-[0.14em] mb-1"
+                        style={{ color: roleColor }}
+                      >
+                        {person.role}
+                      </span>
+                    )}
+                    <h3 className="font-bold text-lg leading-snug" style={headingStyle}>
+                      {person.name}
+                    </h3>
+                    {showBio && person.bio && (
+                      <p
+                        className="text-xs @site-sm/site:text-sm leading-relaxed mt-2 whitespace-pre-line flex-1"
+                        style={{ color: cardMutedColor }}
+                      >
+                        {person.bio}
+                      </p>
+                    )}
+                    {renderEmailAction(person, 'link')}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // 2. Lead Pastor Spotlight + Team Grid
+      if (staffLayout === 'pastor_spotlight') {
+        const [lead, ...rest] = items;
+        const spotHeight = staffPortraitHeight
+          ? Math.min(480, Math.round(staffPortraitHeight * 1.15))
+          : undefined;
+        return (
+          <div>
+            {staffHeader}
+            {lead && (
+              <article
+                className={`border overflow-hidden shadow-sm mb-7 grid ${
+                  showImages ? '@site-md/site:grid-cols-12' : 'grid-cols-1'
+                }`}
+                style={cardStyle}
+              >
+                {showImages && (
+                  <div className="@site-md/site:col-span-5 @site-lg/site:col-span-4">
+                    {renderPortraitMedia(lead, 0, spotHeight)}
+                  </div>
+                )}
+                <div
+                  className={`${
+                    showImages ? '@site-md/site:col-span-7 @site-lg/site:col-span-8' : ''
+                  } p-6 @site-sm/site:p-8 flex flex-col justify-center`}
+                >
+                  {lead.role && (
+                    <span
+                      className="inline-block self-start px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-[0.14em] mb-2.5"
+                      style={{
+                        background: 'var(--site-surface-alt)',
+                        color: roleColor,
+                      }}
+                    >
+                      {lead.role}
+                    </span>
+                  )}
+                  <h3 className="font-bold text-2xl @site-sm/site:text-3xl leading-tight" style={headingStyle}>
+                    {lead.name}
+                  </h3>
+                  {showBio && lead.bio && (
+                    <p
+                      className="text-sm @site-sm/site:text-base leading-relaxed mt-3 whitespace-pre-line max-w-2xl"
+                      style={{ color: cardMutedColor }}
+                    >
+                      {lead.bio}
+                    </p>
+                  )}
+                  {renderEmailAction(lead, 'button')}
+                </div>
+              </article>
+            )}
+            {rest.length > 0 && (
+              <div className={getStaffColsClass(rest.length)}>
+                {rest.map((person, rIdx) => {
+                  const actualIdx = rIdx + 1;
+                  return (
+                    <article
+                      key={person.id || actualIdx}
+                      className="border overflow-hidden shadow-sm flex flex-col"
+                      style={cardStyle}
+                    >
+                      {showImages && renderPortraitMedia(person, actualIdx)}
+                      <div className="p-5 flex-1 flex flex-col">
+                        {person.role && (
+                          <span
+                            className="text-[10px] font-extrabold uppercase tracking-[0.14em] mb-1"
+                            style={{ color: roleColor }}
+                          >
+                            {person.role}
+                          </span>
+                        )}
+                        <h3 className="font-bold text-lg leading-snug" style={headingStyle}>
+                          {person.name}
+                        </h3>
+                        {showBio && person.bio && (
+                          <p
+                            className="text-xs @site-sm/site:text-sm leading-relaxed mt-2 whitespace-pre-line flex-1"
+                            style={{ color: cardMutedColor }}
+                          >
+                            {person.bio}
+                          </p>
+                        )}
+                        {renderEmailAction(person, 'link')}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      // 3. Centered Headshots (Warm centered circular portrait cards)
+      if (staffLayout === 'centered_circles') {
+        const circlePx = staffAvatarSize || 112;
+        return (
+          <div>
+            {staffHeader}
+            <div className={getStaffColsClass(items.length)}>
+              {items.map((person, idx) => (
+                <article
+                  key={person.id || idx}
+                  className="p-6 border shadow-sm flex flex-col items-center text-center"
+                  style={cardStyle}
+                >
+                  {showImages && (
+                    <div
+                      className="relative rounded-full overflow-hidden shrink-0 group mb-4 shadow-md"
+                      style={{
+                        width: `${circlePx}px`,
+                        height: `${circlePx}px`,
+                        boxShadow: '0 0 0 4px var(--site-surface-alt)',
+                      }}
+                    >
+                      {person.imageUrl ? (
+                        <img
+                          src={person.imageUrl}
+                          alt={person.name || 'Staff member'}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                          style={getImageFocusCssStyle(person.imageFocus)}
+                        />
+                      ) : (
+                        <div
+                          className="w-full h-full flex items-center justify-center font-bold text-2xl"
+                          style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
+                        >
+                          {getInitials(person.name || 'S')}
+                        </div>
+                      )}
+                      {renderSwapPhotoOverlay(idx, Boolean(person.imageUrl))}
                     </div>
                   )}
-                  {editable && onRequestImagePicker && (
-                    <button type="button" onClick={() => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)} className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white" title="Swap photo">
-                      <ImageIcon size={14} />
-                    </button>
+                  <h3 className="font-bold text-lg leading-snug" style={headingStyle}>
+                    {person.name}
+                  </h3>
+                  {person.role && (
+                    <p
+                      className="text-xs font-bold uppercase tracking-[0.12em] mt-1"
+                      style={{ color: roleColor }}
+                    >
+                      {person.role}
+                    </p>
                   )}
-                </div>
-                <div className="min-w-0">
+                  {showBio && person.bio && (
+                    <p
+                      className="text-xs @site-sm/site:text-sm leading-relaxed mt-3 whitespace-pre-line flex-1"
+                      style={{ color: cardMutedColor }}
+                    >
+                      {person.bio}
+                    </p>
+                  )}
+                  {renderEmailAction(person, 'pill')}
+                </article>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // 4. Photo Overlay Cards (Full-bleed portraits with editorial gradient scrim)
+      if (staffLayout === 'magazine_overlay') {
+        return (
+          <div>
+            {staffHeader}
+            <div className={getStaffColsClass(items.length)}>
+              {items.map((person, idx) => {
+                const hasFooterBody = Boolean((showBio && person.bio) || (showEmail && person.email));
+                return (
+                  <article
+                    key={person.id || idx}
+                    className="border overflow-hidden shadow-md flex flex-col"
+                    style={cardStyle}
+                  >
+                    <div
+                      className="relative w-full overflow-hidden group flex items-end"
+                      style={{
+                        background: 'linear-gradient(145deg, var(--site-primary), var(--site-footer-bg, #0f172a))',
+                        ...(staffPortraitHeight
+                          ? { height: `${staffPortraitHeight}px` }
+                          : { aspectRatio: staffAspectCss, minHeight: '280px' }),
+                      }}
+                    >
+                      {showImages && person.imageUrl ? (
+                        <img
+                          src={person.imageUrl}
+                          alt={person.name || 'Staff member'}
+                          loading="lazy"
+                          className="absolute inset-0 w-full h-full object-cover"
+                          style={getImageFocusCssStyle(person.imageFocus)}
+                        />
+                      ) : (
+                        <div className="absolute inset-0 flex items-center justify-center text-white/25 font-extrabold text-6xl select-none">
+                          {getInitials(person.name || 'S')}
+                        </div>
+                      )}
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          background:
+                            'linear-gradient(to top, rgba(15,23,42,0.88) 0%, rgba(15,23,42,0.38) 42%, rgba(15,23,42,0.04) 75%)',
+                        }}
+                      />
+                      {renderSwapPhotoOverlay(idx, Boolean(person.imageUrl))}
+                      <div className="relative z-10 p-5 text-white w-full pointer-events-none">
+                        {person.role && (
+                          <div
+                            className="text-[10px] font-extrabold uppercase tracking-[0.16em] mb-1"
+                            style={{ color: 'color-mix(in srgb, var(--site-accent) 70%, #ffffff)' }}
+                          >
+                            {person.role}
+                          </div>
+                        )}
+                        <h3 className="font-bold text-xl leading-tight drop-shadow-xs" style={headingStyle}>
+                          {person.name}
+                        </h3>
+                      </div>
+                    </div>
+                    {hasFooterBody && (
+                      <div className="p-4 flex-1 flex flex-col justify-between">
+                        {showBio && person.bio && (
+                          <p
+                            className="text-xs leading-relaxed whitespace-pre-line"
+                            style={{ color: cardMutedColor }}
+                          >
+                            {person.bio}
+                          </p>
+                        )}
+                        {renderEmailAction(person, 'link')}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      // 5. Editorial Bios (Wide alternating rows for full pastor bios)
+      if (staffLayout === 'editorial_rows') {
+        const rowPhotoHeight = staffPortraitHeight
+          ? Math.min(440, staffPortraitHeight)
+          : undefined;
+        return (
+          <div>
+            {staffHeader}
+            <div className="divide-y border-t border-b" style={{ borderColor: 'var(--site-border)' }}>
+              {items.map((person, idx) => {
+                const flip = alternateSides && idx % 2 === 1;
+                return (
+                  <article
+                    key={person.id || idx}
+                    className={`py-8 grid gap-7 items-center ${
+                      showImages ? '@site-md/site:grid-cols-12' : 'grid-cols-1'
+                    }`}
+                    style={{ borderColor: 'var(--site-border)' }}
+                  >
+                    {showImages && (
+                      <div
+                        className={`@site-md/site:col-span-4 @site-lg/site:col-span-4 overflow-hidden shadow-md ${
+                          flip ? '@site-md/site:order-2' : ''
+                        }`}
+                        style={{ borderRadius: 'var(--site-radius-card)' }}
+                      >
+                        {renderPortraitMedia(person, idx, rowPhotoHeight)}
+                      </div>
+                    )}
+                    <div
+                      className={`${
+                        showImages ? '@site-md/site:col-span-8 @site-lg/site:col-span-8' : 'max-w-3xl'
+                      } ${flip ? '@site-md/site:order-1' : ''}`}
+                    >
+                      {person.role && (
+                        <p
+                          className="text-xs font-extrabold uppercase tracking-[0.16em] mb-1.5"
+                          style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                        >
+                          {person.role}
+                        </p>
+                      )}
+                      <h3
+                        className="font-bold text-2xl @site-sm/site:text-3xl leading-tight"
+                        style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+                      >
+                        {person.name}
+                      </h3>
+                      {showBio && person.bio && (
+                        <p
+                          className="text-sm @site-sm/site:text-base leading-relaxed mt-3 whitespace-pre-line"
+                          style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                        >
+                          {person.bio}
+                        </p>
+                      )}
+                      {renderEmailAction(person, 'button')}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      // 6. Default: Classic Avatar Cards (Horizontal cards with side circular headshot)
+      const avatarPx = staffAvatarSize || 64;
+      return (
+        <div>
+          {staffHeader}
+          <div className={getStaffColsClass(items.length)}>
+            {items.map((person, idx) => (
+              <div key={person.id || idx} className="p-6 border flex items-start gap-4 shadow-sm" style={cardStyle}>
+                {showImages && (
+                  <div
+                    className="relative rounded-full overflow-hidden shrink-0 group"
+                    style={{ width: `${avatarPx}px`, height: `${avatarPx}px` }}
+                  >
+                    {person.imageUrl ? (
+                      <img
+                        src={person.imageUrl}
+                        alt={person.name || 'Staff member'}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                        style={getImageFocusCssStyle(person.imageFocus)}
+                      />
+                    ) : (
+                      <div
+                        className="w-full h-full flex items-center justify-center font-bold text-lg"
+                        style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg)' }}
+                      >
+                        {getInitials(person.name || 'S')}
+                      </div>
+                    )}
+                    {renderSwapPhotoOverlay(idx, Boolean(person.imageUrl))}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
                   <h3 className="font-bold text-base">{person.name}</h3>
-                  <p className="text-xs font-semibold mb-2" style={{ color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)' }}>{person.role}</p>
-                  {person.bio && <p className="text-xs leading-relaxed" style={{ color: cardMutedColor }}>{person.bio}</p>}
+                  {person.role && (
+                    <p className="text-xs font-semibold mb-2" style={{ color: roleColor }}>
+                      {person.role}
+                    </p>
+                  )}
+                  {showBio && person.bio && (
+                    <p className="text-xs leading-relaxed whitespace-pre-line" style={{ color: cardMutedColor }}>
+                      {person.bio}
+                    </p>
+                  )}
+                  {renderEmailAction(person, 'link')}
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      );
+    }
+
+    case 'history_timeline': {
+      const items: any[] = Array.isArray(block.data?.items) ? block.data.items : [];
+      const tlLayout: string =
+        block.data?.layout === 'alternating_editorial' || block.data?.layout === 'left_rail'
+          ? block.data.layout
+          : 'center_spine';
+      const sortOrder: string =
+        block.data?.sortOrder === 'chronological' || block.data?.sortOrder === 'reverse'
+          ? block.data.sortOrder
+          : 'manual';
+      const showMedia = block.data?.showMedia !== false;
+      const showYearNav = block.data?.showYearNav === true;
+      const alternateSingleYears = block.data?.alternateSingleYears !== false;
+      const tlPhotoHeight = normalizeWidgetPhotoSize(block.data?.photoSize, 140, 420);
+      const roleColor = isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)';
+      const safeBlockId = String(block.id || 'tl').replace(/[^a-zA-Z0-9_-]/g, '');
+
+      const yearGroups = groupTimelineItemsByYear(items, sortOrder);
+      const orderedEntries = sortTimelineItems(items, sortOrder);
+      const isCenteredHeader = tlLayout !== 'left_rail';
+
+      const timelineHeader = (
+        <div className={isCenteredHeader ? 'max-w-2xl mx-auto text-center mb-10' : 'max-w-2xl mb-10'}>
+          <EditableText
+            editable={editable}
+            value={block.eyebrow}
+            placeholder="OUR HISTORY"
+            as="p"
+            className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
+            style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+            onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+          />
+          <EditableText
+            editable={editable}
+            value={block.heading}
+            placeholder="God’s Faithfulness Through the Years"
+            as="h2"
+            className="text-3xl @site-sm/site:text-4xl font-bold"
+            style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+            onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+          />
+          {(editable || block.subheading) && (
+            <EditableText
+              editable={editable}
+              value={block.subheading}
+              placeholder="Key milestones from our founding to today."
+              as="p"
+              className="text-sm @site-sm/site:text-base mt-2 leading-relaxed"
+              style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+            />
+          )}
+        </div>
+      );
+
+      const yearNavBar =
+        showYearNav && yearGroups.length > 1 ? (
+          <nav
+            aria-label="Timeline years"
+            className={`flex items-center gap-2 flex-wrap mb-10 ${isCenteredHeader ? 'justify-center' : 'justify-start'}`}
+          >
+            {yearGroups.map(group => {
+              const targetId = `tl-${safeBlockId}-${group.anchorSlug}`;
+              return (
+                <a
+                  key={group.anchorSlug}
+                  href={`#${targetId}`}
+                  onClick={e => {
+                    e.preventDefault();
+                    document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  className="px-3.5 py-1.5 rounded-full text-xs font-bold border transition hover:opacity-80"
+                  style={{
+                    background: 'var(--site-surface)',
+                    borderColor: 'var(--site-border)',
+                    color: roleColor,
+                  }}
+                >
+                  {group.year}
+                </a>
+              );
+            })}
+          </nav>
+        ) : null;
+
+      const renderTimelineMedia = (item: any, originalIdx: number, flushTop = false) => {
+        if (!showMedia) return null;
+        const ytId = extractTimelineYoutubeId(item?.videoUrl);
+        if (ytId) {
+          return (
+            <div
+              className={`relative w-full aspect-video bg-black overflow-hidden ${flushTop ? '' : 'mb-3.5 rounded-sm'}`}
+            >
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${ytId}?rel=0`}
+                title={item?.title || 'Timeline video'}
+                loading="lazy"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="absolute inset-0 w-full h-full border-0"
+              />
+            </div>
+          );
+        }
+        if (!item?.imageUrl) return null;
+        return (
+          <div
+            className={`relative w-full overflow-hidden group ${flushTop ? '' : 'mb-3.5'}`}
+            style={{
+              background: 'var(--site-surface-alt)',
+              ...(tlPhotoHeight ? { height: `${tlPhotoHeight}px` } : { aspectRatio: '3 / 2' }),
+              ...(flushTop ? {} : { borderRadius: 'calc(var(--site-radius-card) * 0.35)' }),
+            }}
+          >
+            <img
+              src={item.imageUrl}
+              alt={item.title || 'Timeline milestone'}
+              loading="lazy"
+              className="absolute inset-0 w-full h-full object-cover"
+              style={getImageFocusCssStyle(item.imageFocus)}
+            />
+            {editable && onRequestImagePicker && (
+              <button
+                type="button"
+                onClick={() => onRequestImagePicker(block.id, `items.${originalIdx}.imageUrl`)}
+                className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-1.5 text-white text-xs font-bold"
+                title="Swap photo"
+              >
+                <ImageIcon size={14} /> Swap Photo
+              </button>
+            )}
+          </div>
+        );
+      };
+
+      const renderTimelineLink = (item: any) => {
+        const href = typeof item?.ctaHref === 'string' ? item.ctaHref.trim() : '';
+        const label =
+          typeof item?.ctaLabel === 'string' && item.ctaLabel.trim()
+            ? item.ctaLabel.trim()
+            : href
+            ? 'Learn More'
+            : '';
+        if (!href || !label) return null;
+        const isExternal = /^https?:\/\//i.test(href);
+        return (
+          <div className="mt-3">
+            <a
+              href={href}
+              target={isExternal ? '_blank' : undefined}
+              rel={isExternal ? 'noopener noreferrer' : undefined}
+              onClick={e => {
+                if (editable) e.preventDefault();
+                else if (onNavigate && href.startsWith('/')) {
+                  e.preventDefault();
+                  onNavigate(href);
+                }
+              }}
+              className="inline-flex items-center gap-1 text-xs font-bold hover:underline"
+              style={{ color: roleColor }}
+            >
+              {label} {isExternal ? <ExternalLink size={11} /> : <ArrowRight size={12} />}
+            </a>
+          </div>
+        );
+      };
+
+      const renderLancasterCard = (item: any, originalIdx: number, pointerSide: 'left' | 'right' | 'none') => {
+        const hasDateStamp = Boolean(item?.day || item?.month);
+        return (
+          <article
+            key={item?.id || originalIdx}
+            className="relative border shadow-xs p-5 @site-sm/site:p-6"
+            style={cardStyle}
+          >
+            {pointerSide === 'right' && (
+              <span
+                aria-hidden="true"
+                className="hidden @site-md/site:block absolute top-6 -right-[8px] w-3.5 h-3.5 rotate-45 border-t border-r"
+                style={{
+                  background: cardStyle.background,
+                  borderColor: cardStyle.borderColor,
+                }}
+              />
+            )}
+            {pointerSide === 'left' && (
+              <span
+                aria-hidden="true"
+                className={`${
+                  tlLayout === 'left_rail' ? 'block' : 'hidden @site-md/site:block'
+                } absolute top-6 -left-[8px] w-3.5 h-3.5 rotate-45 border-b border-l`}
+                style={{
+                  background: cardStyle.background,
+                  borderColor: cardStyle.borderColor,
+                }}
+              />
+            )}
+            <div className={hasDateStamp ? 'flex flex-col @site-sm/site:flex-row items-start gap-3 @site-sm/site:gap-5' : ''}>
+              {hasDateStamp && (
+                <div className="shrink-0 @site-sm/site:w-[56px] flex @site-sm/site:flex-col items-baseline @site-sm/site:items-start gap-2 @site-sm/site:gap-0.5 select-none">
+                  {item?.day && (
+                    <span
+                      className="text-3xl @site-sm/site:text-[40px] font-light leading-none tracking-tight tabular-nums"
+                      style={{ color: roleColor }}
+                    >
+                      {item.day}
+                    </span>
+                  )}
+                  {item?.month && (
+                    <span className="text-sm @site-sm/site:text-[18px] font-extrabold uppercase tracking-wide leading-tight">
+                      {item.month}
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="min-w-0 flex-1 w-full">
+                {renderTimelineMedia(item, originalIdx, false)}
+                <h3
+                  className="font-bold text-lg @site-sm/site:text-xl leading-snug"
+                  style={{ ...headingStyle, color: roleColor }}
+                >
+                  {item?.title || 'Milestone'}
+                </h3>
+                {item?.subtitle && (
+                  <h4 className="font-bold text-sm leading-snug mt-1">
+                    {item.subtitle}
+                  </h4>
+                )}
+                {item?.description && (
+                  <p
+                    className="text-sm leading-relaxed mt-2 whitespace-pre-line"
+                    style={{ color: cardMutedColor }}
+                  >
+                    {item.description}
+                  </p>
+                )}
+                {renderTimelineLink(item)}
+              </div>
+            </div>
+          </article>
+        );
+      };
+
+      const renderYearBadge = (yearText: string, size: 'lg' | 'md' = 'lg') => {
+        const isShort = yearText.length <= 5;
+        const pxClass = size === 'lg' ? 'w-[72px] h-[72px]' : 'w-[58px] h-[58px]';
+        return (
+          <div
+            className={`${pxClass} rounded-full flex items-center justify-center text-center font-extrabold select-none shrink-0 px-1.5`}
+            style={{
+              background: 'var(--site-primary)',
+              color: 'var(--site-primary-fg, #ffffff)',
+              boxShadow: '0 0 0 5px color-mix(in srgb, var(--site-primary) 18%, transparent), 0 6px 16px rgba(0,0,0,0.14)',
+            }}
+          >
+            <span
+              className={
+                isShort
+                  ? size === 'lg'
+                    ? 'text-[22px] leading-none tracking-tight tabular-nums'
+                    : 'text-[17px] leading-none tracking-tight tabular-nums'
+                  : 'text-[11px] leading-tight uppercase tracking-wider'
+              }
+            >
+              {yearText}
+            </span>
+          </div>
+        );
+      };
+
+      if (items.length === 0) {
+        return (
+          <div>
+            {timelineHeader}
+            <div
+              className="max-w-xl mx-auto p-8 border border-dashed text-center text-sm"
+              style={{ borderColor: 'var(--site-border)', borderRadius: 'var(--site-radius-card)', color: 'var(--site-section-muted, var(--site-muted))' }}
+            >
+              Add milestones in the Inspector to build your church history timeline.
+            </div>
+          </div>
+        );
+      }
+
+      // Layout 2: Alternating Editorial Milestones (individual card per entry with full-bleed top media)
+      if (tlLayout === 'alternating_editorial') {
+        const seenAnchors = new Set<string>();
+        return (
+          <div>
+            {timelineHeader}
+            {yearNavBar}
+            <div className="relative py-4">
+              <div
+                aria-hidden="true"
+                className="hidden @site-md/site:block absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[3px] rounded-full"
+                style={{ background: 'color-mix(in srgb, var(--site-primary) 40%, transparent)' }}
+              />
+              <div className="space-y-8 @site-md/site:space-y-10">
+                {orderedEntries.map(({ item, originalIndex }, idx) => {
+                  const isRight = idx % 2 === 1;
+                  const yLabel = String(item?.year || '').trim() || 'Milestone';
+                  const yGroup = yearGroups.find(g => g.year.toLowerCase() === yLabel.toLowerCase());
+                  const anchorId =
+                    yGroup && !seenAnchors.has(yGroup.anchorSlug)
+                      ? (seenAnchors.add(yGroup.anchorSlug), `tl-${safeBlockId}-${yGroup.anchorSlug}`)
+                      : undefined;
+                  const dateLabel = [item?.month, item?.day].filter(Boolean).join(' ');
+                  const cardEl = (
+                    <article
+                      className="border overflow-hidden shadow-sm flex flex-col"
+                      style={cardStyle}
+                    >
+                      {renderTimelineMedia(item, originalIndex, true)}
+                      <div className="p-6">
+                        <div className="flex items-center gap-2 flex-wrap mb-2">
+                          <span
+                            className="inline-block px-2.5 py-0.5 rounded-full text-xs font-extrabold tracking-wide tabular-nums"
+                            style={{ background: 'var(--site-primary)', color: 'var(--site-primary-fg, #ffffff)' }}
+                          >
+                            {yLabel}
+                          </span>
+                          {dateLabel && (
+                            <span
+                              className="text-xs font-bold uppercase tracking-wider"
+                              style={{ color: roleColor }}
+                            >
+                              {dateLabel}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="font-bold text-xl leading-snug" style={headingStyle}>
+                          {item?.title || 'Milestone'}
+                        </h3>
+                        {item?.subtitle && (
+                          <h4 className="font-bold text-sm mt-1" style={{ color: roleColor }}>
+                            {item.subtitle}
+                          </h4>
+                        )}
+                        {item?.description && (
+                          <p
+                            className="text-sm leading-relaxed mt-2.5 whitespace-pre-line"
+                            style={{ color: cardMutedColor }}
+                          >
+                            {item.description}
+                          </p>
+                        )}
+                        {renderTimelineLink(item)}
+                      </div>
+                    </article>
+                  );
+                  return (
+                    <div
+                      key={item?.id || originalIndex}
+                      id={anchorId}
+                      className="relative grid grid-cols-1 @site-md/site:grid-cols-2 @site-md/site:gap-x-16 items-start"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="hidden @site-md/site:block absolute left-1/2 -translate-x-1/2 top-7 w-4 h-4 rounded-full z-10"
+                        style={{
+                          background: 'var(--site-primary)',
+                          boxShadow: '0 0 0 5px color-mix(in srgb, var(--site-primary) 20%, transparent)',
+                        }}
+                      />
+                      {isRight ? (
+                        <>
+                          <div className="hidden @site-md/site:block" />
+                          <div>{cardEl}</div>
+                        </>
+                      ) : (
+                        <>
+                          <div>{cardEl}</div>
+                          <div className="hidden @site-md/site:block" />
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // Layout 3: Compact Left Rail (single-column vertical spine along the left)
+      if (tlLayout === 'left_rail') {
+        return (
+          <div>
+            {timelineHeader}
+            {yearNavBar}
+            <div className="relative max-w-4xl py-2">
+              <div
+                aria-hidden="true"
+                className="absolute top-0 bottom-0 left-[28px] w-[3px] rounded-full"
+                style={{ background: 'var(--site-primary)' }}
+              />
+              <div className="space-y-10">
+                {yearGroups.map(group => (
+                  <div
+                    key={group.anchorSlug}
+                    id={`tl-${safeBlockId}-${group.anchorSlug}`}
+                    className="relative flex items-start gap-5 @site-sm/site:gap-7"
+                  >
+                    <div className="relative z-10 pt-1">{renderYearBadge(group.year, 'md')}</div>
+                    <div className="flex-1 min-w-0 space-y-5">
+                      {group.entries.map(({ item, originalIndex }) =>
+                        renderLancasterCard(item, originalIndex, 'left')
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // Layout 1 (Default): Classic Year Spine (Lancaster Baptist style — center spine + 72px year circles + date-stamped cards)
+      let singleYearCursor = 0;
+      return (
+        <div>
+          {timelineHeader}
+          {yearNavBar}
+          <div className="relative py-6">
+            <div
+              aria-hidden="true"
+              className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[3px] rounded-full"
+              style={{ background: 'var(--site-primary)' }}
+            />
+            <div className="space-y-12 @site-md/site:space-y-16">
+              {yearGroups.map(group => {
+                const isSingle = group.entries.length === 1;
+                const singleOnRight = isSingle && alternateSingleYears && singleYearCursor % 2 === 1;
+                if (isSingle) singleYearCursor += 1;
+                return (
+                  <div
+                    key={group.anchorSlug}
+                    id={`tl-${safeBlockId}-${group.anchorSlug}`}
+                    className="relative"
+                  >
+                    <div className="relative z-20 flex justify-center mb-5 @site-md/site:mb-0 @site-md/site:absolute @site-md/site:top-1 @site-md/site:left-1/2 @site-md/site:-translate-x-1/2">
+                      {renderYearBadge(group.year, 'lg')}
+                    </div>
+                    <div className="relative z-10 grid grid-cols-1 @site-md/site:grid-cols-2 @site-md/site:gap-x-28 gap-y-6 items-start">
+                      {isSingle ? (
+                        singleOnRight ? (
+                          <>
+                            <div className="hidden @site-md/site:block" />
+                            <div>
+                              {renderLancasterCard(group.entries[0].item, group.entries[0].originalIndex, 'left')}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div>
+                              {renderLancasterCard(group.entries[0].item, group.entries[0].originalIndex, 'right')}
+                            </div>
+                            <div className="hidden @site-md/site:block" />
+                          </>
+                        )
+                      ) : (
+                        group.entries.map(({ item, originalIndex }, idxInYear) => (
+                          <div key={item?.id || originalIndex}>
+                            {renderLancasterCard(item, originalIndex, idxInYear % 2 === 0 ? 'right' : 'left')}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       );
