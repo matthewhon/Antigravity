@@ -583,7 +583,26 @@ assert.equal(getSiteTheme('meridian').tokens.cardRadius, '0px');
 assert.equal(getSiteTheme('meridian').tokens.buttonRadius, '0px');
 
 // 11. Custom Color Overrides, Hex Sanitization & Automatic WCAG Contrast Across All 16 Themes
-assert.ok(SITE_COLOR_PRESETS.length >= 8);
+assert.ok(SITE_COLOR_PRESETS.length >= 12);
+for (const presetId of ['berry_teal', 'teal_berry', 'indigo_berry', 'indigo_aurora']) {
+  const found = SITE_COLOR_PRESETS.find(p => p.id === presetId);
+  assert.ok(found, `Expected quick palette preset ${presetId}`);
+  const resolved = resolveSiteThemeColors('meridian', {
+    primaryColor: found!.colors.primary,
+    accentColor: found!.colors.accent,
+    colorOverrides: found!.colors,
+  });
+  assert.equal(resolved.primary, found!.colors.primary);
+  assert.equal(resolved.accent, found!.colors.accent);
+  assert.equal(resolved.bg, found!.colors.background);
+  assert.equal(resolved.footerBg, found!.colors.footerBg);
+}
+assert.equal(
+  resolveSiteThemeColors('meridian', {
+    colorOverrides: SITE_COLOR_PRESETS.find(p => p.id === 'indigo_aurora')!.colors,
+  }).text,
+  '#F8FAFC'
+);
 const sanitizedOv = sanitizeSiteColorOverrides({
   primary: '#36c',
   accent: ' #e2a03f ',

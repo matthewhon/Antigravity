@@ -1149,6 +1149,54 @@ export const SITE_COLOR_PRESETS: SiteColorPreset[] = [
       footerBg: '#090A0D',
     },
   },
+  {
+    id: 'berry_teal',
+    name: 'Berry & Teal',
+    swatches: ['#BA3376', '#1F75A6', '#242862'],
+    colors: {
+      primary: '#BA3376',
+      accent: '#1F75A6',
+      background: '#F8F9FB',
+      surface: '#FFFFFF',
+      footerBg: '#242862',
+    },
+  },
+  {
+    id: 'teal_berry',
+    name: 'Teal & Berry',
+    swatches: ['#1F75A6', '#BA3376', '#1F2D4A'],
+    colors: {
+      primary: '#1F75A6',
+      accent: '#BA3376',
+      background: '#F6FAFC',
+      surface: '#FFFFFF',
+      footerBg: '#1F2D4A',
+    },
+  },
+  {
+    id: 'indigo_berry',
+    name: 'Indigo & Berry',
+    swatches: ['#353990', '#BA3376', '#3B8EA5'],
+    colors: {
+      primary: '#353990',
+      accent: '#BA3376',
+      background: '#F7F8FC',
+      surface: '#FFFFFF',
+      footerBg: '#20235A',
+    },
+  },
+  {
+    id: 'indigo_aurora',
+    name: 'Indigo Aurora',
+    swatches: ['#C43B82', '#3AA0BC', '#181A3A'],
+    colors: {
+      primary: '#C43B82',
+      accent: '#3AA0BC',
+      background: '#181A3A',
+      surface: '#232550',
+      footerBg: '#10112A',
+    },
+  },
 ];
 
 function normalizeHex(raw?: string): string | null {
