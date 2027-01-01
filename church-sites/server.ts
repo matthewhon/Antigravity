@@ -292,6 +292,135 @@ function renderSsrSectionCta(
   return `<div style="${wrapStyle}display:flex;flex-wrap:wrap;justify-content:${justify}"><a class="${cls}" href="${escapeHtml(resolvedHref)}"${targetAttr}>${escapeHtml(label)} ${arrow}</a></div>`;
 }
 
+interface SsrSocialItem {
+  id: string;
+  platform: string;
+  label: string;
+  shortLabel: string;
+  url: string;
+  handle: string;
+  subtitle: string;
+  brandGradient: string;
+}
+
+const SSR_SOCIAL_CATALOG: Array<{
+  key: string;
+  label: string;
+  shortLabel: string;
+  defaultSubtitle: string;
+  brandGradient: string;
+}> = [
+  { key: 'facebook', label: 'Facebook', shortLabel: 'Facebook', defaultSubtitle: 'Events, photos & community updates', brandGradient: 'linear-gradient(135deg,#1877F2 0%,#0C5DC7 100%)' },
+  { key: 'instagram', label: 'Instagram', shortLabel: 'Instagram', defaultSubtitle: 'Sunday moments, reels & stories', brandGradient: 'linear-gradient(135deg,#F58529 0%,#DD2A7B 50%,#8134AF 100%)' },
+  { key: 'youtube', label: 'YouTube', shortLabel: 'YouTube', defaultSubtitle: 'Sermons, livestreams & teaching', brandGradient: 'linear-gradient(135deg,#FF0000 0%,#C80000 100%)' },
+  { key: 'x', label: 'X (Twitter)', shortLabel: 'X', defaultSubtitle: 'Encouragement & quick updates', brandGradient: 'linear-gradient(135deg,#1F2937 0%,#030712 100%)' },
+  { key: 'tiktok', label: 'TikTok', shortLabel: 'TikTok', defaultSubtitle: 'Short clips & sermon highlights', brandGradient: 'linear-gradient(135deg,#18181B 0%,#09090B 60%,#1E293B 100%)' },
+  { key: 'podcast', label: 'Podcast / RSS', shortLabel: 'Podcast', defaultSubtitle: 'Listen to weekly messages anywhere', brandGradient: 'linear-gradient(135deg,#8B5CF6 0%,#6D28D9 100%)' },
+  { key: 'threads', label: 'Threads', shortLabel: 'Threads', defaultSubtitle: 'Midweek reflections & conversation', brandGradient: 'linear-gradient(135deg,#27272A 0%,#09090B 100%)' },
+  { key: 'vimeo', label: 'Vimeo', shortLabel: 'Vimeo', defaultSubtitle: 'Church stories, baptisms & videos', brandGradient: 'linear-gradient(135deg,#1AB7EA 0%,#0E8AB8 100%)' },
+  { key: 'spotify', label: 'Spotify', shortLabel: 'Spotify', defaultSubtitle: 'Sermon audio & worship playlists', brandGradient: 'linear-gradient(135deg,#1ED760 0%,#15803D 100%)' },
+  { key: 'applePodcasts', label: 'Apple Podcasts', shortLabel: 'Apple Podcasts', defaultSubtitle: 'Subscribe on Apple Podcasts', brandGradient: 'linear-gradient(135deg,#B150E2 0%,#7E22CE 100%)' },
+  { key: 'linkedin', label: 'LinkedIn', shortLabel: 'LinkedIn', defaultSubtitle: 'Ministry careers & community partnerships', brandGradient: 'linear-gradient(135deg,#0A66C2 0%,#004182 100%)' },
+  { key: 'churchApp', label: 'Church App', shortLabel: 'Church App', defaultSubtitle: 'Events, groups & giving on your phone', brandGradient: 'linear-gradient(135deg,#14B8A6 0%,#0F766E 100%)' },
+];
+
+function renderSsrSocialIconSvg(platform: string, size = 18): string {
+  const s = Math.max(12, Math.min(36, Math.round(size)));
+  const base = `width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"`;
+  switch (platform) {
+    case 'facebook':
+      return `<svg ${base} fill="currentColor"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.5V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H8v3h2.4V21h3.1z"/></svg>`;
+    case 'instagram':
+      return `<svg ${base} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>`;
+    case 'youtube':
+      return `<svg ${base} fill="currentColor"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C2 8.9 2 12 2 12s0 3.1.4 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8zM10 15.2V8.8L15.5 12 10 15.2z"/></svg>`;
+    case 'x':
+      return `<svg ${base} fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`;
+    case 'tiktok':
+      return `<svg ${base} fill="currentColor"><path d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5 2.59 2.59 0 0 1-2.6-2.59 2.59 2.59 0 0 1 2.6-2.59c.27 0 .54.04.79.12V9.66a5.7 5.7 0 0 0-.79-.05A5.68 5.68 0 0 0 4.18 15.3 5.68 5.68 0 0 0 9.86 21a5.68 5.68 0 0 0 5.68-5.68V9.01a7.3 7.3 0 0 0 4.28 1.38V7.3a4.3 4.3 0 0 1-3.22-1.48z"/></svg>`;
+    case 'threads':
+      return `<svg ${base} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7 7 0 1 0-3.2 5.9"/><path d="M15.5 11.5c0-2-1.3-3.2-3.3-3.2-1.6 0-2.8.8-3.1 2"/><path d="M15.5 11.5c0 2.5-1.4 4.1-3.6 4.1-1.7 0-2.9-1-2.9-2.3 0-1.4 1.2-2.2 3-2.2 1.4 0 2.6.5 3.5 1.3 1 .9 1.6 2 1.6 3.2"/></svg>`;
+    case 'vimeo':
+      return `<svg ${base} fill="currentColor"><path d="M21.4 7.1c-.1 2.1-1.6 5-4.4 8.7-2.9 3.8-5.4 5.7-7.4 5.7-1.3 0-2.3-1.2-3.2-3.5l-1.7-6.3C4.1 9.4 3.4 8.2 2.6 8.2c-.2 0-.8.4-1.8 1.1L0 8.2c1.1-1 2.2-1.9 3.3-2.9 1.5-1.3 2.6-2 3.3-2.1 1.7-.2 2.8 1 3.2 3.6.4 2.8.7 4.5.9 5.2.5 2.3 1.1 3.4 1.7 3.4.5 0 1.2-.8 2.2-2.3 1-1.5 1.5-2.7 1.6-3.5.1-1.4-.4-2.1-1.6-2.1-.6 0-1.2.1-1.8.4 1.2-3.9 3.4-5.8 6.8-5.7 2.5.1 3.7 1.7 3.6 4.9z"/></svg>`;
+    case 'podcast':
+      return `<svg ${base} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>`;
+    case 'spotify':
+      return `<svg ${base} fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.6 14.4a.75.75 0 0 1-1 .25c-2.8-1.7-6.3-2.1-10.5-1.15a.75.75 0 1 1-.33-1.46c4.6-1.05 8.5-.6 11.6 1.3a.75.75 0 0 1 .23 1.06zm1.22-2.73a.94.94 0 0 1-1.28.3c-3.2-1.96-8.06-2.53-11.83-1.39a.94.94 0 0 1-.55-1.8c4.3-1.3 9.66-.67 13.35 1.6a.94.94 0 0 1 .31 1.29zm.11-2.84C14.1 8.55 7.77 8.34 4.1 9.45a1.12 1.12 0 1 1-.65-2.15c4.2-1.28 11.18-1.03 15.6 1.6a1.12 1.12 0 0 1-1.12 1.93z"/></svg>`;
+    case 'applePodcasts':
+      return `<svg ${base} fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="11" r="2.2" fill="currentColor"/><path d="M10.4 15.2h3.2l-.7 5.8h-1.8l-.7-5.8z" fill="currentColor"/><path d="M7.8 14.4a5.4 5.4 0 1 1 8.4 0"/><path d="M5.2 17a8.8 8.8 0 1 1 13.6 0"/></svg>`;
+    case 'linkedin':
+      return `<svg ${base} fill="currentColor"><path d="M6.5 8.5a1.75 1.75 0 1 1 0-3.5 1.75 1.75 0 0 1 0 3.5zM5 10h3v9.5H5V10zm5 0h2.85v1.3h.04c.4-.75 1.38-1.55 2.84-1.55 3.04 0 3.6 2 3.6 4.6v5.15h-3v-4.56c0-1.09-.02-2.49-1.52-2.49-1.52 0-1.75 1.19-1.75 2.41v4.64h-3V10z"/></svg>`;
+    case 'churchApp':
+      return `<svg ${base} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="20" x="6" y="2" rx="2.5"/><path d="M12 18h.01"/><path d="M12 7v5"/><path d="M10 9h4"/></svg>`;
+    default:
+      return `<svg ${base} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/></svg>`;
+  }
+}
+
+function extractSsrSocialHandle(platform: string, rawUrl: string): string {
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+    const segs = parsed.pathname.split('/').map(s => s.trim()).filter(Boolean);
+    if (!segs.length) return parsed.hostname.replace(/^www\./i, '');
+    const first = segs[0];
+    if (first.startsWith('@')) return first;
+    if ((platform === 'youtube' && (first === 'c' || first === 'user' || first === 'channel') && segs[1]) || (platform === 'linkedin' && (first === 'company' || first === 'in') && segs[1])) {
+      return first === 'channel' ? 'YouTube Channel' : `@${segs[1]}`;
+    }
+    if (platform === 'instagram' || platform === 'tiktok' || platform === 'x' || platform === 'threads') {
+      return `@${first.replace(/^@/, '')}`;
+    }
+    if (platform === 'facebook' || platform === 'vimeo') return `/${first}`;
+    return parsed.hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
+}
+
+function resolveSsrChurchSocialLinks(churchInfo: any): SsrSocialItem[] {
+  const sl = churchInfo?.socialLinks && typeof churchInfo.socialLinks === 'object' ? churchInfo.socialLinks : {};
+  const out: SsrSocialItem[] = [];
+  for (const meta of SSR_SOCIAL_CATALOG) {
+    let raw = typeof sl[meta.key] === 'string' ? sl[meta.key].trim() : '';
+    if (!raw && meta.key === 'x' && typeof sl.twitter === 'string') raw = sl.twitter.trim();
+    if (!raw && meta.key === 'youtube' && typeof churchInfo?.youtubeChannelUrl === 'string') {
+      raw = churchInfo.youtubeChannelUrl.trim();
+    }
+    if (!raw || !/^https?:\/\//i.test(raw)) continue;
+    out.push({
+      id: `info_${meta.key}`,
+      platform: meta.key,
+      label: meta.label,
+      shortLabel: meta.shortLabel,
+      url: raw,
+      handle: extractSsrSocialHandle(meta.key, raw),
+      subtitle: meta.defaultSubtitle,
+      brandGradient: meta.brandGradient,
+    });
+  }
+  return out;
+}
+
+function renderSsrFooterSocialHtml(links: SsrSocialItem[], styleMode: string, extraStyle = ''): string {
+  if (!links.length) return '';
+  const isPill = styleMode === 'pills';
+  const isBrand = styleMode === 'brand_circles';
+  const isRounded = styleMode === 'icons_rounded';
+  const cls = isPill
+    ? 's-footer-soc-pill'
+    : isBrand
+    ? 's-footer-soc-btn is-brand'
+    : isRounded
+    ? 's-footer-soc-btn is-rounded'
+    : 's-footer-soc-btn';
+  return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;${extraStyle}">${links
+    .map(
+      item =>
+        `<a class="${cls}"${isBrand ? ` style="background:${item.brandGradient}"` : ''} href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(item.label)}" aria-label="${escapeHtml(item.label)}">${renderSsrSocialIconSvg(item.platform, isPill ? 14 : 16)}${isPill ? `<span>${escapeHtml(item.shortLabel)}</span>` : ''}</a>`
+    )
+    .join('')}</div>`;
+}
+
 interface SsrImageFocus {
   x: number;
   y: number;
@@ -2975,6 +3104,232 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
         </div>`;
     }
 
+    case 'social_links': {
+      const socialLayout =
+        block.data?.layout === 'pill_bar' ||
+        block.data?.layout === 'icon_circles' ||
+        block.data?.layout === 'split_spotlight' ||
+        block.data?.layout === 'brand_tiles' ||
+        block.data?.layout === 'compact_banner'
+          ? String(block.data.layout)
+          : 'icon_cards';
+      const colsPref =
+        block.data?.columns === '2' || block.data?.columns === '3' || block.data?.columns === '4'
+          ? String(block.data.columns)
+          : 'auto';
+      const align =
+        block.data?.align === 'left' || block.data?.align === 'right'
+          ? String(block.data.align)
+          : 'center';
+      const size =
+        block.data?.size === 'sm' || block.data?.size === 'lg' ? String(block.data.size) : 'md';
+      const useChurchInfo = block.data?.useChurchInfo !== false;
+      const useBrandColors = block.data?.useBrandColors !== false;
+      const showLabels = block.data?.showLabels !== false;
+      const showHandles = block.data?.showHandles !== false;
+      const hiddenSet = new Set<string>(
+        Array.isArray(block.data?.hiddenPlatforms)
+          ? block.data.hiddenPlatforms.map((x: any) => String(x))
+          : []
+      );
+
+      const links: SsrSocialItem[] = [];
+      const seenUrls = new Set<string>();
+      if (useChurchInfo) {
+        for (const item of resolveSsrChurchSocialLinks(snapshot.churchInfo)) {
+          if (hiddenSet.has(item.platform)) continue;
+          seenUrls.add(item.url.toLowerCase());
+          links.push(item);
+        }
+      }
+      if (Array.isArray(block.data?.customItems)) {
+        for (let i = 0; i < block.data.customItems.length; i++) {
+          const it = block.data.customItems[i];
+          if (!it || typeof it !== 'object') continue;
+          const rawUrl = typeof it.url === 'string' ? it.url.trim() : '';
+          if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) continue;
+          if (seenUrls.has(rawUrl.toLowerCase())) continue;
+          seenUrls.add(rawUrl.toLowerCase());
+          const meta = SSR_SOCIAL_CATALOG.find(m => m.key === String(it.platform || '')) || {
+            key: 'website',
+            label: 'Website',
+            shortLabel: 'Link',
+            defaultSubtitle: 'Connect with us online',
+            brandGradient: 'linear-gradient(135deg,#4F46E5 0%,#3730A3 100%)',
+          };
+          const label = typeof it.label === 'string' && it.label.trim() ? it.label.trim() : meta.label;
+          const handle =
+            typeof it.handle === 'string' && it.handle.trim()
+              ? it.handle.trim()
+              : extractSsrSocialHandle(meta.key, rawUrl);
+          links.push({
+            id: String(it.id || `custom_${i + 1}`),
+            platform: meta.key,
+            label,
+            shortLabel: label,
+            url: rawUrl,
+            handle,
+            subtitle: handle || meta.defaultSubtitle,
+            brandGradient: meta.brandGradient,
+          });
+        }
+      }
+
+      if (links.length === 0) return '';
+
+      const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+      const headerStyle =
+        align === 'left'
+          ? 'max-width:720px;margin-bottom:32px;text-align:left'
+          : align === 'right'
+          ? 'max-width:720px;margin:0 0 32px auto;text-align:right'
+          : 'max-width:720px;margin:0 auto 32px;text-align:center';
+      const headerHtml = `<div style="${headerStyle}">${eyebrow}${heading}${sub}</div>`;
+
+      const getColsClass = (count: number) => {
+        if (colsPref === '2') return 's-cols-2';
+        if (colsPref === '3') return 's-cols-3';
+        if (colsPref === '4') return 's-cols-4';
+        if (count <= 1) return 's-min-cols-1';
+        if (count === 2) return 's-cols-2';
+        if (count === 4) return 's-cols-4';
+        return 's-cols-3';
+      };
+
+      // 2. Follow Pills Bar
+      if (socialLayout === 'pill_bar') {
+        const padCss = size === 'sm' ? '7px 14px;font-size:.82rem' : size === 'lg' ? '12px 22px;font-size:1rem' : '9px 18px;font-size:.9rem';
+        const iconPx = size === 'sm' ? 14 : size === 'lg' ? 18 : 16;
+        return `
+          ${headerHtml}
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:${justify};gap:12px">
+            ${links
+              .map(
+                item => `
+                <a class="s-soc-pill-btn" style="padding:${padCss}" href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer">
+                  <span style="width:28px;height:28px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0;background:${useBrandColors ? item.brandGradient : 'var(--primary)'}">${renderSsrSocialIconSvg(item.platform, iconPx)}</span>
+                  ${showLabels ? `<span>${escapeHtml(item.label)}</span>` : ''}
+                  ${showHandles && item.handle ? `<span style="font-size:.78rem;font-weight:500;opacity:.65">${escapeHtml(item.handle)}</span>` : ''}
+                </a>`
+              )
+              .join('')}
+          </div>`;
+      }
+
+      // 3. Minimal Icon Strip
+      if (socialLayout === 'icon_circles') {
+        const circlePx = size === 'sm' ? 46 : size === 'lg' ? 64 : 54;
+        const iconPx = size === 'sm' ? 18 : size === 'lg' ? 26 : 22;
+        return `
+          ${headerHtml}
+          <div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:${justify};gap:22px">
+            ${links
+              .map(
+                item => `
+                <a class="s-soc-circle-wrap" href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(item.label)}">
+                  <span class="s-soc-circle" style="width:${circlePx}px;height:${circlePx}px;${useBrandColors ? `background:${item.brandGradient};color:#fff;border:0` : 'background:var(--surface);border:1px solid var(--border);color:var(--sec-eyebrow,var(--primary))'}">${renderSsrSocialIconSvg(item.platform, iconPx)}</span>
+                  ${showLabels ? `<span style="font-size:.78rem;font-weight:700;color:var(--sec-fg,var(--text))">${escapeHtml(item.shortLabel)}</span>` : ''}
+                </a>`
+              )
+              .join('')}
+          </div>`;
+      }
+
+      // 4. Connect Spotlight (2-column split)
+      if (socialLayout === 'split_spotlight') {
+        return `
+          <div class="s-soc-split">
+            <div>${eyebrow}${heading}${sub}</div>
+            <div class="s-cols-2" style="gap:14px">
+              ${links
+                .map(
+                  item => `
+                  <a class="s-card s-soc-card" style="padding:16px" href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer">
+                    <span style="width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0;background:${useBrandColors ? item.brandGradient : 'var(--primary)'}">${renderSsrSocialIconSvg(item.platform, 20)}</span>
+                    <div style="min-width:0;flex:1">
+                      <div style="font-weight:700;font-size:.94rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(item.label)}</div>
+                      ${showHandles ? `<div class="s-muted" style="font-size:.78rem;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(item.handle || item.subtitle)}</div>` : ''}
+                    </div>
+                    <span style="opacity:.5;font-size:.9rem;flex-shrink:0">&#8599;</span>
+                  </a>`
+                )
+                .join('')}
+            </div>
+          </div>`;
+      }
+
+      // 5. Bold Brand Tiles
+      if (socialLayout === 'brand_tiles') {
+        const iconPx = size === 'sm' ? 22 : size === 'lg' ? 30 : 26;
+        return `
+          ${headerHtml}
+          <div class="${getColsClass(links.length)}" style="gap:16px">
+            ${links
+              .map(
+                item => `
+                <a class="s-soc-tile" style="background:${useBrandColors ? item.brandGradient : 'var(--primary)'}" href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+                    <span style="width:48px;height:48px;border-radius:14px;background:rgba(255,255,255,.18);display:inline-flex;align-items:center;justify-content:center">${renderSsrSocialIconSvg(item.platform, iconPx)}</span>
+                    <span style="width:32px;height:32px;border-radius:999px;background:rgba(255,255,255,.15);display:inline-flex;align-items:center;justify-content:center;font-size:.85rem">&#8599;</span>
+                  </div>
+                  <div>
+                    ${showLabels ? `<div style="font-family:var(--font-h);font-weight:700;font-size:1.15rem">${escapeHtml(item.label)}</div>` : ''}
+                    ${showHandles ? `<div style="font-size:.8rem;opacity:.84;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(item.handle || item.subtitle)}</div>` : ''}
+                  </div>
+                </a>`
+              )
+              .join('')}
+          </div>`;
+      }
+
+      // 6. Compact Follow Banner
+      if (socialLayout === 'compact_banner') {
+        const isAcc = block.variant === 'accent';
+        const bBg = isAcc ? 'var(--footer-bg,#0f172a)' : 'var(--primary)';
+        const bFg = isAcc ? 'var(--footer-fg,#fff)' : 'var(--primary-fg,#fff)';
+        return `
+          <div class="s-soc-banner" style="background:${bBg};color:${bFg}">
+            <div style="max-width:560px">
+              ${block.eyebrow ? `<div style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.16em;opacity:.8;margin-bottom:6px">${escapeHtml(block.eyebrow)}</div>` : ''}
+              ${block.heading ? `<h2 class="s-h2" style="margin:0;color:inherit;font-size:clamp(1.45rem,2.4vw,1.9rem)">${escapeHtml(block.heading)}</h2>` : ''}
+              ${block.subheading ? `<p style="margin:6px 0 0;font-size:.92rem;opacity:.86">${escapeHtml(block.subheading)}</p>` : ''}
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:center">
+              ${links
+                .map(
+                  item => `
+                  <a class="s-soc-banner-btn${showLabels ? ' is-labeled' : ''}" style="${useBrandColors ? `background:${item.brandGradient};color:#fff` : `background:rgba(255,255,255,.16);color:${bFg}`}" href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(item.label)}">
+                    ${renderSsrSocialIconSvg(item.platform, 17)}
+                    ${showLabels ? `<span>${escapeHtml(item.shortLabel)}</span>` : ''}
+                  </a>`
+                )
+                .join('')}
+            </div>
+          </div>`;
+      }
+
+      // 1. Default: Social Cards Grid (`icon_cards`)
+      const iconBoxPx = size === 'sm' ? 40 : size === 'lg' ? 52 : 46;
+      const iconPx = size === 'sm' ? 18 : size === 'lg' ? 24 : 21;
+      return `
+        ${headerHtml}
+        <div class="${getColsClass(links.length)}" style="gap:16px">
+          ${links
+            .map(
+              item => `
+              <a class="s-card s-soc-card" href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer">
+                <span style="width:${iconBoxPx}px;height:${iconBoxPx}px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0;background:${useBrandColors ? item.brandGradient : 'var(--primary)'}">${renderSsrSocialIconSvg(item.platform, iconPx)}</span>
+                <div style="min-width:0;flex:1">
+                  ${showLabels ? `<div style="font-family:var(--font-h);font-weight:700;font-size:1.02rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(item.label)}</div>` : ''}
+                  ${showHandles ? `<div class="s-muted" style="font-size:.8rem;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(item.handle || item.subtitle)}</div>` : ''}
+                </div>
+                <span style="opacity:.45;font-size:1rem;flex-shrink:0">&rarr;</span>
+              </a>`
+            )
+            .join('')}
+        </div>`;
+    }
+
     case 'beliefs_accordion': {
       const items = Array.isArray(block.data?.items) ? block.data.items : [];
       return `
@@ -5231,6 +5586,27 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-tl-rail{position:relative;max-width:860px;padding:8px 0}
     .s-tl-rail-spine{position:absolute;top:0;bottom:0;left:28px;width:3px;border-radius:999px;background:var(--primary)}
     .s-tl-rail-row{position:relative;display:flex;align-items:flex-start;gap:26px;scroll-margin-top:96px}
+    .s-soc-card{display:flex;align-items:center;gap:14px;padding:20px;text-decoration:none;transition:transform .18s ease,box-shadow .18s ease}
+    .s-soc-card:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(0,0,0,.09)}
+    .s-soc-pill-btn{display:inline-flex;align-items:center;gap:10px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-weight:700;text-decoration:none;transition:transform .18s ease,box-shadow .18s ease}
+    .s-soc-pill-btn:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.08)}
+    .s-soc-circle-wrap{display:inline-flex;flex-direction:column;align-items:center;gap:8px;text-decoration:none;text-align:center}
+    .s-soc-circle{border-radius:999px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(0,0,0,.1);transition:transform .18s ease,box-shadow .18s ease}
+    .s-soc-circle-wrap:hover .s-soc-circle{transform:translateY(-3px);box-shadow:0 12px 24px rgba(0,0,0,.16)}
+    .s-soc-split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px;align-items:center}
+    .s-soc-tile{display:flex;flex-direction:column;justify-content:space-between;gap:20px;padding:24px;border-radius:var(--r-card);color:#fff;text-decoration:none;box-shadow:0 6px 18px rgba(0,0,0,.12);transition:transform .2s ease,box-shadow .2s ease}
+    .s-soc-tile:hover{transform:translateY(-3px);box-shadow:0 14px 30px rgba(0,0,0,.2)}
+    .s-soc-banner{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;padding:30px 34px;border-radius:var(--r-card);box-shadow:0 10px 28px rgba(0,0,0,.12)}
+    .s-soc-banner-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:44px;height:44px;border-radius:999px;text-decoration:none;font-size:.82rem;font-weight:700;transition:transform .18s ease}
+    .s-soc-banner-btn.is-labeled{width:auto;height:auto;padding:10px 16px}
+    .s-soc-banner-btn:hover{transform:scale(1.05)}
+    .s-footer-soc-bar{padding-bottom:28px;margin-bottom:32px;border-bottom:1px solid rgba(255,255,255,.12);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
+    .s-footer-soc-btn{display:inline-flex !important;align-items:center;justify-content:center;width:38px;height:38px;min-block-size:38px !important;border-radius:999px;background:rgba(255,255,255,.12);color:inherit;text-decoration:none;opacity:1 !important;transition:transform .18s ease,background .18s ease}
+    .s-footer-soc-btn:hover{background:rgba(255,255,255,.22);transform:scale(1.06)}
+    .s-footer-soc-btn.is-rounded{border-radius:10px}
+    .s-footer-soc-btn.is-brand{color:#fff}
+    .s-footer-soc-pill{display:inline-flex !important;align-items:center;gap:7px;padding:6px 12px;min-block-size:36px !important;border-radius:999px;background:rgba(255,255,255,.12);color:inherit;font-size:.78rem;font-weight:600;text-decoration:none;opacity:1 !important;transition:background .18s ease}
+    .s-footer-soc-pill:hover{background:rgba(255,255,255,.22)}
     .s-pl-theater{display:grid;grid-template-columns:1.8fr 1fr;gap:22px;align-items:start}
     .s-pl-queue{max-height:540px;display:flex;flex-direction:column}
     .s-pl-queue-head{padding:14px 16px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
@@ -5304,7 +5680,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-news-name{flex:1 1 160px;min-width:0}
     .s-news-email{flex:2 1 220px;min-width:0}
     @media (max-width:960px){.s-min-cols-4,.s-cols-4,.s-grid-4,.s-footer-grid,.s-give-ways.is-4{grid-template-columns:repeat(2,minmax(0,1fr))}.s-cols-3,.s-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}.s-split-ed{grid-template-columns:1fr}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
-    @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-staff-spot,.s-staff-ed-row,.s-tl-grid,.s-tl-ed-row,.s-grid-2{grid-template-columns:1fr}.s-tl-grid,.s-tl-ed-row{column-gap:0}.s-tl-spacer,.s-tl-ed-dot,.s-tl-spine.is-soft,.s-tl-grid .s-tl-ptr{display:none}.s-tl-year-pos{position:relative;top:auto;left:auto;transform:none;display:flex;justify-content:center;margin-bottom:18px}.s-tl-groups{gap:42px}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body,.s-staff-ed-row.is-flip .s-staff-ed-media,.s-staff-ed-row.is-flip .s-staff-ed-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
+    @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-staff-spot,.s-staff-ed-row,.s-tl-grid,.s-tl-ed-row,.s-soc-split,.s-grid-2{grid-template-columns:1fr}.s-soc-banner{justify-content:center;text-align:center}.s-footer-soc-bar{justify-content:center;text-align:center}.s-tl-grid,.s-tl-ed-row{column-gap:0}.s-tl-spacer,.s-tl-ed-dot,.s-tl-spine.is-soft,.s-tl-grid .s-tl-ptr{display:none}.s-tl-year-pos{position:relative;top:auto;left:auto;transform:none;display:flex;justify-content:center;margin-bottom:18px}.s-tl-groups{gap:42px}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body,.s-staff-ed-row.is-flip .s-staff-ed-media,.s-staff-ed-row.is-flip .s-staff-ed-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
     @media (max-width:640px){.s-sec-compact{padding:18px 0}.s-wrap,.s-wrap-full{padding:0 16px}.s-sec{padding:44px 0}.s-card{padding:20px}.s-tl-card{padding:20px}.s-tl-inner{flex-direction:column;gap:10px}.s-tl-date{width:auto;flex-direction:row;align-items:baseline;gap:8px}.s-tl-day{font-size:30px}.s-tl-mon{font-size:15px}.s-tl-rail-row{gap:16px}.s-banner{padding:36px 20px}.s-give-dark{padding:28px 20px}.s-give-glass{padding:22px}.s-give-ways.is-4{grid-template-columns:1fr}.s-hero{min-height:360px;padding:32px 18px}.s-hero-pad-stage{min-height:300px;padding:20px 16px}.s-hero-pad-fullbleed{min-height:460px;padding:104px 18px 56px}.s-hero-pad-steeple{min-height:420px;padding:56px 0}.s-hero-pad-bento{min-height:340px;padding:24px 18px}.s-hero-pad-pan{min-height:300px;padding:24px 18px}.s-hero-pad-lg{min-height:360px;padding:28px 18px}.s-hero-bar{padding:12px 16px}.s-header.is-floating,.s-header.is-frosted-overlay{padding:10px 12px 4px}.s-header.is-floating .s-header-in,.s-header.is-frosted-overlay .s-header-in{padding:6px 14px;border-radius:28px;min-height:54px}.s-logo img{height:34px;max-width:136px}.s-ns-stamp,.s-cl-sun{display:none}.s-polaroid-stage{min-height:280px}.s-cl-stage{padding:0 0 24px 12px}.s-cl-pol{width:132px}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;height:auto;flex:none;aspect-ratio:4/3}.s-cols-3,.s-cols-4,.s-grid-3,.s-grid-4,.s-footer-grid{grid-template-columns:1fr}.s-cal-day-rest,.s-cal-pill,.s-cal-more{display:none}.s-cal-dots{display:flex}.s-cal-cell{min-height:48px;align-items:center;justify-content:flex-start;text-align:center;padding:6px 2px}.s-embed-iframe{max-height:70dvh !important}}
     @media (max-width:540px){.s-hdr-give{display:none}.s-form-row-2{grid-template-columns:1fr}.s-news-name,.s-news-email,.s-news-form button{flex:1 1 100%;width:100%;justify-content:center}}
   </style>
@@ -5378,7 +5754,32 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     </main>
   </div>
 
-  <footer class="s-footer${snapshot.floatingWidget?.enabled ? ' has-float' : ''}">
+  ${(() => {
+    const fSocLinks = resolveSsrChurchSocialLinks(snapshot.churchInfo);
+    const fSocRaw = snapshot.footerSocial && typeof snapshot.footerSocial === 'object' ? snapshot.footerSocial : {};
+    const fSocEnabled = fSocRaw.enabled !== false && fSocLinks.length > 0;
+    const fSocPlace =
+      fSocRaw.placement === 'brand_column' ||
+      fSocRaw.placement === 'dedicated_bar' ||
+      fSocRaw.placement === 'bottom_bar'
+        ? String(fSocRaw.placement)
+        : 'join_column';
+    const fSocStyle =
+      fSocRaw.style === 'brand_circles' ||
+      fSocRaw.style === 'icons_rounded' ||
+      fSocRaw.style === 'pills'
+        ? String(fSocRaw.style)
+        : 'icons_circle';
+    const fSocHeading =
+      typeof fSocRaw.heading === 'string' && fSocRaw.heading.trim()
+        ? fSocRaw.heading.trim().slice(0, 60)
+        : 'Follow Us';
+    return `<footer class="s-footer${snapshot.floatingWidget?.enabled ? ' has-float' : ''}">
+    ${
+      fSocEnabled && fSocPlace === 'dedicated_bar'
+        ? `<div class="s-wrap"><div class="s-footer-soc-bar"><div><div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.14em;opacity:.65">${escapeHtml(fSocHeading)}</div><div style="font-family:var(--font-h);font-weight:700;font-size:1.1rem;margin-top:2px">Stay connected with ${escapeHtml(snapshot.brand?.churchName)}</div></div>${renderSsrFooterSocialHtml(fSocLinks, fSocStyle)}</div></div>`
+        : ''
+    }
     <div class="s-wrap s-footer-grid">
       <div>
         ${
@@ -5388,6 +5789,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
         }
         ${[addr.street, [addr.city, addr.state].filter(Boolean).join(', '), addr.zip].filter(Boolean).length ? `<p style="opacity:.8;font-size:.84rem;margin:6px 0">${escapeHtml([addr.street, [addr.city, addr.state].filter(Boolean).join(', '), addr.zip].filter(Boolean).join(' · '))}</p>` : ''}
         ${snapshot.churchInfo?.phone ? `<p style="opacity:.8;font-size:.84rem;margin:6px 0">${escapeHtml(snapshot.churchInfo.phone)}</p>` : ''}
+        ${fSocEnabled && fSocPlace === 'brand_column' ? renderSsrFooterSocialHtml(fSocLinks, fSocStyle, 'margin-top:14px') : ''}
       </div>
       ${(snapshot.footerColumns || [])
         .map(
@@ -5415,24 +5817,19 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             )
             .join('')}
         </div>
-        ${
-          snapshot.churchInfo?.socialLinks?.facebook ||
-          snapshot.churchInfo?.socialLinks?.instagram ||
-          snapshot.churchInfo?.socialLinks?.youtube
-            ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px">
-                ${snapshot.churchInfo.socialLinks.facebook ? `<a class="s-social-pill" href="${escapeHtml(safeUrl(snapshot.churchInfo.socialLinks.facebook))}" target="_blank" rel="noopener noreferrer">Facebook</a>` : ''}
-                ${snapshot.churchInfo.socialLinks.instagram ? `<a class="s-social-pill" href="${escapeHtml(safeUrl(snapshot.churchInfo.socialLinks.instagram))}" target="_blank" rel="noopener noreferrer">Instagram</a>` : ''}
-                ${snapshot.churchInfo.socialLinks.youtube ? `<a class="s-social-pill" href="${escapeHtml(safeUrl(snapshot.churchInfo.socialLinks.youtube))}" target="_blank" rel="noopener noreferrer">YouTube</a>` : ''}
-              </div>`
-            : ''
-        }
+        ${fSocEnabled && fSocPlace === 'join_column' ? renderSsrFooterSocialHtml(fSocLinks, fSocStyle, 'margin-top:16px') : ''}
       </div>
     </div>
-    <div class="s-wrap" style="margin-top:36px;padding-top:20px;border-top:1px solid rgba(255,255,255,.12);font-size:.8rem;opacity:.65;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px">
-      <span>&copy; ${new Date().getFullYear()} ${escapeHtml(snapshot.brand?.churchName)}. All rights reserved.</span>
-      <span>Powered by Barnabas Church Studio</span>
+    <div class="s-wrap" style="margin-top:36px;padding-top:20px;border-top:1px solid rgba(255,255,255,.12);font-size:.8rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <span style="opacity:.68">&copy; ${new Date().getFullYear()} ${escapeHtml(snapshot.brand?.churchName)}. All rights reserved.</span>
+      ${
+        fSocEnabled && fSocPlace === 'bottom_bar'
+          ? renderSsrFooterSocialHtml(fSocLinks, fSocStyle)
+          : '<span style="opacity:.68">Powered by Barnabas Church Studio</span>'
+      }
     </div>
-  </footer>
+  </footer>`;
+  })()}
 
   ${
     snapshot.floatingWidget?.enabled

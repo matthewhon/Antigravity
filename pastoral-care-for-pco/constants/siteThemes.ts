@@ -19,6 +19,7 @@ import type {
   SiteBrandConfig,
   SiteColorOverrides,
   SiteThemeId,
+  SocialLinksLayout,
   StaffGridLayout,
 } from '../types/siteBuilder';
 
@@ -204,6 +205,45 @@ export const HISTORY_TIMELINE_LAYOUTS: HistoryTimelineLayoutOption[] = [
     id: 'left_rail',
     label: 'Compact Left Rail',
     description: 'Single-column vertical timeline ideal for long stories',
+  },
+];
+
+export interface SocialLinksLayoutOption {
+  id: SocialLinksLayout;
+  label: string;
+  description: string;
+}
+
+export const SOCIAL_LINKS_LAYOUTS: SocialLinksLayoutOption[] = [
+  {
+    id: 'icon_cards',
+    label: 'Social Cards Grid',
+    description: 'Branded cards with icon, handle & follow arrow',
+  },
+  {
+    id: 'pill_bar',
+    label: 'Follow Pills Bar',
+    description: 'Clean horizontal strip of icon + label pills',
+  },
+  {
+    id: 'icon_circles',
+    label: 'Minimal Icon Strip',
+    description: 'Sleek circular icon buttons with hover polish',
+  },
+  {
+    id: 'split_spotlight',
+    label: 'Connect Spotlight',
+    description: 'Editorial intro on left, social directory on right',
+  },
+  {
+    id: 'brand_tiles',
+    label: 'Bold Brand Tiles',
+    description: 'Full-color platform tiles for high visibility',
+  },
+  {
+    id: 'compact_banner',
+    label: 'Accent Follow Banner',
+    description: 'High-contrast horizontal follow-us bar',
   },
 ];
 
@@ -1512,6 +1552,33 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
               'After years of prayer and sacrificial generosity, our church family celebrated the dedication of our expanded sanctuary and fellowship hall.',
           },
         ],
+      },
+    }),
+  },
+  {
+    type: 'social_links',
+    category: 'content',
+    label: 'Social Media & Follow Us',
+    description: 'Connect visitors to your Facebook, Instagram, YouTube, podcast, and church channels in 6 layouts.',
+    createDefault: () => ({
+      id: makeId('social'),
+      type: 'social_links',
+      visible: true,
+      eyebrow: 'Stay Connected',
+      heading: 'Follow Us Online',
+      subheading: 'Watch sermons, see Sunday moments, and stay up to date all week long.',
+      variant: 'alt',
+      data: {
+        layout: 'icon_cards',
+        useChurchInfo: true,
+        columns: 'auto',
+        align: 'center',
+        size: 'md',
+        useBrandColors: true,
+        showLabels: true,
+        showHandles: true,
+        hiddenPlatforms: [],
+        customItems: [],
       },
     }),
   },

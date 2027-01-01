@@ -16,6 +16,7 @@ import {
   normalizeAndValidateAddress,
   normalizeAnnouncementBar,
   normalizeCustomHtmlBlockData,
+  normalizeFooterSocial,
   normalizeGivingBlockData,
   normalizeHeaderTopBar,
   normalizeHistoryTimelineData,
@@ -23,14 +24,17 @@ import {
   normalizeNextStepsBlockData,
   normalizeServiceTimesMapData,
   normalizeSiteCustomCode,
+  normalizeSocialLinksBlockData,
   normalizeStaffGridData,
   normalizeYoutubeSettings,
   resolveHeaderTopBarText,
   sanitizeServiceTimes,
   sanitizeSiteBlocks,
   sanitizeSiteColorOverrides,
+  sanitizeSocialLinks,
   slugifyYoutubePlaylist,
   VALID_HISTORY_TIMELINE_LAYOUTS,
+  VALID_SOCIAL_LINKS_LAYOUTS,
   VALID_STAFF_GRID_LAYOUTS,
   validateExternalCrawlUrl,
   validateExtractedSitePayload,
@@ -49,6 +53,7 @@ import {
   HISTORY_TIMELINE_LAYOUTS,
   MINISTRIES_LIST_LAYOUTS,
   SERVICE_TIMES_MAP_LAYOUTS,
+  SOCIAL_LINKS_LAYOUTS,
   STAFF_GRID_LAYOUTS,
 } from '../constants/siteThemes';
 import {
@@ -58,6 +63,7 @@ import {
   DIRECT_EXTERNAL_IFRAME_ALLOW,
   DIRECT_EXTERNAL_IFRAME_SANDBOX,
   extractDirectExternalIframeEmbed,
+  extractSocialHandle,
   extractTimelineYoutubeId,
   extractVimeoVideoInfo,
   formatChurchGivingAddress,
@@ -66,6 +72,10 @@ import {
   normalizeButtonLinksBlockData,
   normalizeWidgetPhotoSize,
   parseTimelineMonthIndex,
+  resolveChurchSocialLinks,
+  resolveFooterSocialConfig,
+  resolveSocialLinksBlockItems,
+  SOCIAL_PLATFORM_CATALOG,
   sortTimelineItems,
   getBlockBackgroundConfig,
   getBlockImageFocus,
@@ -1627,5 +1637,118 @@ assert.equal(sanitizedTlBlocks[0].data.sortOrder, 'reverse');
 assert.equal(sanitizedTlBlocks[0].data.showYearNav, true);
 assert.equal(sanitizedTlBlocks[0].data.photoSize, 260);
 assert.equal(sanitizedTlBlocks[0].data.items.length, 1);
+
+// 25. Social Media Links (Info tab 12 channels, Footer Social placement/style, 6-layout `social_links` widget)
+assert.equal(isValidBlockType('social_links'), true);
+assert.equal(supportsSectionCta('social_links'), true);
+assert.equal(supportsBlockBackgroundImage('social_links'), true);
+assert.equal(SOCIAL_PLATFORM_CATALOG.length, 12);
+assert.equal(SOCIAL_LINKS_LAYOUTS.length, 6);
+for (const opt of SOCIAL_LINKS_LAYOUTS) {
+  assert.equal(VALID_SOCIAL_LINKS_LAYOUTS.has(opt.id), true);
+}
+
+const socialCatalogEntry = SITE_BLOCK_CATALOG.find(item => item.type === 'social_links');
+assert.ok(socialCatalogEntry, 'social_links should exist in SITE_BLOCK_CATALOG');
+const defaultSocialBlock = socialCatalogEntry!.createDefault();
+assert.equal(defaultSocialBlock.type, 'social_links');
+assert.equal(defaultSocialBlock.data.layout, 'icon_cards');
+assert.equal(defaultSocialBlock.data.useChurchInfo, true);
+
+const cleanSocials = sanitizeSocialLinks({
+  facebook: 'facebook.com/vbcrowlett',
+  instagram: 'https://instagram.com/vbcrowlett',
+  twitter: 'https://x.com/vbcrowlett',
+  tiktok: 'javascript:alert(1)',
+  podcast: '   ',
+});
+assert.equal(cleanSocials.facebook, 'https://facebook.com/vbcrowlett');
+assert.equal(cleanSocials.instagram, 'https://instagram.com/vbcrowlett');
+assert.equal(cleanSocials.x, 'https://x.com/vbcrowlett');
+assert.equal(cleanSocials.tiktok, '');
+assert.equal(cleanSocials.podcast, '');
+assert.equal(cleanSocials.youtube, '');
+
+assert.equal(extractSocialHandle('instagram', 'https://instagram.com/vbcrowlett/'), '@vbcrowlett');
+assert.equal(extractSocialHandle('youtube', 'https://www.youtube.com/@vbcrowlett'), '@vbcrowlett');
+assert.equal(extractSocialHandle('facebook', 'https://facebook.com/vbcrowlett'), '/vbcrowlett');
+
+const resolvedChurchSocials = resolveChurchSocialLinks({
+  socialLinks: cleanSocials,
+  youtubeChannelUrl: 'https://www.youtube.com/@vbcrowlett',
+});
+assert.deepEqual(
+  resolvedChurchSocials.map(s => s.platform),
+  ['facebook', 'instagram', 'youtube', 'x']
+);
+
+const defaultFooterSoc = resolveFooterSocialConfig(undefined);
+assert.deepEqual(defaultFooterSoc, {
+  enabled: true,
+  placement: 'join_column',
+  style: 'icons_circle',
+  heading: 'Follow Us',
+});
+const customFooterSoc = normalizeFooterSocial({
+  enabled: true,
+  placement: 'dedicated_bar',
+  style: 'brand_circles',
+  heading: 'Connect With Us',
+});
+assert.deepEqual(customFooterSoc, {
+  enabled: true,
+  placement: 'dedicated_bar',
+  style: 'brand_circles',
+  heading: 'Connect With Us',
+});
+
+const normalizedSocBlock = normalizeSocialLinksBlockData({
+  layout: 'brand_tiles',
+  columns: '4',
+  align: 'left',
+  size: 'lg',
+  useChurchInfo: true,
+  useBrandColors: false,
+  hiddenPlatforms: ['x', 'invalid_platform'],
+  customItems: [
+    { id: 'c1', platform: 'churchApp', label: 'Church Center', url: 'vbcrowlett.churchcenter.com', handle: 'Download App' },
+    { id: 'c2', platform: 'website', label: 'XSS', url: 'javascript:alert(1)' },
+  ],
+});
+assert.equal(normalizedSocBlock.layout, 'brand_tiles');
+assert.equal(normalizedSocBlock.columns, '4');
+assert.equal(normalizedSocBlock.align, 'left');
+assert.equal(normalizedSocBlock.size, 'lg');
+assert.equal(normalizedSocBlock.useBrandColors, false);
+assert.deepEqual(normalizedSocBlock.hiddenPlatforms, ['x']);
+assert.equal(normalizedSocBlock.customItems[0].url, 'https://vbcrowlett.churchcenter.com');
+assert.equal(normalizedSocBlock.customItems[1].url, '');
+
+const resolvedBlockSocials = resolveSocialLinksBlockItems(normalizedSocBlock, {
+  socialLinks: cleanSocials,
+  youtubeChannelUrl: 'https://www.youtube.com/@vbcrowlett',
+});
+assert.deepEqual(
+  resolvedBlockSocials.map(s => s.platform),
+  ['facebook', 'instagram', 'youtube', 'churchApp']
+);
+
+const sanitizedSocialBlocks = sanitizeSiteBlocks([
+  {
+    id: 'soc_blk_1',
+    type: 'social_links',
+    visible: true,
+    heading: 'Follow Us',
+    data: {
+      layout: 'compact_banner',
+      useChurchInfo: true,
+      hiddenPlatforms: ['tiktok'],
+      customItems: [{ id: 'x1', platform: 'spotify', label: 'Worship Playlist', url: 'https://open.spotify.com/show/abc' }],
+    },
+  },
+]);
+assert.equal(sanitizedSocialBlocks[0].data.layout, 'compact_banner');
+assert.deepEqual(sanitizedSocialBlocks[0].data.hiddenPlatforms, ['tiktok']);
+assert.equal(sanitizedSocialBlocks[0].data.customItems.length, 1);
 
 console.log('✓ All siteValidation tests passed!');

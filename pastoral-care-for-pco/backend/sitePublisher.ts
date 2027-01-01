@@ -107,6 +107,7 @@ export async function publishChurchSite(
     ...(config.hideHeaderCta ? { hideHeaderCta: true } : {}),
     ...(config.headerTopBar ? { headerTopBar: config.headerTopBar } : {}),
     footerColumns: config.footerColumns,
+    ...(config.footerSocial ? { footerSocial: config.footerSocial } : {}),
     floatingWidget: config.floatingWidget,
     ...(config.announcementBar ? { announcementBar: config.announcementBar } : {}),
     ...(config.customCode ? { customCode: config.customCode } : {}),

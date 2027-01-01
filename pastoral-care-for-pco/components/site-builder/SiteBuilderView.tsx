@@ -83,7 +83,11 @@ import {
   getBlockBackgroundConfig,
   getBlockSectionContrastVars,
   isAnnouncementBarActive,
+  resolveChurchSocialLinks,
+  resolveFooterSocialConfig,
+  SOCIAL_PLATFORM_CATALOG,
 } from '../../shared/siteToolHelpers';
+import { FooterSocialLinksRow, SocialBrandIcon } from './SocialBrandIcons';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import {
   hasHomeInNavigation,
@@ -108,15 +112,19 @@ import {
 } from '../../constants/siteThemes';
 import type {
   ChurchSiteConfig,
+  FooterSocialPlacement,
+  FooterSocialStyle,
   SiteBlock,
   SiteColorOverrides,
   SiteFooterColumn,
+  SiteFooterSocialConfig,
   SiteHeaderTopBar,
   SiteImageFocus,
   SiteNavItem,
   SitePage,
   SiteSermon,
   SiteServiceTime,
+  SiteSocialLinks,
   SiteThemeId,
   SiteYoutubePlaylist,
   SiteYoutubeSettings,
@@ -408,6 +416,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [mediaGroupFilter, setMediaGroupFilter] = useState<string>('all');
   const [mediaUrlInput, setMediaUrlInput] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [showMoreSocialChannels, setShowMoreSocialChannels] = useState(false);
 
   const menuSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingMenuPatchRef = useRef<Partial<ChurchSiteConfig> | null>(null);
@@ -1035,6 +1044,14 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       if (toastMessage) showToast(toastMessage);
     },
     [scheduleMenuConfigPatch]
+  );
+
+  const handleUpdateFooterSocial = useCallback(
+    (nextFooterSocial: SiteFooterSocialConfig) => {
+      setConfig(prev => (prev ? { ...prev, footerSocial: nextFooterSocial } : prev));
+      persistConfigPatch({ footerSocial: nextFooterSocial });
+    },
+    [persistConfigPatch]
   );
 
   const handlePublish = async () => {
@@ -2214,12 +2231,16 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               <SiteMenuManager
                 navigation={config.navigation || []}
                 footerColumns={config.footerColumns || []}
+                footerSocial={config.footerSocial}
+                socialLinksCount={resolveChurchSocialLinks(config.churchInfo).length}
                 hideHeaderCta={Boolean(config.hideHeaderCta)}
                 givingUrl={config.churchInfo?.givingUrl}
                 pages={pages}
                 onUpdateNavigation={handleUpdateMenuNavigation}
                 onToggleHomeInNav={handleToggleHomeInNav}
                 onUpdateFooterColumns={handleUpdateFooterColumns}
+                onUpdateFooterSocial={handleUpdateFooterSocial}
+                onOpenInfoTab={() => setLeftTab('info')}
               />
             )}
 
@@ -3226,6 +3247,151 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     </div>
                   );
                 })()}
+                {/* Social Media Links Editor */}
+                {(() => {
+                  const socialLinks: SiteSocialLinks = config.churchInfo.socialLinks || {};
+                  const resolvedSocials = resolveChurchSocialLinks(config.churchInfo);
+                  const primaryChannels = SOCIAL_PLATFORM_CATALOG.filter(c => c.group === 'primary');
+                  const moreChannels = SOCIAL_PLATFORM_CATALOG.filter(c => c.group === 'more');
+                  const hasMoreFilled = moreChannels.some(c => Boolean(String(socialLinks[c.key] || '').trim()));
+                  const expandedMore = showMoreSocialChannels || hasMoreFilled;
+                  const fsCfg = resolveFooterSocialConfig(config.footerSocial);
+
+                  const updateSocialField = (key: keyof SiteSocialLinks, value: string, persistNow = false) => {
+                    const nextSocial: SiteSocialLinks = { ...socialLinks, [key]: value };
+                    const nextChurchInfo = { ...config.churchInfo, socialLinks: nextSocial };
+                    setConfig({ ...config, churchInfo: nextChurchInfo });
+                    if (persistNow) persistConfigPatch({ churchInfo: nextChurchInfo });
+                  };
+
+                  const renderChannelRow = (meta: (typeof SOCIAL_PLATFORM_CATALOG)[number]) => {
+                    const val = String(socialLinks[meta.key] || '');
+                    return (
+                      <div key={meta.key} className="space-y-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <label className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                            <span
+                              className="w-4 h-4 rounded-full inline-flex items-center justify-center text-white shrink-0"
+                              style={{ background: meta.brandGradient }}
+                            >
+                              <SocialBrandIcon platform={meta.key} size={10} />
+                            </span>
+                            {meta.label}
+                          </label>
+                          {val.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => updateSocialField(meta.key, '', true)}
+                              title={`Clear ${meta.label}`}
+                              className="text-[10px] text-slate-400 hover:text-rose-500"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="url"
+                          value={val}
+                          onChange={e => updateSocialField(meta.key, e.target.value)}
+                          onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                          placeholder={meta.placeholder}
+                          className="w-full px-2.5 py-1.5 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        />
+                      </div>
+                    );
+                  };
+
+                  return (
+                    <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+                          <Globe size={12} className="text-indigo-600 dark:text-indigo-400" />
+                          Social Media Links
+                        </label>
+                        <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                          {resolvedSocials.length} active
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 leading-snug">
+                        Links entered here automatically populate your site <strong>Footer</strong> and any <strong>Social Media</strong> widgets.
+                      </p>
+
+                      <div className="space-y-2">
+                        {primaryChannels.map(renderChannelRow)}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowMoreSocialChannels(prev => !prev)}
+                        className="w-full py-1.5 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between transition"
+                      >
+                        <span>More Channels (Threads, Vimeo, Spotify, App...)</span>
+                        <ChevronDown
+                          size={12}
+                          className={`transition-transform ${expandedMore ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+
+                      {expandedMore && (
+                        <div className="space-y-2 pt-0.5">
+                          {moreChannels.map(renderChannelRow)}
+                        </div>
+                      )}
+
+                      {/* Quick Footer Social Placement Control */}
+                      <div className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 space-y-2">
+                        <label className="flex items-center justify-between gap-2 text-[11px] font-bold cursor-pointer">
+                          <span>Show in Site Footer</span>
+                          <input
+                            type="checkbox"
+                            checked={fsCfg.enabled}
+                            onChange={e =>
+                              handleUpdateFooterSocial({ ...fsCfg, enabled: e.target.checked })
+                            }
+                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                          />
+                        </label>
+                        {fsCfg.enabled && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <select
+                              aria-label="Footer social placement"
+                              value={fsCfg.placement}
+                              onChange={e =>
+                                handleUpdateFooterSocial({
+                                  ...fsCfg,
+                                  placement: e.target.value as FooterSocialPlacement,
+                                })
+                              }
+                              className="px-2 py-1 text-[10.5px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                            >
+                              <option value="join_column">Under Join Us</option>
+                              <option value="brand_column">Under Logo</option>
+                              <option value="dedicated_bar">Top Footer Bar</option>
+                              <option value="bottom_bar">Bottom Bar</option>
+                            </select>
+                            <select
+                              aria-label="Footer social icon style"
+                              value={fsCfg.style}
+                              onChange={e =>
+                                handleUpdateFooterSocial({
+                                  ...fsCfg,
+                                  style: e.target.value as FooterSocialStyle,
+                                })
+                              }
+                              className="px-2 py-1 text-[10.5px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                            >
+                              <option value="icons_circle">Circle Icons</option>
+                              <option value="brand_circles">Brand Colors</option>
+                              <option value="icons_rounded">Rounded Icons</option>
+                              <option value="pills">Icon + Labels</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <div>
                   <label className="block text-[11px] font-bold mb-1">Online Giving URL</label>
                   <input
@@ -3486,11 +3652,36 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               </div>
             )}
 
-            {/* Live Site Footer Preview (reflects Footer Menu edits in real time) */}
+            {/* Live Site Footer Preview (reflects Footer Menu & Social edits in real time) */}
+            {(() => {
+              const footerSocialLinks = resolveChurchSocialLinks(config.churchInfo);
+              const footerSocialCfg = resolveFooterSocialConfig(config.footerSocial);
+              const showFooterSocial = footerSocialCfg.enabled && footerSocialLinks.length > 0;
+              return (
             <footer
               className="py-12 px-4 sm:px-6"
               style={{ background: 'var(--site-footer-bg)', color: 'var(--site-footer-fg)' }}
             >
+              {showFooterSocial && footerSocialCfg.placement === 'dedicated_bar' && (
+                <div className="max-w-6xl mx-auto pb-8 mb-8 border-b border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <div className="text-center sm:text-left">
+                    <span className="text-[11px] font-bold uppercase tracking-widest opacity-65 block">
+                      {footerSocialCfg.heading || 'Follow Us'}
+                    </span>
+                    <span
+                      className="text-base font-bold"
+                      style={{ fontFamily: 'var(--site-font-heading)' }}
+                    >
+                      Stay connected with {config.brand.churchName}
+                    </span>
+                  </div>
+                  <FooterSocialLinksRow
+                    links={footerSocialLinks}
+                    styleMode={footerSocialCfg.style}
+                    interactive={false}
+                  />
+                </div>
+              )}
               <div className="max-w-6xl mx-auto grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
                 <div className="space-y-2.5">
                   {config.brand.logoUrl ? (
@@ -3529,6 +3720,14 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                       <span>{config.churchInfo.phone}</span>
                     </p>
                   )}
+                  {showFooterSocial && footerSocialCfg.placement === 'brand_column' && (
+                    <FooterSocialLinksRow
+                      links={footerSocialLinks}
+                      styleMode={footerSocialCfg.style}
+                      className="pt-2"
+                      interactive={false}
+                    />
+                  )}
                 </div>
 
                 {(config.footerColumns || []).map((col, idx) => (
@@ -3557,15 +3756,33 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                       </li>
                     ))}
                   </ul>
+                  {showFooterSocial && footerSocialCfg.placement === 'join_column' && (
+                    <FooterSocialLinksRow
+                      links={footerSocialLinks}
+                      styleMode={footerSocialCfg.style}
+                      className="mt-4"
+                      interactive={false}
+                    />
+                  )}
                 </div>
               </div>
-              <div className="max-w-6xl mx-auto mt-8 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] opacity-60">
+              <div className="max-w-6xl mx-auto mt-8 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] opacity-75">
                 <span>
                   © {new Date().getFullYear()} {config.brand.churchName}. All rights reserved.
                 </span>
-                <span>Powered by Barnabas Church Studio</span>
+                {showFooterSocial && footerSocialCfg.placement === 'bottom_bar' ? (
+                  <FooterSocialLinksRow
+                    links={footerSocialLinks}
+                    styleMode={footerSocialCfg.style}
+                    interactive={false}
+                  />
+                ) : (
+                  <span className="opacity-80">Powered by Barnabas Church Studio</span>
+                )}
               </div>
             </footer>
+              );
+            })()}
           </div>
         </main>
 

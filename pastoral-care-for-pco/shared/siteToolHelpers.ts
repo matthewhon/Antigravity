@@ -11,6 +11,8 @@ import type {
   ButtonLinksStyle,
   ButtonLinksTextPosition,
   ButtonLinksWidth,
+  FooterSocialPlacement,
+  FooterSocialStyle,
   GivingImpactItem,
   PledgeCampaignCustomButton,
   PledgeCampaignGraphicStyle,
@@ -21,11 +23,16 @@ import type {
   SiteBlock,
   SiteBlockType,
   SiteButtonLinkItem,
+  SiteChurchInfo,
+  SiteFooterSocialConfig,
   SiteImageFocus,
   SiteSectionCta,
   SiteSectionCtaAlign,
   SiteSectionCtaStyle,
   SiteServiceTime,
+  SiteSocialLinks,
+  SocialCustomLinkItem,
+  SocialPlatformKey,
   YoutubeLiveLayout,
   YoutubeLiveOfflineBehavior,
 } from '../types/siteBuilder';
@@ -1694,4 +1701,312 @@ export function groupTimelineItemsByYear<
     }
   }
   return groups;
+}
+
+export interface SocialPlatformMeta {
+  key: SocialPlatformKey;
+  label: string;
+  shortLabel: string;
+  placeholder: string;
+  brandColor: string;
+  brandGradient: string;
+  defaultSubtitle: string;
+  group: 'primary' | 'more';
+}
+
+export const SOCIAL_PLATFORM_CATALOG: SocialPlatformMeta[] = [
+  {
+    key: 'facebook',
+    label: 'Facebook',
+    shortLabel: 'Facebook',
+    placeholder: 'https://facebook.com/yourchurch',
+    brandColor: '#1877F2',
+    brandGradient: 'linear-gradient(135deg, #1877F2 0%, #0C5DC7 100%)',
+    defaultSubtitle: 'Events, photos & community updates',
+    group: 'primary',
+  },
+  {
+    key: 'instagram',
+    label: 'Instagram',
+    shortLabel: 'Instagram',
+    placeholder: 'https://instagram.com/yourchurch',
+    brandColor: '#E1306C',
+    brandGradient: 'linear-gradient(135deg, #F58529 0%, #DD2A7B 50%, #8134AF 100%)',
+    defaultSubtitle: 'Sunday moments, reels & stories',
+    group: 'primary',
+  },
+  {
+    key: 'youtube',
+    label: 'YouTube',
+    shortLabel: 'YouTube',
+    placeholder: 'https://youtube.com/@yourchurch',
+    brandColor: '#FF0000',
+    brandGradient: 'linear-gradient(135deg, #FF0000 0%, #C80000 100%)',
+    defaultSubtitle: 'Sermons, livestreams & teaching',
+    group: 'primary',
+  },
+  {
+    key: 'x',
+    label: 'X (Twitter)',
+    shortLabel: 'X',
+    placeholder: 'https://x.com/yourchurch',
+    brandColor: '#111827',
+    brandGradient: 'linear-gradient(135deg, #1F2937 0%, #030712 100%)',
+    defaultSubtitle: 'Encouragement & quick updates',
+    group: 'primary',
+  },
+  {
+    key: 'tiktok',
+    label: 'TikTok',
+    shortLabel: 'TikTok',
+    placeholder: 'https://tiktok.com/@yourchurch',
+    brandColor: '#111827',
+    brandGradient: 'linear-gradient(135deg, #18181B 0%, #09090B 60%, #1E293B 100%)',
+    defaultSubtitle: 'Short clips & sermon highlights',
+    group: 'primary',
+  },
+  {
+    key: 'podcast',
+    label: 'Podcast / RSS',
+    shortLabel: 'Podcast',
+    placeholder: 'https://yourchurch.org/podcast',
+    brandColor: '#7C3AED',
+    brandGradient: 'linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%)',
+    defaultSubtitle: 'Listen to weekly messages anywhere',
+    group: 'primary',
+  },
+  {
+    key: 'threads',
+    label: 'Threads',
+    shortLabel: 'Threads',
+    placeholder: 'https://threads.net/@yourchurch',
+    brandColor: '#18181B',
+    brandGradient: 'linear-gradient(135deg, #27272A 0%, #09090B 100%)',
+    defaultSubtitle: 'Midweek reflections & conversation',
+    group: 'more',
+  },
+  {
+    key: 'vimeo',
+    label: 'Vimeo',
+    shortLabel: 'Vimeo',
+    placeholder: 'https://vimeo.com/yourchurch',
+    brandColor: '#1AB7EA',
+    brandGradient: 'linear-gradient(135deg, #1AB7EA 0%, #0E8AB8 100%)',
+    defaultSubtitle: 'Church stories, baptisms & videos',
+    group: 'more',
+  },
+  {
+    key: 'spotify',
+    label: 'Spotify',
+    shortLabel: 'Spotify',
+    placeholder: 'https://open.spotify.com/show/...',
+    brandColor: '#1DB954',
+    brandGradient: 'linear-gradient(135deg, #1ED760 0%, #15803D 100%)',
+    defaultSubtitle: 'Sermon audio & worship playlists',
+    group: 'more',
+  },
+  {
+    key: 'applePodcasts',
+    label: 'Apple Podcasts',
+    shortLabel: 'Apple Podcasts',
+    placeholder: 'https://podcasts.apple.com/...',
+    brandColor: '#9933CC',
+    brandGradient: 'linear-gradient(135deg, #B150E2 0%, #7E22CE 100%)',
+    defaultSubtitle: 'Subscribe on Apple Podcasts',
+    group: 'more',
+  },
+  {
+    key: 'linkedin',
+    label: 'LinkedIn',
+    shortLabel: 'LinkedIn',
+    placeholder: 'https://linkedin.com/company/yourchurch',
+    brandColor: '#0A66C2',
+    brandGradient: 'linear-gradient(135deg, #0A66C2 0%, #004182 100%)',
+    defaultSubtitle: 'Ministry careers & community partnerships',
+    group: 'more',
+  },
+  {
+    key: 'churchApp',
+    label: 'Church App',
+    shortLabel: 'Church App',
+    placeholder: 'https://yourchurch.churchcenter.com',
+    brandColor: '#0D9488',
+    brandGradient: 'linear-gradient(135deg, #14B8A6 0%, #0F766E 100%)',
+    defaultSubtitle: 'Events, groups & giving on your phone',
+    group: 'more',
+  },
+];
+
+export const SOCIAL_PLATFORM_MAP: Record<SocialPlatformKey, SocialPlatformMeta> =
+  SOCIAL_PLATFORM_CATALOG.reduce(
+    (acc, meta) => {
+      acc[meta.key] = meta;
+      return acc;
+    },
+    {} as Record<SocialPlatformKey, SocialPlatformMeta>
+  );
+
+export function getSocialPlatformMeta(
+  platform: string
+): Omit<SocialPlatformMeta, 'key'> & { key: SocialPlatformKey | 'website' } {
+  if (platform in SOCIAL_PLATFORM_MAP) {
+    return SOCIAL_PLATFORM_MAP[platform as SocialPlatformKey];
+  }
+  return {
+    key: 'website',
+    label: 'Website',
+    shortLabel: 'Link',
+    placeholder: 'https://...',
+    brandColor: '#4F46E5',
+    brandGradient: 'linear-gradient(135deg, #4F46E5 0%, #3730A3 100%)',
+    defaultSubtitle: 'Connect with us online',
+    group: 'more',
+  };
+}
+
+export function extractSocialHandle(platform: string, rawUrl?: string): string {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    const segs = parsed.pathname
+      .split('/')
+      .map(seg => seg.trim())
+      .filter(Boolean);
+    if (segs.length === 0) return parsed.hostname.replace(/^www\./i, '');
+    const first = segs[0];
+    if (first.startsWith('@')) return first;
+    if (
+      (platform === 'youtube' && (first === 'c' || first === 'user' || first === 'channel') && segs[1]) ||
+      (platform === 'linkedin' && (first === 'company' || first === 'in') && segs[1])
+    ) {
+      return first === 'channel' ? 'YouTube Channel' : `@${segs[1]}`;
+    }
+    if (platform === 'instagram' || platform === 'tiktok' || platform === 'x' || platform === 'threads') {
+      return `@${first.replace(/^@/, '')}`;
+    }
+    if (platform === 'facebook' || platform === 'vimeo') {
+      return `/${first}`;
+    }
+    return parsed.hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
+}
+
+export interface ResolvedSocialLink {
+  id: string;
+  platform: SocialPlatformKey | 'website';
+  label: string;
+  shortLabel: string;
+  url: string;
+  handle: string;
+  subtitle: string;
+  brandColor: string;
+  brandGradient: string;
+}
+
+export function resolveChurchSocialLinks(
+  churchInfo?: Pick<SiteChurchInfo, 'socialLinks' | 'youtubeChannelUrl'> | null
+): ResolvedSocialLink[] {
+  const sl: SiteSocialLinks = churchInfo?.socialLinks || {};
+  const results: ResolvedSocialLink[] = [];
+  for (const meta of SOCIAL_PLATFORM_CATALOG) {
+    let raw = typeof sl[meta.key] === 'string' ? String(sl[meta.key]).trim() : '';
+    if (!raw && meta.key === 'youtube' && typeof churchInfo?.youtubeChannelUrl === 'string') {
+      raw = churchInfo.youtubeChannelUrl.trim();
+    }
+    if (!raw || !/^https?:\/\//i.test(raw)) continue;
+    results.push({
+      id: `info_${meta.key}`,
+      platform: meta.key,
+      label: meta.label,
+      shortLabel: meta.shortLabel,
+      url: raw,
+      handle: extractSocialHandle(meta.key, raw),
+      subtitle: meta.defaultSubtitle,
+      brandColor: meta.brandColor,
+      brandGradient: meta.brandGradient,
+    });
+  }
+  return results;
+}
+
+export function resolveSocialLinksBlockItems(
+  blockData: Record<string, any> | undefined,
+  churchInfo?: Pick<SiteChurchInfo, 'socialLinks' | 'youtubeChannelUrl'> | null
+): ResolvedSocialLink[] {
+  const useChurchInfo = blockData?.useChurchInfo !== false;
+  const hiddenSet = new Set<string>(
+    Array.isArray(blockData?.hiddenPlatforms)
+      ? blockData.hiddenPlatforms.map((x: unknown) => String(x))
+      : []
+  );
+  const resolved: ResolvedSocialLink[] = [];
+  const seenUrls = new Set<string>();
+
+  if (useChurchInfo) {
+    for (const item of resolveChurchSocialLinks(churchInfo)) {
+      if (hiddenSet.has(item.platform)) continue;
+      seenUrls.add(item.url.toLowerCase());
+      resolved.push(item);
+    }
+  }
+
+  const customItems: SocialCustomLinkItem[] = Array.isArray(blockData?.customItems)
+    ? blockData.customItems
+    : [];
+  for (let i = 0; i < customItems.length; i++) {
+    const it = customItems[i];
+    if (!it || typeof it !== 'object') continue;
+    const rawUrl = typeof it.url === 'string' ? it.url.trim() : '';
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) continue;
+    if (seenUrls.has(rawUrl.toLowerCase())) continue;
+    seenUrls.add(rawUrl.toLowerCase());
+    const meta = getSocialPlatformMeta(String(it.platform || 'website'));
+    const label = typeof it.label === 'string' && it.label.trim() ? it.label.trim() : meta.label;
+    const handle =
+      typeof it.handle === 'string' && it.handle.trim()
+        ? it.handle.trim()
+        : extractSocialHandle(meta.key, rawUrl);
+    resolved.push({
+      id: it.id || `custom_${i + 1}`,
+      platform: meta.key,
+      label,
+      shortLabel: label,
+      url: rawUrl,
+      handle,
+      subtitle: handle || meta.defaultSubtitle,
+      brandColor: meta.brandColor,
+      brandGradient: meta.brandGradient,
+    });
+  }
+
+  return resolved;
+}
+
+export function resolveFooterSocialConfig(
+  raw?: Partial<SiteFooterSocialConfig> | null
+): SiteFooterSocialConfig {
+  const placement: FooterSocialPlacement =
+    raw?.placement === 'brand_column' ||
+    raw?.placement === 'dedicated_bar' ||
+    raw?.placement === 'bottom_bar'
+      ? raw.placement
+      : 'join_column';
+  const style: FooterSocialStyle =
+    raw?.style === 'brand_circles' ||
+    raw?.style === 'icons_rounded' ||
+    raw?.style === 'pills'
+      ? raw.style
+      : 'icons_circle';
+  return {
+    enabled: raw?.enabled !== false,
+    placement,
+    style,
+    heading:
+      typeof raw?.heading === 'string' && raw.heading.trim()
+        ? raw.heading.trim().slice(0, 60)
+        : 'Follow Us',
+  };
 }

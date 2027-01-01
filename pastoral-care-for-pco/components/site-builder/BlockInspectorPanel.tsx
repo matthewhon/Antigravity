@@ -31,6 +31,7 @@ import {
   HISTORY_TIMELINE_LAYOUTS,
   MINISTRIES_LIST_LAYOUTS,
   SERVICE_TIMES_MAP_LAYOUTS,
+  SOCIAL_LINKS_LAYOUTS,
   STAFF_GRID_LAYOUTS,
 } from '../../constants/siteThemes';
 import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
@@ -44,11 +45,14 @@ import {
   isCustomImageFocus,
   normalizeImageFocus,
   normalizeWidgetPhotoSize,
+  resolveChurchSocialLinks,
   resolveHeroPills,
   sanitizeYoutubeChannelInput,
+  SOCIAL_PLATFORM_CATALOG,
   supportsBlockBackgroundImage,
   supportsSectionCta,
 } from '../../shared/siteToolHelpers';
+import { SocialBrandIcon } from './SocialBrandIcons';
 import { ImagePositionEditor } from './ImagePositionEditor';
 import type {
   ButtonLinksAlign,
@@ -807,6 +811,8 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
               : block.type === 'staff_grid'
               ? 'Contact Our Team'
               : block.type === 'history_timeline'
+              ? 'Plan Your Visit'
+              : block.type === 'social_links'
               ? 'Plan Your Visit'
               : block.type === 'beliefs_accordion'
               ? 'Plan Your Visit'
@@ -6527,6 +6533,439 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                         />
                       </div>
                     </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Social Media & Follow Us Design Picker & Channel Controls */}
+        {block.type === 'social_links' && (() => {
+          const activeLayout =
+            block.data?.layout === 'pill_bar' ||
+            block.data?.layout === 'icon_circles' ||
+            block.data?.layout === 'split_spotlight' ||
+            block.data?.layout === 'brand_tiles' ||
+            block.data?.layout === 'compact_banner'
+              ? block.data.layout
+              : 'icon_cards';
+          const colsPref =
+            block.data?.columns === '2' || block.data?.columns === '3' || block.data?.columns === '4'
+              ? block.data.columns
+              : 'auto';
+          const align =
+            block.data?.align === 'left' || block.data?.align === 'right' ? block.data.align : 'center';
+          const size =
+            block.data?.size === 'sm' || block.data?.size === 'lg' ? block.data.size : 'md';
+          const useChurchInfo = block.data?.useChurchInfo !== false;
+          const useBrandColors = block.data?.useBrandColors !== false;
+          const showLabels = block.data?.showLabels !== false;
+          const showHandles = block.data?.showHandles !== false;
+          const hiddenPlatforms: string[] = Array.isArray(block.data?.hiddenPlatforms)
+            ? block.data.hiddenPlatforms
+            : [];
+          const customItems: any[] = Array.isArray(block.data?.customItems) ? block.data.customItems : [];
+          const infoSocialLinks = resolveChurchSocialLinks(churchInfo);
+
+          const isGridLayout = activeLayout === 'icon_cards' || activeLayout === 'brand_tiles';
+          const supportsAlign =
+            activeLayout === 'icon_cards' ||
+            activeLayout === 'pill_bar' ||
+            activeLayout === 'icon_circles' ||
+            activeLayout === 'brand_tiles';
+          const supportsSize =
+            activeLayout === 'icon_cards' ||
+            activeLayout === 'pill_bar' ||
+            activeLayout === 'icon_circles' ||
+            activeLayout === 'brand_tiles';
+
+          const renderSocialThumb = (layoutId: string) => {
+            if (layoutId === 'pill_bar') {
+              return (
+                <div className="flex items-center justify-center gap-1 h-8 px-1">
+                  <div className="h-3 w-7 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center px-0.5 gap-0.5">
+                    <div className="w-2 h-2 rounded-full bg-blue-500" />
+                    <div className="h-1 flex-1 bg-slate-400 rounded" />
+                  </div>
+                  <div className="h-3 w-7 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center px-0.5 gap-0.5">
+                    <div className="w-2 h-2 rounded-full bg-pink-500" />
+                    <div className="h-1 flex-1 bg-slate-400 rounded" />
+                  </div>
+                  <div className="h-3 w-7 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center px-0.5 gap-0.5">
+                    <div className="w-2 h-2 rounded-full bg-red-500" />
+                    <div className="h-1 flex-1 bg-slate-400 rounded" />
+                  </div>
+                </div>
+              );
+            }
+            if (layoutId === 'icon_circles') {
+              return (
+                <div className="flex items-center justify-center gap-1.5 h-8 px-1">
+                  <div className="w-4 h-4 rounded-full bg-blue-500/80" />
+                  <div className="w-4 h-4 rounded-full bg-pink-500/80" />
+                  <div className="w-4 h-4 rounded-full bg-red-500/80" />
+                  <div className="w-4 h-4 rounded-full bg-violet-500/80" />
+                </div>
+              );
+            }
+            if (layoutId === 'split_spotlight') {
+              return (
+                <div className="grid grid-cols-12 gap-1 h-8 items-center px-1">
+                  <div className="col-span-5 space-y-1">
+                    <div className="h-1.5 w-full bg-slate-400 rounded" />
+                    <div className="h-1 w-3/4 bg-slate-300 dark:bg-slate-600 rounded" />
+                  </div>
+                  <div className="col-span-7 grid grid-cols-2 gap-1">
+                    <div className="h-3 rounded bg-slate-200 dark:bg-slate-700" />
+                    <div className="h-3 rounded bg-slate-200 dark:bg-slate-700" />
+                    <div className="h-3 rounded bg-slate-200 dark:bg-slate-700" />
+                    <div className="h-3 rounded bg-slate-200 dark:bg-slate-700" />
+                  </div>
+                </div>
+              );
+            }
+            if (layoutId === 'brand_tiles') {
+              return (
+                <div className="grid grid-cols-3 gap-1 h-8 items-center px-1">
+                  <div className="h-6 rounded bg-blue-500/85" />
+                  <div className="h-6 rounded bg-pink-500/85" />
+                  <div className="h-6 rounded bg-red-500/85" />
+                </div>
+              );
+            }
+            if (layoutId === 'compact_banner') {
+              return (
+                <div className="h-8 px-1 flex items-center">
+                  <div className="w-full h-6 rounded bg-indigo-600/85 px-1.5 flex items-center justify-between">
+                    <div className="h-1.5 w-8 bg-white/80 rounded" />
+                    <div className="flex gap-0.5">
+                      <div className="w-2.5 h-2.5 rounded-full bg-white/40" />
+                      <div className="w-2.5 h-2.5 rounded-full bg-white/40" />
+                      <div className="w-2.5 h-2.5 rounded-full bg-white/40" />
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            // icon_cards
+            return (
+              <div className="grid grid-cols-2 gap-1 h-8 items-center px-1">
+                <div className="h-6 rounded bg-slate-200 dark:bg-slate-700 flex items-center gap-1 px-1">
+                  <div className="w-3 h-3 rounded bg-blue-500/80 shrink-0" />
+                  <div className="h-1 flex-1 bg-slate-400 rounded" />
+                </div>
+                <div className="h-6 rounded bg-slate-200 dark:bg-slate-700 flex items-center gap-1 px-1">
+                  <div className="w-3 h-3 rounded bg-pink-500/80 shrink-0" />
+                  <div className="h-1 flex-1 bg-slate-400 rounded" />
+                </div>
+              </div>
+            );
+          };
+
+          const togglePlatformHidden = (key: string) => {
+            const exists = hiddenPlatforms.includes(key);
+            const next = exists
+              ? hiddenPlatforms.filter(k => k !== key)
+              : [...hiddenPlatforms, key];
+            updateData('hiddenPlatforms', next);
+          };
+
+          return (
+            <div className="space-y-4">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className={labelCls}>Social Layout</label>
+                  <span className="text-[10px] font-semibold text-slate-400">6 designs</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SOCIAL_LINKS_LAYOUTS.map(opt => {
+                    const selected = activeLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('layout', opt.id)}
+                        className={`text-left p-2 rounded-lg border transition flex flex-col gap-1.5 ${
+                          selected
+                            ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 ring-1 ring-indigo-500'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="w-full rounded bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+                          {renderSocialThumb(opt.id)}
+                        </div>
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight">
+                            {opt.label}
+                          </div>
+                          <div className="text-[9.5px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                            {opt.description}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {isGridLayout && (
+                  <div>
+                    <label className={labelCls}>Desktop Columns</label>
+                    <div className="grid grid-cols-4 gap-1 mt-1">
+                      {(['auto', '2', '3', '4'] as const).map(c => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => updateData('columns', c)}
+                          className={`py-1 text-[11px] font-bold rounded-md border transition ${
+                            colsPref === c
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {c === 'auto' ? 'Auto' : `${c} Col`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {supportsAlign && (
+                  <div>
+                    <label className={labelCls}>Alignment</label>
+                    <div className="grid grid-cols-3 gap-1 mt-1">
+                      {(['left', 'center', 'right'] as const).map(a => (
+                        <button
+                          key={a}
+                          type="button"
+                          onClick={() => updateData('align', a)}
+                          className={`py-1 text-[11px] font-bold capitalize rounded-md border transition ${
+                            align === a
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {a}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {supportsSize && (
+                  <div>
+                    <label className={labelCls}>Icon &amp; Button Size</label>
+                    <div className="grid grid-cols-3 gap-1 mt-1">
+                      {(
+                        [
+                          { id: 'sm', label: 'Compact' },
+                          { id: 'md', label: 'Medium' },
+                          { id: 'lg', label: 'Large' },
+                        ] as const
+                      ).map(sz => (
+                        <button
+                          key={sz.id}
+                          type="button"
+                          onClick={() => updateData('size', sz.id)}
+                          className={`py-1 text-[11px] font-bold rounded-md border transition ${
+                            size === sz.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {sz.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5 pt-1 border-t border-slate-200/80 dark:border-slate-700/80">
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <span>Use Platform Brand Colors</span>
+                    <input
+                      type="checkbox"
+                      checked={useBrandColors}
+                      onChange={e => updateData('useBrandColors', e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <span>Show Platform Names</span>
+                    <input
+                      type="checkbox"
+                      checked={showLabels}
+                      onChange={e => updateData('showLabels', e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </label>
+                  {activeLayout !== 'icon_circles' && activeLayout !== 'compact_banner' && (
+                    <label className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <span>Show Handles / Captions</span>
+                      <input
+                        type="checkbox"
+                        checked={showHandles}
+                        onChange={e => updateData('showHandles', e.target.checked)}
+                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+
+              {/* Synced Church Info Links */}
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <label className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer">
+                  <span>Sync Links from Info Tab</span>
+                  <input
+                    type="checkbox"
+                    checked={useChurchInfo}
+                    onChange={e => updateData('useChurchInfo', e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                </label>
+
+                {useChurchInfo && (
+                  infoSocialLinks.length === 0 ? (
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      No social URLs saved yet. Add them in the left <strong>Info → Social Media Links</strong> panel to automatically populate this widget and your site footer.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                        Choose which Info channels appear in this block:
+                      </p>
+                      {infoSocialLinks.map(item => {
+                        const visible = !hiddenPlatforms.includes(item.platform);
+                        return (
+                          <label
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-5 h-5 rounded-full inline-flex items-center justify-center text-white shrink-0"
+                                style={{ background: item.brandGradient }}
+                              >
+                                <SocialBrandIcon platform={item.platform} size={11} />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                                  {item.label}
+                                </div>
+                                {item.handle && (
+                                  <div className="text-[9.5px] text-slate-400 truncate">
+                                    {item.handle}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={visible}
+                              onChange={() => togglePlatformHidden(item.platform)}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )
+                )}
+              </div>
+
+              {/* Optional Custom / Additional Social Links */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className={labelCls}>Custom Links ({customItems.length})</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateData('customItems', [
+                        ...customItems,
+                        {
+                          id: `soc_${Date.now()}`,
+                          platform: 'instagram',
+                          label: 'Youth Instagram',
+                          url: '',
+                          handle: '',
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+                  >
+                    <Plus size={12} /> Add Custom Link
+                  </button>
+                </div>
+                {customItems.map((it: any, idx: number) => (
+                  <div
+                    key={it.id || idx}
+                    className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={it.platform || 'website'}
+                        onChange={e => {
+                          const next = [...customItems];
+                          next[idx] = { ...it, platform: e.target.value };
+                          updateData('customItems', next);
+                        }}
+                        className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      >
+                        {SOCIAL_PLATFORM_CATALOG.map(p => (
+                          <option key={p.key} value={p.key}>
+                            {p.label}
+                          </option>
+                        ))}
+                        <option value="website">Custom / Website</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={it.label || ''}
+                        onChange={e => {
+                          const next = [...customItems];
+                          next[idx] = { ...it, label: e.target.value };
+                          updateData('customItems', next);
+                        }}
+                        placeholder="Label"
+                        className={inputCls}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateData(
+                            'customItems',
+                            customItems.filter((_: any, i: number) => i !== idx)
+                          )
+                        }
+                        className="p-1 text-slate-400 hover:text-red-500"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                    <input
+                      type="url"
+                      value={it.url || ''}
+                      onChange={e => {
+                        const next = [...customItems];
+                        next[idx] = { ...it, url: e.target.value };
+                        updateData('customItems', next);
+                      }}
+                      placeholder="https://..."
+                      className={inputCls}
+                    />
+                    <input
+                      type="text"
+                      value={it.handle || ''}
+                      onChange={e => {
+                        const next = [...customItems];
+                        next[idx] = { ...it, handle: e.target.value };
+                        updateData('customItems', next);
+                      }}
+                      placeholder="Handle or caption (optional, e.g. @yourchurch)"
+                      className={inputCls}
+                    />
                   </div>
                 ))}
               </div>

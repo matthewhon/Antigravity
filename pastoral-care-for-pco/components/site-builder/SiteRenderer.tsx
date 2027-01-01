@@ -17,11 +17,14 @@ import {
   getBlockBackgroundConfig,
   getBlockSectionContrastVars,
   isAnnouncementBarActive,
+  resolveChurchSocialLinks,
+  resolveFooterSocialConfig,
 } from '../../shared/siteToolHelpers';
 import type { SitePublishedSnapshot, SiteThemeId } from '../../types/siteBuilder';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { SiteBlockRenderer } from './SiteBlockRenderer';
 import { SiteHeader } from './SiteHeader';
+import { FooterSocialLinksRow } from './SocialBrandIcons';
 import { NativeFormBlock } from './NativeToolBlocks';
 
 interface SiteRendererProps {
@@ -336,6 +339,11 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
       </div>
 
       {/* ── Footer ──────────────────────────────────────────────────── */}
+      {(() => {
+        const footerSocialLinks = resolveChurchSocialLinks(snapshot.churchInfo);
+        const footerSocialCfg = resolveFooterSocialConfig(snapshot.footerSocial);
+        const showFooterSocial = footerSocialCfg.enabled && footerSocialLinks.length > 0;
+        return (
       <footer
         className="mt-auto py-12 @site-sm/site:py-14 px-4 @site-sm/site:px-6"
         style={{
@@ -346,6 +354,22 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
             : 'calc(3rem + env(safe-area-inset-bottom, 0px))',
         }}
       >
+        {showFooterSocial && footerSocialCfg.placement === 'dedicated_bar' && (
+          <div className="max-w-6xl mx-auto pb-8 mb-8 border-b border-white/10 flex flex-col @site-sm/site:flex-row items-center justify-between gap-4">
+            <div className="text-center @site-sm/site:text-left">
+              <span className="text-xs font-bold uppercase tracking-widest opacity-65 block">
+                {footerSocialCfg.heading || 'Follow Us'}
+              </span>
+              <span
+                className="text-lg font-bold"
+                style={{ fontFamily: 'var(--site-font-heading)' }}
+              >
+                Stay connected with {snapshot.brand.churchName}
+              </span>
+            </div>
+            <FooterSocialLinksRow links={footerSocialLinks} styleMode={footerSocialCfg.style} />
+          </div>
+        )}
         <div className="max-w-6xl mx-auto grid @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-8 @site-sm/site:gap-10">
           <div className="space-y-3">
             {snapshot.brand.logoUrl ? (
@@ -373,6 +397,13 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                 <Phone size={14} className="shrink-0" />
                 <span>{snapshot.churchInfo.phone}</span>
               </p>
+            )}
+            {showFooterSocial && footerSocialCfg.placement === 'brand_column' && (
+              <FooterSocialLinksRow
+                links={footerSocialLinks}
+                styleMode={footerSocialCfg.style}
+                className="pt-2"
+              />
             )}
           </div>
 
@@ -409,48 +440,29 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                 </li>
               ))}
             </ul>
-            <div className="flex items-center gap-3 mt-5">
-              {snapshot.churchInfo.socialLinks?.facebook && (
-                <a
-                  href={snapshot.churchInfo.socialLinks.facebook}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 transition"
-                >
-                  Facebook
-                </a>
-              )}
-              {snapshot.churchInfo.socialLinks?.instagram && (
-                <a
-                  href={snapshot.churchInfo.socialLinks.instagram}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 transition"
-                >
-                  Instagram
-                </a>
-              )}
-              {snapshot.churchInfo.socialLinks?.youtube && (
-                <a
-                  href={snapshot.churchInfo.socialLinks.youtube}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 transition"
-                >
-                  YouTube
-                </a>
-              )}
-            </div>
+            {showFooterSocial && footerSocialCfg.placement === 'join_column' && (
+              <FooterSocialLinksRow
+                links={footerSocialLinks}
+                styleMode={footerSocialCfg.style}
+                className="mt-5"
+              />
+            )}
           </div>
         </div>
 
-        <div className="max-w-6xl mx-auto mt-10 pt-6 border-t border-white/10 flex flex-col @site-sm/site:flex-row items-center justify-between gap-3 text-xs opacity-65">
+        <div className="max-w-6xl mx-auto mt-10 pt-6 border-t border-white/10 flex flex-col @site-sm/site:flex-row items-center justify-between gap-3 text-xs opacity-75">
           <span>
             © {new Date().getFullYear()} {snapshot.brand.churchName}. All rights reserved.
           </span>
-          <span>Powered by Barnabas Church Studio</span>
+          {showFooterSocial && footerSocialCfg.placement === 'bottom_bar' ? (
+            <FooterSocialLinksRow links={footerSocialLinks} styleMode={footerSocialCfg.style} />
+          ) : (
+            <span className="opacity-85">Powered by Barnabas Church Studio</span>
+          )}
         </div>
       </footer>
+        );
+      })()}
       </div>
 
       {/* ── Floating "Welcome Mat" / Plan a Visit Widget (kept outside @container so position:fixed stays viewport-anchored) ── */}

@@ -37,8 +37,11 @@ import {
   normalizeWidgetPhotoSize,
   resolveHeroPills,
   resolveRatioScaledPhotoHeight,
+  resolveSocialLinksBlockItems,
+  SOCIAL_PLATFORM_CATALOG,
   sortTimelineItems,
 } from '../../shared/siteToolHelpers';
+import { SocialBrandIcon } from './SocialBrandIcons';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { BlockAmbientVideoLayer, BlockPlayableVideoPlayer, BlockVideoModal } from './BlockVideoMedia';
 import { CanvasPhotoDragOverlay } from './ImagePositionEditor';
@@ -5256,6 +5259,472 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               })}
             </div>
           </div>
+        </div>
+      );
+    }
+
+    case 'social_links': {
+      const socialLayout: string =
+        block.data?.layout === 'pill_bar' ||
+        block.data?.layout === 'icon_circles' ||
+        block.data?.layout === 'split_spotlight' ||
+        block.data?.layout === 'brand_tiles' ||
+        block.data?.layout === 'compact_banner'
+          ? block.data.layout
+          : 'icon_cards';
+      const colsPref: string =
+        block.data?.columns === '2' || block.data?.columns === '3' || block.data?.columns === '4'
+          ? block.data.columns
+          : 'auto';
+      const align: string =
+        block.data?.align === 'left' || block.data?.align === 'right' ? block.data.align : 'center';
+      const size: string =
+        block.data?.size === 'sm' || block.data?.size === 'lg' ? block.data.size : 'md';
+      const useBrandColors = block.data?.useBrandColors !== false;
+      const showLabels = block.data?.showLabels !== false;
+      const showHandles = block.data?.showHandles !== false;
+
+      const resolvedLinks = resolveSocialLinksBlockItems(block.data, churchInfo);
+      const isPlaceholder = resolvedLinks.length === 0;
+      const links = isPlaceholder
+        ? editable
+          ? SOCIAL_PLATFORM_CATALOG.slice(0, 4).map(m => ({
+              id: `demo_${m.key}`,
+              platform: m.key,
+              label: m.label,
+              shortLabel: m.shortLabel,
+              url: '#',
+              handle: '@yourchurch',
+              subtitle: m.defaultSubtitle,
+              brandColor: m.brandColor,
+              brandGradient: m.brandGradient,
+            }))
+          : []
+        : resolvedLinks;
+
+      if (links.length === 0) return null;
+
+      const alignTextCls =
+        align === 'left'
+          ? 'text-left'
+          : align === 'right'
+          ? 'text-right ml-auto'
+          : 'text-center mx-auto';
+      const alignFlexCls =
+        align === 'left'
+          ? 'justify-start'
+          : align === 'right'
+          ? 'justify-end'
+          : 'justify-center';
+
+      const getSocialColsClass = (count: number) => {
+        if (colsPref === '2') return 'grid grid-cols-1 @site-sm/site:grid-cols-2 gap-4';
+        if (colsPref === '3') return 'grid grid-cols-1 @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-4';
+        if (colsPref === '4') return 'grid grid-cols-1 @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-4';
+        if (count <= 1) return 'grid grid-cols-1 max-w-md mx-auto gap-4';
+        if (count === 2) return 'grid grid-cols-1 @site-sm/site:grid-cols-2 max-w-3xl mx-auto gap-4';
+        if (count === 4) return 'grid grid-cols-1 @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-4 gap-4';
+        return 'grid grid-cols-1 @site-sm/site:grid-cols-2 @site-lg/site:grid-cols-3 gap-4';
+      };
+
+      const socialHeader = (
+        <div className={`max-w-2xl mb-8 ${alignTextCls}`}>
+          <EditableText
+            editable={editable}
+            value={block.eyebrow}
+            placeholder="STAY CONNECTED"
+            as="p"
+            className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
+            style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+            onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+          />
+          <EditableText
+            editable={editable}
+            value={block.heading}
+            placeholder="Follow Us Online"
+            as="h2"
+            className="text-3xl @site-sm/site:text-4xl font-bold"
+            style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+            onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+          />
+          {(editable || block.subheading) && (
+            <EditableText
+              editable={editable}
+              value={block.subheading}
+              placeholder="Watch sermons, see Sunday moments, and stay up to date all week long."
+              as="p"
+              className="text-sm @site-sm/site:text-base mt-2 leading-relaxed"
+              style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+            />
+          )}
+        </div>
+      );
+
+      const placeholderHint =
+        isPlaceholder && editable ? (
+          <p
+            className="text-[11px] font-medium text-center mt-5 opacity-75"
+            style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+          >
+            Preview sample — add your church’s real URLs in <strong>Info → Social Media Links</strong> (or add custom links in the Inspector).
+          </p>
+        ) : null;
+
+      // 2. Follow Pills Bar
+      if (socialLayout === 'pill_bar') {
+        const padCls =
+          size === 'sm' ? 'px-3.5 py-2 text-xs' : size === 'lg' ? 'px-5 py-3 text-base' : 'px-4 py-2.5 text-sm';
+        const iconPx = size === 'sm' ? 14 : size === 'lg' ? 18 : 16;
+        return (
+          <div>
+            {socialHeader}
+            <div className={`flex flex-wrap items-center gap-3 ${alignFlexCls} ${isPlaceholder ? 'opacity-70' : ''}`}>
+              {links.map(item => (
+                <a
+                  key={item.id}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={e => {
+                    if (editable || isPlaceholder) e.preventDefault();
+                  }}
+                  className={`inline-flex items-center gap-2.5 rounded-full border font-bold shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${padCls}`}
+                  style={{
+                    background: 'var(--site-surface)',
+                    borderColor: 'var(--site-border)',
+                    color: 'var(--site-text)',
+                  }}
+                >
+                  <span
+                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-white shrink-0"
+                    style={{
+                      background: useBrandColors ? item.brandGradient : 'var(--site-primary)',
+                    }}
+                  >
+                    <SocialBrandIcon platform={item.platform} size={iconPx} />
+                  </span>
+                  {showLabels && <span>{item.label}</span>}
+                  {showHandles && item.handle && (
+                    <span className="text-xs font-normal opacity-65 hidden @site-sm/site:inline">
+                      {item.handle}
+                    </span>
+                  )}
+                </a>
+              ))}
+            </div>
+            {placeholderHint}
+          </div>
+        );
+      }
+
+      // 3. Minimal Icon Strip
+      if (socialLayout === 'icon_circles') {
+        const circlePx = size === 'sm' ? 46 : size === 'lg' ? 64 : 54;
+        const iconPx = size === 'sm' ? 18 : size === 'lg' ? 26 : 22;
+        return (
+          <div>
+            {socialHeader}
+            <div className={`flex flex-wrap items-start gap-5 @site-sm/site:gap-6 ${alignFlexCls} ${isPlaceholder ? 'opacity-70' : ''}`}>
+              {links.map(item => (
+                <a
+                  key={item.id}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={item.label}
+                  onClick={e => {
+                    if (editable || isPlaceholder) e.preventDefault();
+                  }}
+                  className="group inline-flex flex-col items-center gap-2 text-center"
+                >
+                  <span
+                    className="rounded-full inline-flex items-center justify-center shadow-sm transition group-hover:-translate-y-1 group-hover:shadow-md"
+                    style={{
+                      width: `${circlePx}px`,
+                      height: `${circlePx}px`,
+                      ...(useBrandColors
+                        ? { background: item.brandGradient, color: '#ffffff' }
+                        : {
+                            background: 'var(--site-surface)',
+                            border: '1px solid var(--site-border)',
+                            color: isDarkCardSurface ? 'var(--site-accent)' : 'var(--site-primary)',
+                          }),
+                    }}
+                  >
+                    <SocialBrandIcon platform={item.platform} size={iconPx} />
+                  </span>
+                  {showLabels && (
+                    <span
+                      className="text-xs font-bold"
+                      style={{ color: 'var(--site-section-fg, inherit)' }}
+                    >
+                      {item.shortLabel}
+                    </span>
+                  )}
+                </a>
+              ))}
+            </div>
+            {placeholderHint}
+          </div>
+        );
+      }
+
+      // 4. Connect Spotlight (2-column editorial split)
+      if (socialLayout === 'split_spotlight') {
+        return (
+          <div>
+            <div className="grid grid-cols-1 @site-md/site:grid-cols-12 gap-8 items-center">
+              <div className="@site-md/site:col-span-5">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow}
+                  placeholder="STAY CONNECTED"
+                  as="p"
+                  className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
+                  style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.heading}
+                  placeholder="Follow Us Online"
+                  as="h2"
+                  className="text-3xl @site-sm/site:text-4xl font-bold leading-tight"
+                  style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+                  onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                />
+                {(editable || block.subheading) && (
+                  <EditableText
+                    editable={editable}
+                    value={block.subheading}
+                    placeholder="Watch sermons, see Sunday moments, and stay up to date all week long."
+                    as="p"
+                    className="text-sm @site-sm/site:text-base mt-3 leading-relaxed"
+                    style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                    onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                  />
+                )}
+              </div>
+              <div
+                className={`@site-md/site:col-span-7 grid grid-cols-1 @site-sm/site:grid-cols-2 gap-3.5 ${
+                  isPlaceholder ? 'opacity-70' : ''
+                }`}
+              >
+                {links.map(item => (
+                  <a
+                    key={item.id}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={e => {
+                      if (editable || isPlaceholder) e.preventDefault();
+                    }}
+                    className="group p-4 border shadow-xs flex items-center gap-3.5 transition hover:-translate-y-0.5 hover:shadow-md"
+                    style={cardStyle}
+                  >
+                    <span
+                      className="w-11 h-11 rounded-xl inline-flex items-center justify-center text-white shrink-0 shadow-xs"
+                      style={{
+                        background: useBrandColors ? item.brandGradient : 'var(--site-primary)',
+                      }}
+                    >
+                      <SocialBrandIcon platform={item.platform} size={20} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-sm leading-tight truncate">{item.label}</div>
+                      {showHandles && (
+                        <div className="text-xs truncate mt-0.5" style={{ color: cardMutedColor }}>
+                          {item.handle || item.subtitle}
+                        </div>
+                      )}
+                    </div>
+                    <ExternalLink size={14} className="opacity-45 group-hover:opacity-100 shrink-0 transition" />
+                  </a>
+                ))}
+              </div>
+            </div>
+            {placeholderHint}
+          </div>
+        );
+      }
+
+      // 5. Bold Brand Tiles (vibrant full-color platform cards)
+      if (socialLayout === 'brand_tiles') {
+        const iconPx = size === 'sm' ? 22 : size === 'lg' ? 30 : 26;
+        return (
+          <div>
+            {socialHeader}
+            <div className={`${getSocialColsClass(links.length)} ${isPlaceholder ? 'opacity-70' : ''}`}>
+              {links.map(item => (
+                <a
+                  key={item.id}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={e => {
+                    if (editable || isPlaceholder) e.preventDefault();
+                  }}
+                  className="group p-6 text-white shadow-sm flex flex-col justify-between gap-5 transition hover:-translate-y-1 hover:shadow-lg"
+                  style={{
+                    background: useBrandColors ? item.brandGradient : 'var(--site-primary)',
+                    borderRadius: 'var(--site-radius-card)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="w-12 h-12 rounded-2xl bg-white/18 backdrop-blur-xs inline-flex items-center justify-center">
+                      <SocialBrandIcon platform={item.platform} size={iconPx} />
+                    </span>
+                    <span className="w-8 h-8 rounded-full bg-white/15 inline-flex items-center justify-center group-hover:bg-white/25 transition">
+                      <ExternalLink size={14} />
+                    </span>
+                  </div>
+                  <div>
+                    {showLabels && (
+                      <div className="font-bold text-lg leading-snug" style={headingStyle}>
+                        {item.label}
+                      </div>
+                    )}
+                    {showHandles && (
+                      <div className="text-xs text-white/80 mt-1 truncate">
+                        {item.handle || item.subtitle}
+                      </div>
+                    )}
+                  </div>
+                </a>
+              ))}
+            </div>
+            {placeholderHint}
+          </div>
+        );
+      }
+
+      // 6. Compact Follow Banner (high-contrast horizontal strip)
+      if (socialLayout === 'compact_banner') {
+        const isSectionAccent = block.variant === 'accent';
+        const bannerBg = isSectionAccent ? 'var(--site-footer-bg, #0f172a)' : 'var(--site-primary)';
+        const bannerFg = isSectionAccent ? 'var(--site-footer-fg, #ffffff)' : 'var(--site-primary-fg, #ffffff)';
+        return (
+          <div>
+            <div
+              className={`p-7 @site-sm/site:p-9 shadow-md flex flex-col @site-md/site:flex-row items-center justify-between gap-6 ${
+                isPlaceholder ? 'opacity-80' : ''
+              }`}
+              style={{
+                background: bannerBg,
+                color: bannerFg,
+                borderRadius: 'var(--site-radius-card)',
+              }}
+            >
+              <div className="text-center @site-md/site:text-left max-w-xl">
+                <EditableText
+                  editable={editable}
+                  value={block.eyebrow}
+                  placeholder="STAY CONNECTED"
+                  as="p"
+                  className="text-[11px] font-bold uppercase tracking-[0.16em] opacity-80 mb-1.5"
+                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                />
+                <EditableText
+                  editable={editable}
+                  value={block.heading}
+                  placeholder="Follow Us Online"
+                  as="h2"
+                  className="text-2xl @site-sm/site:text-3xl font-bold leading-tight"
+                  style={headingStyle}
+                  onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                />
+                {(editable || block.subheading) && (
+                  <EditableText
+                    editable={editable}
+                    value={block.subheading}
+                    placeholder="Watch sermons, see Sunday moments, and stay up to date all week long."
+                    as="p"
+                    className="text-sm opacity-85 mt-1.5"
+                    onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-center @site-md/site:justify-end gap-2.5">
+                {links.map(item => (
+                  <a
+                    key={item.id}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={item.label}
+                    onClick={e => {
+                      if (editable || isPlaceholder) e.preventDefault();
+                    }}
+                    className={`inline-flex items-center justify-center gap-2 font-bold text-xs transition hover:scale-105 ${
+                      showLabels ? 'px-4 py-2.5 rounded-full' : 'w-11 h-11 rounded-full'
+                    }`}
+                    style={
+                      useBrandColors
+                        ? { background: item.brandGradient, color: '#ffffff' }
+                        : { background: 'rgba(255,255,255,0.16)', color: bannerFg }
+                    }
+                  >
+                    <SocialBrandIcon platform={item.platform} size={17} />
+                    {showLabels && <span>{item.shortLabel}</span>}
+                  </a>
+                ))}
+              </div>
+            </div>
+            {placeholderHint}
+          </div>
+        );
+      }
+
+      // 1. Default: Social Cards Grid (`icon_cards`)
+      const iconBoxPx = size === 'sm' ? 40 : size === 'lg' ? 52 : 46;
+      const iconPx = size === 'sm' ? 18 : size === 'lg' ? 24 : 21;
+      return (
+        <div>
+          {socialHeader}
+          <div className={`${getSocialColsClass(links.length)} ${isPlaceholder ? 'opacity-70' : ''}`}>
+            {links.map(item => (
+              <a
+                key={item.id}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={e => {
+                  if (editable || isPlaceholder) e.preventDefault();
+                }}
+                className="group p-5 border shadow-xs flex items-center gap-4 transition hover:-translate-y-0.5 hover:shadow-md"
+                style={cardStyle}
+              >
+                <span
+                  className="rounded-xl inline-flex items-center justify-center text-white shrink-0 shadow-xs"
+                  style={{
+                    width: `${iconBoxPx}px`,
+                    height: `${iconBoxPx}px`,
+                    background: useBrandColors ? item.brandGradient : 'var(--site-primary)',
+                  }}
+                >
+                  <SocialBrandIcon platform={item.platform} size={iconPx} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  {showLabels && (
+                    <div className="font-bold text-base leading-snug truncate" style={headingStyle}>
+                      {item.label}
+                    </div>
+                  )}
+                  {showHandles && (
+                    <div className="text-xs truncate mt-0.5" style={{ color: cardMutedColor }}>
+                      {item.handle || item.subtitle}
+                    </div>
+                  )}
+                </div>
+                <ArrowRight
+                  size={16}
+                  className="opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition"
+                />
+              </a>
+            ))}
+          </div>
+          {placeholderHint}
         </div>
       );
     }

@@ -32,6 +32,7 @@ export type ContentBlockType =
   | 'ministries_grid'
   | 'staff_grid'
   | 'history_timeline'
+  | 'social_links'
   | 'beliefs_accordion'
   | 'next_steps'
   | 'cta_banner'
@@ -131,6 +132,59 @@ export interface HistoryTimelineItem {
   videoUrl?: string;
   ctaLabel?: string;
   ctaHref?: string;
+}
+
+export type SocialPlatformKey =
+  | 'facebook'
+  | 'instagram'
+  | 'youtube'
+  | 'x'
+  | 'tiktok'
+  | 'threads'
+  | 'vimeo'
+  | 'podcast'
+  | 'spotify'
+  | 'applePodcasts'
+  | 'linkedin'
+  | 'churchApp';
+
+export type SocialLinksLayout =
+  | 'icon_cards'
+  | 'pill_bar'
+  | 'icon_circles'
+  | 'split_spotlight'
+  | 'brand_tiles'
+  | 'compact_banner';
+
+export type SocialLinksColumns = 'auto' | '2' | '3' | '4';
+export type SocialLinksAlign = 'left' | 'center' | 'right';
+export type SocialLinksSize = 'sm' | 'md' | 'lg';
+
+export interface SocialCustomLinkItem {
+  id: string;
+  platform: SocialPlatformKey | 'website';
+  label: string;
+  url: string;
+  handle?: string;
+}
+
+export type FooterSocialPlacement =
+  | 'join_column'
+  | 'brand_column'
+  | 'dedicated_bar'
+  | 'bottom_bar';
+
+export type FooterSocialStyle =
+  | 'icons_circle'
+  | 'brand_circles'
+  | 'icons_rounded'
+  | 'pills';
+
+export interface SiteFooterSocialConfig {
+  enabled: boolean;
+  placement: FooterSocialPlacement;
+  style: FooterSocialStyle;
+  heading?: string;
 }
 
 export interface SiteCta {
@@ -334,8 +388,15 @@ export interface SiteSocialLinks {
   facebook?: string;
   instagram?: string;
   youtube?: string;
-  podcast?: string;
+  x?: string;
   tiktok?: string;
+  threads?: string;
+  vimeo?: string;
+  podcast?: string;
+  spotify?: string;
+  applePodcasts?: string;
+  linkedin?: string;
+  churchApp?: string;
 }
 
 export interface SiteChurchInfo {
@@ -497,6 +558,7 @@ export interface ChurchSiteConfig {
   headerTopBar?: SiteHeaderTopBar;
   customNavigationManaged?: boolean;
   footerColumns?: SiteFooterColumn[];
+  footerSocial?: SiteFooterSocialConfig;
   floatingWidget: SiteFloatingWidget;
   announcementBar?: SiteAnnouncementBar;
   customCode?: SiteCustomCode;
@@ -545,6 +607,7 @@ export interface SitePublishedSnapshot {
   hideHeaderCta?: boolean;
   headerTopBar?: SiteHeaderTopBar;
   footerColumns?: SiteFooterColumn[];
+  footerSocial?: SiteFooterSocialConfig;
   floatingWidget: SiteFloatingWidget;
   announcementBar?: SiteAnnouncementBar;
   customCode?: SiteCustomCode;

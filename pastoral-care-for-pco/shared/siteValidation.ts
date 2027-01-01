@@ -6,11 +6,13 @@ import {
   extractTimelineYoutubeId,
   normalizeButtonLinksBlockData,
   normalizeImageFocus,
+  resolveFooterSocialConfig,
   sanitizeHeroPills,
   sanitizePledgeActionHref,
   sanitizePledgeCustomButtons,
   sanitizeSectionCtaDraft,
   sanitizeSectionCtaHref,
+  SOCIAL_PLATFORM_CATALOG,
 } from './siteToolHelpers';
 import type {
   ExtractedCustomEmbed,
@@ -32,11 +34,18 @@ import type {
   SiteChurchInfo,
   SiteColorOverrides,
   SiteCustomCode,
+  SiteFooterSocialConfig,
   SiteHeaderTopBar,
   SiteImageFocus,
   SiteServiceTime,
+  SiteSocialLinks,
   SiteThemeId,
   SiteYoutubeSettings,
+  SocialLinksAlign,
+  SocialLinksColumns,
+  SocialLinksLayout,
+  SocialLinksSize,
+  SocialPlatformKey,
   StaffGridColumns,
   StaffGridLayout,
   StaffImageRatio,
@@ -72,6 +81,7 @@ const VALID_BLOCK_TYPES = new Set<SiteBlockType>([
   'ministries_grid',
   'staff_grid',
   'history_timeline',
+  'social_links',
   'beliefs_accordion',
   'next_steps',
   'cta_banner',
@@ -759,8 +769,15 @@ export function validateExtractedSitePayload(
       facebook: cleanUrl(socialRaw.facebook),
       instagram: cleanUrl(socialRaw.instagram),
       youtube: cleanUrl(socialRaw.youtube),
-      podcast: cleanUrl(socialRaw.podcast) || podcast?.rssFeedUrl || podcast?.applePodcastsUrl || podcast?.spotifyUrl,
+      x: cleanUrl(socialRaw.x || socialRaw.twitter),
       tiktok: cleanUrl(socialRaw.tiktok),
+      threads: cleanUrl(socialRaw.threads),
+      vimeo: cleanUrl(socialRaw.vimeo),
+      podcast: cleanUrl(socialRaw.podcast) || podcast?.rssFeedUrl || podcast?.applePodcastsUrl || podcast?.spotifyUrl,
+      spotify: cleanUrl(socialRaw.spotify) || podcast?.spotifyUrl,
+      applePodcasts: cleanUrl(socialRaw.applePodcasts) || podcast?.applePodcastsUrl,
+      linkedin: cleanUrl(socialRaw.linkedin),
+      churchApp: cleanUrl(socialRaw.churchApp),
     },
     givingUrl: cleanUrl(safeObj.givingUrl),
     youtubeChannelUrl: cleanUrl(safeObj.youtubeChannelUrl || socialRaw.youtube),
@@ -1265,6 +1282,115 @@ export function normalizeHistoryTimelineData(raw: any): Record<string, any> {
   };
 }
 
+export const VALID_SOCIAL_LINKS_LAYOUTS = new Set<SocialLinksLayout>([
+  'icon_cards',
+  'pill_bar',
+  'icon_circles',
+  'split_spotlight',
+  'brand_tiles',
+  'compact_banner',
+]);
+
+const VALID_SOCIAL_PLATFORMS = new Set<string>([
+  ...SOCIAL_PLATFORM_CATALOG.map(p => p.key),
+  'website',
+]);
+
+function sanitizeExternalSocialUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 500);
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(trimmed)) return `https://${trimmed}`;
+  return '';
+}
+
+/**
+ * Sanitizes all 12 church social links. Always writes explicit `''` for cleared fields
+ * so Firestore `{ merge: true }` cleanly clears removed URLs instead of preserving stale ones.
+ */
+export function sanitizeSocialLinks(raw: unknown): SiteSocialLinks {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+  const result: Record<string, string> = {};
+  for (const meta of SOCIAL_PLATFORM_CATALOG) {
+    const val = obj[meta.key] ?? (meta.key === 'x' ? obj.twitter : undefined);
+    result[meta.key] = sanitizeExternalSocialUrl(val);
+  }
+  return result as SiteSocialLinks;
+}
+
+export function normalizeFooterSocial(raw: unknown): SiteFooterSocialConfig {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Partial<SiteFooterSocialConfig>)
+    : {};
+  return resolveFooterSocialConfig(obj);
+}
+
+export function normalizeSocialLinksBlockData(raw: any): Record<string, any> {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const layout: SocialLinksLayout = VALID_SOCIAL_LINKS_LAYOUTS.has(obj.layout)
+    ? obj.layout
+    : 'icon_cards';
+  const columns: SocialLinksColumns =
+    obj.columns === '2' || obj.columns === '3' || obj.columns === '4' || obj.columns === 'auto'
+      ? obj.columns
+      : 'auto';
+  const align: SocialLinksAlign =
+    obj.align === 'left' || obj.align === 'right' ? obj.align : 'center';
+  const size: SocialLinksSize =
+    obj.size === 'sm' || obj.size === 'lg' ? obj.size : 'md';
+
+  const hiddenPlatforms = Array.isArray(obj.hiddenPlatforms)
+    ? Array.from(
+        new Set(
+          obj.hiddenPlatforms
+            .map((p: unknown) => String(p || '').trim())
+            .filter(p => VALID_SOCIAL_PLATFORMS.has(p) && p !== 'website')
+        )
+      ) as SocialPlatformKey[]
+    : [];
+
+  const rawCustom = Array.isArray(obj.customItems) ? obj.customItems : [];
+  const customItems = rawCustom
+    .filter((it: any) => it && typeof it === 'object')
+    .slice(0, 20)
+    .map((it: any, idx: number) => {
+      const platform = VALID_SOCIAL_PLATFORMS.has(String(it.platform || ''))
+        ? (String(it.platform) as SocialPlatformKey | 'website')
+        : 'website';
+      const url = sanitizeExternalSocialUrl(it.url);
+      const label = typeof it.label === 'string' ? it.label.slice(0, 60) : '';
+      const handle =
+        typeof it.handle === 'string' && it.handle.trim()
+          ? it.handle.trim().slice(0, 80)
+          : undefined;
+      return {
+        id: typeof it.id === 'string' && it.id.trim() ? it.id.trim().slice(0, 64) : `soc_${idx + 1}`,
+        platform,
+        label,
+        url,
+        ...(handle ? { handle } : {}),
+      };
+    });
+
+  return {
+    ...obj,
+    layout,
+    useChurchInfo: obj.useChurchInfo !== false,
+    columns,
+    align,
+    size,
+    useBrandColors: obj.useBrandColors !== false,
+    showLabels: obj.showLabels !== false,
+    showHandles: obj.showHandles !== false,
+    hiddenPlatforms,
+    customItems,
+  };
+}
+
 export function normalizeNextStepsBlockData(raw: any): Record<string, any> {
   const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const rawSteps = Array.isArray(obj.steps) ? obj.steps : [];
@@ -1378,6 +1504,8 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
           ? sanitizeBlockImageFraming(normalizeStaffGridData(b.data))
           : b.type === 'history_timeline'
           ? sanitizeBlockImageFraming(normalizeHistoryTimelineData(b.data))
+          : b.type === 'social_links'
+          ? sanitizeBlockImageFraming(normalizeSocialLinksBlockData(b.data))
           : b.type === 'next_steps'
           ? sanitizeBlockImageFraming(normalizeNextStepsBlockData(b.data))
           : b.type === 'button_links'

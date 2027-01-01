@@ -48,6 +48,7 @@ import {
   isValidThemeId,
   normalizeAnnouncementBar,
   normalizeCustomHostname,
+  normalizeFooterSocial,
   normalizeHeaderTopBar,
   normalizePageSlug,
   normalizeSiteCustomCode,
@@ -55,6 +56,7 @@ import {
   sanitizeServiceTimes,
   sanitizeSiteBlocks,
   sanitizeSiteColorOverrides,
+  sanitizeSocialLinks,
   validateExternalCrawlUrl,
 } from '../shared/siteValidation';
 import {
@@ -512,6 +514,9 @@ export function registerSiteBuilderRoutes(app: Express): void {
           ...(Array.isArray(patch.churchInfo.serviceTimes)
             ? { serviceTimes: sanitizeServiceTimes(patch.churchInfo.serviceTimes) }
             : {}),
+          ...(patch.churchInfo.socialLinks && typeof patch.churchInfo.socialLinks === 'object'
+            ? { socialLinks: sanitizeSocialLinks(patch.churchInfo.socialLinks) }
+            : {}),
         };
       }
       if (patch.youtubeSettings && typeof patch.youtubeSettings === 'object') {
@@ -519,6 +524,9 @@ export function registerSiteBuilderRoutes(app: Express): void {
       }
       if (Array.isArray(patch.navigation)) safePatch.navigation = sanitizeSiteNavigation(patch.navigation);
       if (Array.isArray(patch.footerColumns)) safePatch.footerColumns = sanitizeFooterColumns(patch.footerColumns);
+      if (patch.footerSocial && typeof patch.footerSocial === 'object') {
+        safePatch.footerSocial = normalizeFooterSocial(patch.footerSocial);
+      }
       if (typeof patch.hideHeaderCta === 'boolean') safePatch.hideHeaderCta = patch.hideHeaderCta;
       if (patch.headerTopBar && typeof patch.headerTopBar === 'object') {
         safePatch.headerTopBar = normalizeHeaderTopBar(patch.headerTopBar);
@@ -1621,6 +1629,7 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
         ...(config.hideHeaderCta ? { hideHeaderCta: true } : {}),
         ...(config.headerTopBar ? { headerTopBar: config.headerTopBar } : {}),
         footerColumns: config.footerColumns,
+        ...(config.footerSocial ? { footerSocial: config.footerSocial } : {}),
         floatingWidget: config.floatingWidget,
         ...(config.announcementBar ? { announcementBar: config.announcementBar } : {}),
         ...(config.customCode ? { customCode: config.customCode } : {}),

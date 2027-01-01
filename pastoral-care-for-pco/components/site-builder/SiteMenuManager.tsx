@@ -63,16 +63,22 @@ import {
   sanitizeNavHref,
 } from '../../shared/siteNavigation';
 import type {
+  FooterSocialPlacement,
+  FooterSocialStyle,
   SiteFooterColumn,
   SiteFooterLink,
+  SiteFooterSocialConfig,
   SiteNavChildItem,
   SiteNavItem,
   SitePage,
 } from '../../types/siteBuilder';
+import { resolveFooterSocialConfig } from '../../shared/siteToolHelpers';
 
 interface SiteMenuManagerProps {
   navigation: SiteNavItem[];
   footerColumns: SiteFooterColumn[];
+  footerSocial?: SiteFooterSocialConfig;
+  socialLinksCount?: number;
   hideHeaderCta: boolean;
   givingUrl?: string;
   pages: SitePage[];
@@ -82,6 +88,8 @@ interface SiteMenuManagerProps {
   ) => void;
   onToggleHomeInNav: (show: boolean) => void;
   onUpdateFooterColumns: (nextColumns: SiteFooterColumn[], toastMessage?: string) => void;
+  onUpdateFooterSocial?: (next: SiteFooterSocialConfig) => void;
+  onOpenInfoTab?: () => void;
 }
 
 type ManagerSubTab = 'top' | 'footer';
@@ -233,12 +241,16 @@ const SortableTopNavRow: React.FC<SortableTopNavRowProps> = ({
 export const SiteMenuManager: React.FC<SiteMenuManagerProps> = ({
   navigation,
   footerColumns,
+  footerSocial,
+  socialLinksCount = 0,
   hideHeaderCta,
   givingUrl,
   pages,
   onUpdateNavigation,
   onToggleHomeInNav,
   onUpdateFooterColumns,
+  onUpdateFooterSocial,
+  onOpenInfoTab,
 }) => {
   const [subTab, setSubTab] = useState<ManagerSubTab>('top');
 
@@ -1505,11 +1517,122 @@ export const SiteMenuManager: React.FC<SiteMenuManagerProps> = ({
       )}
 
       {/* ═══════════════════ FOOTER MENU MANAGER ═══════════════════ */}
-      {subTab === 'footer' && (
+      {subTab === 'footer' && (() => {
+        const fs = resolveFooterSocialConfig(footerSocial);
+        const patchFs = (patch: Partial<SiteFooterSocialConfig>) => {
+          onUpdateFooterSocial?.({ ...fs, ...patch });
+        };
+        return (
         <div className="space-y-3">
           <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-            Customize the link columns in your site footer. Your church address and service times columns stay automatically synced from the Info tab.
+            Customize your footer link columns and social icon placement. Church address, service times, and social URLs sync from the Info tab.
           </p>
+
+          {onUpdateFooterSocial && (
+            <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                    Footer Social Links
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {socialLinksCount > 0
+                      ? `${socialLinksCount} social ${socialLinksCount === 1 ? 'link' : 'links'} synced from Info`
+                      : 'No social URLs added in Info yet'}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={fs.enabled}
+                  onChange={e => patchFs({ enabled: e.target.checked })}
+                  aria-label="Show social links in footer"
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+              </div>
+
+              {fs.enabled && (
+                <>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Placement
+                    </label>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'join_column', label: 'Under Join Us' },
+                          { id: 'brand_column', label: 'Under Logo' },
+                          { id: 'dedicated_bar', label: 'Top Footer Bar' },
+                          { id: 'bottom_bar', label: 'Bottom Bar' },
+                        ] as Array<{ id: FooterSocialPlacement; label: string }>
+                      ).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => patchFs({ placement: opt.id })}
+                          className={`py-1 px-1.5 text-[10px] font-bold rounded-md border transition ${
+                            fs.placement === opt.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Icon Style
+                    </label>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'icons_circle', label: 'Circle Icons' },
+                          { id: 'brand_circles', label: 'Brand Colors' },
+                          { id: 'icons_rounded', label: 'Rounded Icons' },
+                          { id: 'pills', label: 'Icon + Labels' },
+                        ] as Array<{ id: FooterSocialStyle; label: string }>
+                      ).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => patchFs({ style: opt.id })}
+                          className={`py-1 px-1.5 text-[10px] font-bold rounded-md border transition ${
+                            fs.style === opt.id
+                              ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {fs.placement === 'dedicated_bar' && (
+                    <input
+                      type="text"
+                      value={fs.heading || ''}
+                      onChange={e => patchFs({ heading: e.target.value })}
+                      placeholder="Bar label (e.g. Follow Us)"
+                      className="w-full px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                  )}
+                </>
+              )}
+
+              {onOpenInfoTab && (
+                <button
+                  type="button"
+                  onClick={onOpenInfoTab}
+                  className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  {socialLinksCount > 0 ? 'Edit social URLs in Info →' : '+ Add social URLs in Info →'}
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2.5">
             {footerColumns.map((col, colIdx) => (
@@ -1889,7 +2012,8 @@ export const SiteMenuManager: React.FC<SiteMenuManagerProps> = ({
             <RotateCcw size={11} /> Reset Footer From Pages
           </button>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

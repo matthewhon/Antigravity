@@ -18,6 +18,7 @@ import {
   normalizeHistoryTimelineData,
   normalizeMinistriesGridData,
   normalizePageSlug,
+  normalizeSocialLinksBlockData,
   normalizeStaffGridData,
   sanitizeSiteBlocks,
 } from '../shared/siteValidation';
@@ -61,13 +62,14 @@ const WIDGET_LABELS: Record<NativeToolBlockType, string> = {
 
 export type AiPageImportMode = 'faithful' | 'modernize';
 
-const CONTENT_BLOCKS_SPEC = `AVAILABLE CONTENT BLOCKS (11):
+const CONTENT_BLOCKS_SPEC = `AVAILABLE CONTENT BLOCKS (12):
 - "hero": data { images: string[], primaryCta?: { label, href, style }, secondaryCta?: { label, href, style } }
 - "split_feature": data { body: string, images: string[], cta?: { label, href, style } }
 - "service_times_map": data { showMap: boolean, primaryCta?: { label, href, style } }
 - "ministries_grid": data { layout: "theme_auto"|"alternating_rows"|"cards_grid"|"spotlight_grid"|"horizontal_cards"|"editorial_list"|"tabbed_showcase", columns?: "auto"|"2"|"3"|"4", showImages?: boolean, imageRatio?: "16:9"|"4:3"|"1:1", alternateSides?: boolean, items: [{ id, name, ageGroup?, schedule?, description, imageUrl?, ctaLabel?, ctaHref? }], viewAllHref? }
 - "staff_grid": data { layout?: "avatar_cards"|"portrait_cards"|"pastor_spotlight"|"centered_circles"|"magazine_overlay"|"editorial_rows", columns?: "auto"|"2"|"3"|"4", imageRatio?: "3:4"|"1:1"|"4:3", showImages?: boolean, showBio?: boolean, showEmail?: boolean, alternateSides?: boolean, items: [{ id, name, role, bio?, email?, imageUrl? }] }
 - "history_timeline": data { layout?: "center_spine"|"alternating_editorial"|"left_rail", sortOrder?: "manual"|"chronological"|"reverse", showMedia?: boolean, showYearNav?: boolean, alternateSingleYears?: boolean, items: [{ id, year, day?, month?, title, subtitle?, description?, imageUrl?, videoUrl?, ctaLabel?, ctaHref? }] }
+- "social_links": data { layout?: "icon_cards"|"pill_bar"|"icon_circles"|"split_spotlight"|"brand_tiles"|"compact_banner", useChurchInfo?: boolean, columns?: "auto"|"2"|"3"|"4", align?: "left"|"center"|"right", size?: "sm"|"md"|"lg", useBrandColors?: boolean, showLabels?: boolean, showHandles?: boolean, hiddenPlatforms?: string[], customItems?: [{ id, platform, label, url, handle? }] }
 - "beliefs_accordion": data { items: [{ id, title, body, scripture? }] }
 - "next_steps": data { steps: [{ id, stepNumber, title, description, ctaLabel, ctaHref }] }
 - "cta_banner": data { primaryCta: { label, href, style } }
@@ -669,6 +671,9 @@ export function normalizeAiGeneratedPage(params: {
       if (blk.type === 'history_timeline') {
         return { ...blk, data: normalizeHistoryTimelineData(data) };
       }
+      if (blk.type === 'social_links') {
+        return { ...blk, data: normalizeSocialLinksBlockData(data) };
+      }
       if (Array.isArray(data.steps)) {
         data.steps = data.steps.map((st: any, idx: number) => ({
           id: st?.id || `step_${idx + 1}`,
@@ -898,6 +903,28 @@ export function normalizeAiGeneratedPage(params: {
               description: 'Founding families gathered with a vision to preach the gospel and serve our community.',
             },
           ],
+        },
+      });
+    } else if (pref === 'social_links') {
+      hydratedBlocks.push({
+        id: `social_${crypto.randomBytes(4).toString('hex')}`,
+        type: 'social_links',
+        visible: true,
+        eyebrow: 'Stay Connected',
+        heading: 'Follow Us Online',
+        subheading: 'Watch sermons, see Sunday moments, and stay up to date all week long.',
+        variant,
+        data: {
+          layout: 'icon_cards',
+          useChurchInfo: true,
+          columns: 'auto',
+          align: 'center',
+          size: 'md',
+          useBrandColors: true,
+          showLabels: true,
+          showHandles: true,
+          hiddenPlatforms: [],
+          customItems: [],
         },
       });
     } else if (pref === 'beliefs_accordion') {
