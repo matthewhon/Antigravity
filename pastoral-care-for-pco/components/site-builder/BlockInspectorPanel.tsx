@@ -42,6 +42,7 @@ import {
   isCustomImageFocus,
   normalizeImageFocus,
   normalizeWidgetPhotoSize,
+  resolveHeroPills,
   sanitizeYoutubeChannelInput,
   supportsBlockBackgroundImage,
   supportsSectionCta,
@@ -57,6 +58,7 @@ import type {
   ButtonLinksWidth,
   SiteBlock,
   SiteButtonLinkItem,
+  SiteChurchInfo,
   SiteImageFocus,
   SiteNextStepItem,
   SitePage,
@@ -99,6 +101,7 @@ interface BlockInspectorPanelProps {
   churchId: string;
   churchName: string;
   themeId?: SiteThemeId;
+  churchInfo?: SiteChurchInfo;
   block: SiteBlock;
   tools: StudioToolsInventory;
   pages?: Array<Pick<SitePage, 'id' | 'slug' | 'title' | 'navLabel' | 'enabled'>>;
@@ -191,6 +194,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   churchId,
   churchName,
   themeId,
+  churchInfo,
   block,
   tools,
   pages = [],
@@ -572,7 +576,13 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {/* Common Section Header & Style Controls */}
         <div>
-          <label className={labelCls}>Eyebrow Label</label>
+          <label className={labelCls}>
+            {block.type === 'hero'
+              ? getSiteTheme(themeId || 'beacon').layout.heroVariant === 'centered_pills'
+                ? 'Eyebrow Label (Theme uses Hero Bubbles below)'
+                : 'Eyebrow / Bubble Label'
+              : 'Eyebrow Label'}
+          </label>
           <input
             type="text"
             value={block.eyebrow || ''}
@@ -992,6 +1002,118 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
         {/* ── Block-Specific Controls ──────────────────────────────── */}
         {block.type === 'hero' && (
           <div className="space-y-3">
+            {(() => {
+              const heroVariant = getSiteTheme(themeId || 'beacon').layout.heroVariant;
+              const cityState = [churchInfo?.address?.city, churchInfo?.address?.state]
+                .filter(Boolean)
+                .join(', ');
+              const resolvedPills = resolveHeroPills({
+                heroVariant,
+                blockData: block.data,
+                serviceTimes: churchInfo?.serviceTimes,
+                cityState,
+              });
+              const showPills = block.data?.showPills !== false;
+              const supportsPillList = resolvedPills.supportsAutoPills;
+              const supportsEyebrowToggle =
+                !supportsPillList &&
+                (heroVariant === 'framed' ||
+                  heroVariant === 'bento_hub' ||
+                  heroVariant === 'dark_concert' ||
+                  heroVariant === 'fullbleed_heritage');
+              if (!supportsPillList && !supportsEyebrowToggle) return null;
+
+              const editablePills: string[] = Array.isArray(block.data?.pills)
+                ? block.data.pills
+                : resolvedPills.autoPills;
+
+              return (
+                <div className="p-3 rounded-xl border border-indigo-200/80 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2.5">
+                  <label className="flex items-center justify-between text-xs font-bold cursor-pointer">
+                    <span>{supportsPillList ? 'Hero Bubbles / Pills' : 'Show Hero Bubble'}</span>
+                    <input
+                      type="checkbox"
+                      checked={showPills}
+                      onChange={e => updateData('showPills', e.target.checked)}
+                    />
+                  </label>
+                  {supportsPillList && showPills && (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-slate-500">
+                          {resolvedPills.isCustom
+                            ? 'Using custom bubble text'
+                            : 'Auto-synced from Service Times'}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {resolvedPills.isCustom && (
+                            <button
+                              type="button"
+                              onClick={() => updateData('pills', undefined)}
+                              className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                            >
+                              Reset to Auto
+                            </button>
+                          )}
+                          {editablePills.length < 4 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = [...editablePills, 'Sundays at 11:00 AM'];
+                                updateData('pills', next);
+                              }}
+                              className="inline-flex items-center gap-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                            >
+                              <Plus size={11} /> Add Bubble
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        {editablePills.map((pillVal, pIdx) => (
+                          <div key={pIdx} className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              maxLength={100}
+                              value={pillVal}
+                              onChange={e => {
+                                const next = [...editablePills];
+                                next[pIdx] = e.target.value;
+                                updateData('pills', next);
+                              }}
+                              placeholder={`Bubble #${pIdx + 1} text...`}
+                              className={inputCls}
+                            />
+                            <button
+                              type="button"
+                              title="Remove bubble"
+                              aria-label={`Remove bubble ${pIdx + 1}`}
+                              onClick={() => {
+                                const next = editablePills.filter((_, i) => i !== pIdx);
+                                onChange({
+                                  ...block,
+                                  data: {
+                                    ...(block.data || {}),
+                                    pills: next,
+                                    ...(next.length === 0 ? { showPills: false } : {}),
+                                  },
+                                });
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-[10px] text-slate-500 leading-snug">
+                        Edit here or click any bubble directly on the Hero canvas.
+                      </p>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
             {renderVideoControls('hero')}
             <div className="flex items-center justify-between">
               <label className={labelCls}>Hero Slideshow / Fallback Photos</label>

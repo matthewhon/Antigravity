@@ -5,6 +5,7 @@
 import {
   normalizeButtonLinksBlockData,
   normalizeImageFocus,
+  sanitizeHeroPills,
   sanitizePledgeActionHref,
   sanitizePledgeCustomButtons,
   sanitizeSectionCtaDraft,
@@ -25,9 +26,12 @@ import type {
   SiteAnnouncementBar,
   SiteBlock,
   SiteBlockType,
+  SiteChurchInfo,
   SiteColorOverrides,
   SiteCustomCode,
+  SiteHeaderTopBar,
   SiteImageFocus,
+  SiteServiceTime,
   SiteThemeId,
   SiteYoutubeSettings,
 } from '../types/siteBuilder';
@@ -839,6 +843,79 @@ export function normalizeAnnouncementBar(raw: any): SiteAnnouncementBar {
 }
 
 /**
+ * Normalizes the theme's built-in top utility/service-time bar configuration.
+ */
+export function normalizeHeaderTopBar(raw: any): SiteHeaderTopBar {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const customText =
+    typeof obj.customText === 'string' ? obj.customText.trim().slice(0, 180) : '';
+  return {
+    enabled: obj.enabled !== false,
+    customText,
+  };
+}
+
+/**
+ * Sanitizes editable church service time entries saved from Website Studio Settings.
+ */
+export function sanitizeServiceTimes(raw: any): SiteServiceTime[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SiteServiceTime[] = [];
+  for (let idx = 0; idx < raw.length && out.length < 12; idx++) {
+    const item = raw[idx];
+    if (!item || typeof item !== 'object') continue;
+    const day = typeof item.day === 'string' ? item.day.trim().slice(0, 60) : '';
+    const time = typeof item.time === 'string' ? item.time.trim().slice(0, 80) : '';
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 100) : '';
+    const description =
+      typeof item.description === 'string' ? item.description.trim().slice(0, 240) : '';
+    if (!day && !time && !label) continue;
+    const rawId = typeof item.id === 'string' ? item.id.trim().slice(0, 48) : '';
+    out.push({
+      id: rawId || `svc_${out.length + 1}`,
+      day,
+      time,
+      label,
+      ...(description ? { description } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * Resolves the visibility and display text of the theme's built-in top header bar
+ * so Studio preview and live SSR render identically.
+ */
+export function resolveHeaderTopBarText(params: {
+  headerTopBar?: SiteHeaderTopBar | null;
+  churchInfo?: Partial<SiteChurchInfo> | null;
+  churchName?: string;
+}): { visible: boolean; text: string; isCustom: boolean; autoText: string } {
+  const { headerTopBar, churchInfo, churchName } = params;
+  const firstSvc = Array.isArray(churchInfo?.serviceTimes) ? churchInfo!.serviceTimes[0] : undefined;
+  const svcSummary = firstSvc
+    ? [firstSvc.day, firstSvc.time].map(s => String(s || '').trim()).filter(Boolean).join(' · ')
+    : '';
+  const cityState = [churchInfo?.address?.city, churchInfo?.address?.state]
+    .map(s => String(s || '').trim())
+    .filter(Boolean)
+    .join(', ');
+  const autoText =
+    [svcSummary, cityState].filter(Boolean).join(' · ') ||
+    String(churchName || '').trim() ||
+    'Join Us This Sunday';
+
+  if (headerTopBar?.enabled === false) {
+    return { visible: false, text: '', isCustom: false, autoText };
+  }
+  const custom = typeof headerTopBar?.customText === 'string' ? headerTopBar.customText.trim() : '';
+  if (custom) {
+    return { visible: true, text: custom, isCustom: true, autoText };
+  }
+  return { visible: true, text: autoText, isCustom: false, autoText };
+}
+
+/**
  * Normalizes site-wide <head> and before-</body> custom code injections.
  */
 export function normalizeSiteCustomCode(raw: any): SiteCustomCode {
@@ -1163,6 +1240,12 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
           ? sanitizeBlockImageFraming(normalizeButtonLinksBlockData(b.data))
           : b.type === 'tool_giving'
           ? sanitizeBlockImageFraming(normalizeGivingBlockData(b.data))
+          : b.type === 'hero' && b.data && typeof b.data === 'object'
+          ? sanitizeBlockImageFraming({
+              ...b.data,
+              ...(typeof b.data.showPills === 'boolean' ? { showPills: b.data.showPills } : {}),
+              ...(Array.isArray(b.data.pills) ? { pills: sanitizeHeroPills(b.data.pills) || [] } : {}),
+            })
           : b.type === 'tool_pledge_campaign' && b.data && typeof b.data === 'object'
           ? sanitizeBlockImageFraming({
               ...b.data,

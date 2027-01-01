@@ -31,6 +31,7 @@ import {
   getMinistriesAspectRatioCss,
   normalizeButtonLinksBlockData,
   normalizeWidgetPhotoSize,
+  resolveHeroPills,
   resolveRatioScaledPhotoHeight,
 } from '../../shared/siteToolHelpers';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
@@ -115,6 +116,12 @@ const EditableText: React.FC<{
     <Tag
       contentEditable
       suppressContentEditableWarning
+      onKeyDown={e => {
+        if (as === 'span' && e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
       onBlur={e => {
         const next = e.currentTarget.textContent || '';
         if (next !== value && !(!value && placeholder && next === placeholder) && onCommit) {
@@ -607,6 +614,28 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       const cityState = [churchInfo?.address?.city, churchInfo?.address?.state].filter(Boolean).join(', ');
       const serviceTimes = churchInfo?.serviceTimes || [];
       const latestSermon = sermons.find(s => !s.isShort) || sermons[0];
+      const heroPills = resolveHeroPills({
+        heroVariant: hv,
+        blockData: block.data,
+        serviceTimes,
+        cityState,
+      });
+      const showEyebrowPill = block.data?.showPills !== false;
+      const commitHeroPillAt = (idx: number, rawVal: string) => {
+        if (!onUpdateBlockData) return;
+        const trimmed = rawVal.trim().slice(0, 100);
+        const next = [...heroPills.pills];
+        if (trimmed) {
+          next[idx] = trimmed;
+          onUpdateBlockData(block.id, { showPills: true, pills: next.filter(Boolean) });
+        } else {
+          next.splice(idx, 1);
+          onUpdateBlockData(
+            block.id,
+            next.length > 0 ? { showPills: true, pills: next } : { showPills: false, pills: [] }
+          );
+        }
+      };
       const swapBtnTopClass = theme.layout.overlayHeader ? 'top-24' : 'top-3.5';
       const isHeroRepositioning = Boolean(editable && !heroVideo && currentImg && repositioningKey === 'hero');
 
@@ -820,14 +849,20 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 {swapHeroBtn}
 
                 <div className="relative z-10 w-full flex flex-wrap items-end justify-between gap-4">
-                  <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 rounded-full bg-white/95 backdrop-blur-md text-slate-900 shadow-lg text-xs @site-sm/site:text-sm font-bold">
-                    <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--site-primary)' }}>
-                      <Clock size={14} /> {svcLine}
-                    </span>
-                    {cityState && (
-                      <span className="text-slate-600 font-semibold">· {cityState}</span>
-                    )}
-                  </div>
+                  {heroPills.visible && (
+                    <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 rounded-full bg-white/95 backdrop-blur-md text-slate-900 shadow-lg text-xs @site-sm/site:text-sm font-bold">
+                      <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--site-primary)' }}>
+                        <Clock size={14} />
+                        <EditableText
+                          editable={editable && Boolean(onUpdateBlockData)}
+                          value={heroPills.pills[0] || `${svcLine}${cityState ? ` · ${cityState}` : ''}`}
+                          placeholder="Sundays at 9:00 & 11:00 AM"
+                          as="span"
+                          onCommit={v => commitHeroPillAt(0, v)}
+                        />
+                      </span>
+                    </div>
+                  )}
 
                   <a
                     href={block.data?.primaryCta?.href || '/visit'}
@@ -1229,11 +1264,18 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
 
-              <div className="pt-1">
-                <span className="inline-block px-5 py-2 border border-white/60 bg-black/20 backdrop-blur-xs text-[11px] font-bold uppercase tracking-[0.22em]">
-                  {block.eyebrow || sundayLine}
-                </span>
-              </div>
+              {showEyebrowPill && (
+                <div className="pt-1">
+                  <EditableText
+                    editable={editable}
+                    value={block.eyebrow || sundayLine}
+                    placeholder={sundayLine}
+                    as="span"
+                    className="inline-block px-5 py-2 border border-white/60 bg-black/20 backdrop-blur-xs text-[11px] font-bold uppercase tracking-[0.22em]"
+                    onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                  />
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
                 {block.data?.primaryCta?.label && (
@@ -1401,21 +1443,30 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                 onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
               />
 
-              {serviceTimes.length > 0 && (
+              {heroPills.visible && (
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  {serviceTimes.slice(0, 2).map(s => (
-                    <span
-                      key={s.id}
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold"
-                    >
-                      <Clock size={12} style={{ color: 'color-mix(in srgb, var(--site-primary) 45%, #ffffff)' }} /> {s.day} · {s.time}
-                    </span>
-                  ))}
-                  {cityState && (
-                    <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold">
-                      <MapPin size={12} style={{ color: 'color-mix(in srgb, var(--site-primary) 45%, #ffffff)' }} /> {cityState}
-                    </span>
-                  )}
+                  {heroPills.pills.map((pillText, pIdx) => {
+                    const isCityOnly = !heroPills.isCustom && cityState && pillText === cityState;
+                    return (
+                      <span
+                        key={`cm_pill_${pIdx}`}
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold"
+                      >
+                        {isCityOnly ? (
+                          <MapPin size={12} style={{ color: 'color-mix(in srgb, var(--site-primary) 45%, #ffffff)' }} />
+                        ) : (
+                          <Clock size={12} style={{ color: 'color-mix(in srgb, var(--site-primary) 45%, #ffffff)' }} />
+                        )}
+                        <EditableText
+                          editable={editable && Boolean(onUpdateBlockData)}
+                          value={pillText}
+                          placeholder="Sundays · 9:00 AM"
+                          as="span"
+                          onCommit={v => commitHeroPillAt(pIdx, v)}
+                        />
+                      </span>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1710,14 +1761,16 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/15" />
               {swapHeroBtn}
               <div className="relative z-10 text-white max-w-xl space-y-3">
-                <EditableText
-                  editable={editable}
-                  value={block.eyebrow}
-                  placeholder="WELCOME HOME"
-                  as="p"
-                  className="inline-block px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm text-[11px] font-bold uppercase tracking-widest"
-                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
-                />
+                {showEyebrowPill && (
+                  <EditableText
+                    editable={editable}
+                    value={block.eyebrow}
+                    placeholder="WELCOME HOME"
+                    as="p"
+                    className="inline-block px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm text-[11px] font-bold uppercase tracking-widest"
+                    onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                  />
+                )}
                 <EditableText
                   editable={editable}
                   value={block.heading}
@@ -2057,15 +2110,17 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
               />
               {swapHeroBtn}
               <div className="relative z-10 max-w-2xl space-y-5">
-                <EditableText
-                  editable={editable}
-                  value={block.eyebrow}
-                  placeholder="● SUNDAYS AT 9 & 11 AM"
-                  as="p"
-                  className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider"
-                  style={{ background: 'var(--site-accent)', color: 'var(--site-accent-fg)' }}
-                  onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
-                />
+                {showEyebrowPill && (
+                  <EditableText
+                    editable={editable}
+                    value={block.eyebrow}
+                    placeholder="● SUNDAYS AT 9 & 11 AM"
+                    as="p"
+                    className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider"
+                    style={{ background: 'var(--site-accent)', color: 'var(--site-accent-fg)' }}
+                    onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                  />
+                )}
                 <EditableText
                   editable={editable}
                   value={block.heading}
@@ -2171,13 +2226,25 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
             <div className="absolute inset-0" style={{ background: 'color-mix(in srgb, var(--site-footer-bg) 65%, transparent)' }} />
             {swapHeroBtn}
             <div className="relative z-10 max-w-3xl mx-auto px-6 @site-sm/site:px-12 py-16 text-center text-white">
-              <div className="flex flex-wrap items-center justify-center gap-2.5 mb-5">
-                {(serviceTimes.length > 0 ? serviceTimes.slice(0, 2) : [{ id: 'd', day: 'Sundays', time: '9:00 & 11:00 AM', label: '' }]).map(s => (
-                  <span key={s.id} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold">
-                    <Clock size={12} /> {s.day} at {s.time}
-                  </span>
-                ))}
-              </div>
+              {heroPills.visible && (
+                <div className="flex flex-wrap items-center justify-center gap-2.5 mb-5">
+                  {heroPills.pills.map((pillText, pIdx) => (
+                    <span
+                      key={`cs_pill_${pIdx}`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold"
+                    >
+                      <Clock size={12} />
+                      <EditableText
+                        editable={editable && Boolean(onUpdateBlockData)}
+                        value={pillText}
+                        placeholder="Sundays at 9:00 AM"
+                        as="span"
+                        onCommit={v => commitHeroPillAt(pIdx, v)}
+                      />
+                    </span>
+                  ))}
+                </div>
+              )}
               <EditableText
                 editable={editable}
                 value={block.heading}
@@ -2227,14 +2294,16 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           {swapHeroBtn}
 
           <div className="relative z-10 max-w-4xl mx-auto px-6 @site-sm/site:px-12 py-16 text-center text-white">
-            <EditableText
-              editable={editable}
-              value={block.eyebrow}
-              placeholder="SUNDAYS AT 9:00 & 11:00 AM"
-              as="p"
-              className="inline-block px-3.5 py-1 rounded-full bg-white/15 backdrop-blur-sm text-xs font-bold uppercase tracking-[0.18em] mb-4"
-              onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
-            />
+            {showEyebrowPill && (
+              <EditableText
+                editable={editable}
+                value={block.eyebrow}
+                placeholder="SUNDAYS AT 9:00 & 11:00 AM"
+                as="p"
+                className="inline-block px-3.5 py-1 rounded-full bg-white/15 backdrop-blur-sm text-xs font-bold uppercase tracking-[0.18em] mb-4"
+                onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+              />
+            )}
             <EditableText
               editable={editable}
               value={block.heading}

@@ -1474,3 +1474,88 @@ export function extractDirectExternalIframeEmbed(
     referrerPolicy,
   };
 }
+
+/**
+ * Sanitizes optional custom Hero pill / bubble strings (`block.data.pills`).
+ * Returns `undefined` when pills are not customized (auto mode).
+ */
+export function sanitizeHeroPills(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .map(item => (typeof item === 'string' ? item.trim().slice(0, 100) : ''))
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+/**
+ * Resolves Hero bubble/pill labels across Studio preview, Inspector, and SSR parity.
+ * - `blockData.showPills === false` hides pills completely.
+ * - `Array.isArray(blockData.pills)` uses the pastor's explicit custom bubbles.
+ * - Otherwise auto-generates from `churchInfo.serviceTimes` (and city/state where applicable).
+ */
+export function resolveHeroPills(params: {
+  heroVariant: string;
+  blockData?: Record<string, any> | null;
+  serviceTimes?: Array<{ day?: string; time?: string }> | null;
+  cityState?: string;
+}): {
+  supportsAutoPills: boolean;
+  visible: boolean;
+  pills: string[];
+  autoPills: string[];
+  isCustom: boolean;
+} {
+  const { heroVariant, blockData, serviceTimes = [], cityState = '' } = params;
+  const times = Array.isArray(serviceTimes) ? serviceTimes : [];
+  let autoPills: string[] = [];
+  let supportsAutoPills = false;
+
+  if (heroVariant === 'centered_pills') {
+    supportsAutoPills = true;
+    const src = times.length > 0 ? times.slice(0, 2) : [{ day: 'Sundays', time: '9:00 & 11:00 AM' }];
+    autoPills = src
+      .map(s => [String(s?.day || '').trim(), String(s?.time || '').trim()].filter(Boolean).join(' at '))
+      .filter(Boolean);
+  } else if (heroVariant === 'fullbleed_community') {
+    supportsAutoPills = true;
+    autoPills = [
+      ...times
+        .slice(0, 2)
+        .map(s => [String(s?.day || '').trim(), String(s?.time || '').trim()].filter(Boolean).join(' · '))
+        .filter(Boolean),
+      ...(cityState.trim() ? [cityState.trim()] : []),
+    ];
+  } else if (heroVariant === 'editorial_card_stage') {
+    supportsAutoPills = true;
+    const svcLine =
+      times
+        .slice(0, 2)
+        .map(s => [String(s?.day || '').trim(), String(s?.time || '').trim()].filter(Boolean).join(' · '))
+        .filter(Boolean)
+        .join('  •  ') || 'Sundays at 9:00 & 11:00 AM';
+    autoPills = [[svcLine, cityState.trim()].filter(Boolean).join(' · ')];
+  }
+
+  if (blockData?.showPills === false) {
+    return { supportsAutoPills, visible: false, pills: [], autoPills, isCustom: false };
+  }
+
+  if (Array.isArray(blockData?.pills)) {
+    const clean = sanitizeHeroPills(blockData.pills) || [];
+    return {
+      supportsAutoPills,
+      visible: clean.length > 0,
+      pills: clean,
+      autoPills,
+      isCustom: true,
+    };
+  }
+
+  return {
+    supportsAutoPills,
+    visible: autoPills.length > 0,
+    pills: autoPills,
+    autoPills,
+    isCustom: false,
+  };
+}

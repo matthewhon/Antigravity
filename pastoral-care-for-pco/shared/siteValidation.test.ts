@@ -17,11 +17,14 @@ import {
   normalizeAnnouncementBar,
   normalizeCustomHtmlBlockData,
   normalizeGivingBlockData,
+  normalizeHeaderTopBar,
   normalizeMinistriesGridData,
   normalizeNextStepsBlockData,
   normalizeServiceTimesMapData,
   normalizeSiteCustomCode,
   normalizeYoutubeSettings,
+  resolveHeaderTopBarText,
+  sanitizeServiceTimes,
   sanitizeSiteBlocks,
   sanitizeSiteColorOverrides,
   slugifyYoutubePlaylist,
@@ -59,7 +62,9 @@ import {
   getBlockSectionCta,
   getMinistriesAspectRatioCss,
   normalizeYoutubeLiveBlockData,
+  resolveHeroPills,
   resolveRatioScaledPhotoHeight,
+  sanitizeHeroPills,
   sanitizeYoutubeChannelInput,
   getBlockVideoConfig,
   getImageFocusCssStyle,
@@ -1288,5 +1293,109 @@ assert.equal(resolveRatioScaledPhotoHeight(220, '4:3', { baseline: '4:3' }), 220
 assert.equal(resolveRatioScaledPhotoHeight(220, '1:1', { baseline: '4:3' }), 293);
 assert.equal(resolveRatioScaledPhotoHeight(220, '16:9', { baseline: '16:9' }), 220);
 assert.equal(resolveRatioScaledPhotoHeight(220, '1:1', { baseline: '16:9' }), 319);
+
+// 21. Built-in Top Header Bar & Service Times editing / normalization
+assert.deepEqual(normalizeHeaderTopBar({}), { enabled: true, customText: '' });
+assert.deepEqual(normalizeHeaderTopBar({ enabled: false, customText: '  Custom Banner  ' }), {
+  enabled: false,
+  customText: 'Custom Banner',
+});
+assert.deepEqual(normalizeHeaderTopBar({ enabled: true, customText: '   ' }), {
+  enabled: true,
+  customText: '',
+});
+
+const cleanServices = sanitizeServiceTimes([
+  { id: 'svc_1', day: '  Sundays ', time: ' 8:45 AM & 11:00 AM ', label: ' Worship Service ', description: ' Nursery available ' },
+  { id: '', day: '   ', time: '', label: '' }, // blank row dropped
+  { day: 'Wednesdays', time: '7:00 PM', label: 'Bible Study' },
+]);
+assert.equal(cleanServices.length, 2);
+assert.deepEqual(cleanServices[0], {
+  id: 'svc_1',
+  day: 'Sundays',
+  time: '8:45 AM & 11:00 AM',
+  label: 'Worship Service',
+  description: 'Nursery available',
+});
+assert.equal(cleanServices[1].id, 'svc_2');
+assert.equal(cleanServices[1].day, 'Wednesdays');
+
+const autoTopBar = resolveHeaderTopBarText({
+  churchInfo: {
+    address: { street: '', city: 'Rowlett', state: 'TX', zip: '' },
+    serviceTimes: cleanServices,
+  },
+  churchName: 'Victory Baptist Church',
+});
+assert.equal(autoTopBar.visible, true);
+assert.equal(autoTopBar.isCustom, false);
+assert.equal(autoTopBar.text, 'Sundays · 8:45 AM & 11:00 AM · Rowlett, TX');
+
+const customTopBar = resolveHeaderTopBarText({
+  headerTopBar: { enabled: true, customText: 'Join us Sundays at 8:45 & 11:00 AM' },
+  churchInfo: {
+    address: { street: '', city: 'Rowlett', state: 'TX', zip: '' },
+    serviceTimes: cleanServices,
+  },
+});
+assert.equal(customTopBar.visible, true);
+assert.equal(customTopBar.isCustom, true);
+assert.equal(customTopBar.text, 'Join us Sundays at 8:45 & 11:00 AM');
+assert.equal(customTopBar.autoText, 'Sundays · 8:45 AM & 11:00 AM · Rowlett, TX');
+
+const hiddenTopBar = resolveHeaderTopBarText({
+  headerTopBar: { enabled: false, customText: 'Hidden text' },
+  churchInfo: {
+    address: { street: '', city: 'Rowlett', state: 'TX', zip: '' },
+    serviceTimes: cleanServices,
+  },
+});
+assert.equal(hiddenTopBar.visible, false);
+assert.equal(hiddenTopBar.text, '');
+
+// 22. Editable Hero Bubbles / Pills (Cornerstone, Commons, Northshore & showPills toggle)
+const autoCornerstonePills = resolveHeroPills({
+  heroVariant: 'centered_pills',
+  serviceTimes: [
+    { day: 'Sunday', time: '8:45 AM' },
+    { day: 'Sunday', time: '10:00 AM' },
+  ],
+});
+assert.equal(autoCornerstonePills.visible, true);
+assert.equal(autoCornerstonePills.isCustom, false);
+assert.deepEqual(autoCornerstonePills.pills, ['Sunday at 8:45 AM', 'Sunday at 10:00 AM']);
+
+const customCornerstonePills = resolveHeroPills({
+  heroVariant: 'centered_pills',
+  blockData: { pills: ['  Sundays · 9:00 & 11:00 AM  ', 'Wednesdays at 7 PM', '   '] },
+  serviceTimes: [{ day: 'Sunday', time: '8:45 AM' }],
+});
+assert.equal(customCornerstonePills.visible, true);
+assert.equal(customCornerstonePills.isCustom, true);
+assert.deepEqual(customCornerstonePills.pills, ['Sundays · 9:00 & 11:00 AM', 'Wednesdays at 7 PM']);
+
+const hiddenCornerstonePills = resolveHeroPills({
+  heroVariant: 'centered_pills',
+  blockData: { showPills: false, pills: ['Should stay hidden'] },
+  serviceTimes: [{ day: 'Sunday', time: '8:45 AM' }],
+});
+assert.equal(hiddenCornerstonePills.visible, false);
+assert.deepEqual(hiddenCornerstonePills.pills, []);
+
+assert.equal(sanitizeHeroPills(undefined), undefined);
+assert.deepEqual(sanitizeHeroPills([' A ', '', 'B', 'C', 'D', 'E']), ['A', 'B', 'C', 'D']);
+
+const sanitizedHeroBlocks = sanitizeSiteBlocks([
+  {
+    id: 'hero_1',
+    type: 'hero',
+    visible: true,
+    heading: 'Welcome',
+    data: { showPills: true, pills: ['  Sunday 9 AM  ', '', 'Rowlett, TX'] },
+  },
+]);
+assert.deepEqual(sanitizedHeroBlocks[0].data.pills, ['Sunday 9 AM', 'Rowlett, TX']);
+assert.equal(sanitizedHeroBlocks[0].data.showPills, true);
 
 console.log('✓ All siteValidation tests passed!');

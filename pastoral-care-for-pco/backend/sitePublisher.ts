@@ -105,6 +105,7 @@ export async function publishChurchSite(
     youtubeSettings,
     navigation: config.navigation,
     ...(config.hideHeaderCta ? { hideHeaderCta: true } : {}),
+    ...(config.headerTopBar ? { headerTopBar: config.headerTopBar } : {}),
     footerColumns: config.footerColumns,
     floatingWidget: config.floatingWidget,
     ...(config.announcementBar ? { announcementBar: config.announcementBar } : {}),

@@ -405,6 +405,13 @@ export interface SiteAnnouncementBar {
   expiresAt?: string; // ISO date YYYY-MM-DD or timestamp
 }
 
+export interface SiteHeaderTopBar {
+  /** Defaults to true when omitted. Set false to hide the theme's built-in top utility strip. */
+  enabled: boolean;
+  /** Optional custom text override. When empty, auto-generates from Service Times #1 + City, ST. */
+  customText?: string;
+}
+
 export interface SiteCustomCode {
   headHtml?: string;
   bodyEndHtml?: string;
@@ -453,6 +460,7 @@ export interface ChurchSiteConfig {
   youtubeSettings?: SiteYoutubeSettings;
   navigation: SiteNavItem[];
   hideHeaderCta?: boolean;
+  headerTopBar?: SiteHeaderTopBar;
   customNavigationManaged?: boolean;
   footerColumns?: SiteFooterColumn[];
   floatingWidget: SiteFloatingWidget;
@@ -501,6 +509,7 @@ export interface SitePublishedSnapshot {
   youtubeSettings?: SiteYoutubeSettings;
   navigation: SiteNavItem[];
   hideHeaderCta?: boolean;
+  headerTopBar?: SiteHeaderTopBar;
   footerColumns?: SiteFooterColumn[];
   floatingWidget: SiteFloatingWidget;
   announcementBar?: SiteAnnouncementBar;

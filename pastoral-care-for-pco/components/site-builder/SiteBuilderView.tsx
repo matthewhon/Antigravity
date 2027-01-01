@@ -72,12 +72,13 @@ import {
   MapPin,
   Phone,
   Pencil,
+  Clock,
 } from 'lucide-react';
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
 import { auth, db, storage } from '../../services/firebase';
 import { getAuthJsonHeaders } from '../../services/authHeaders';
-import { MAX_SITE_CUSTOM_CODE_LENGTH } from '../../shared/siteValidation';
+import { MAX_SITE_CUSTOM_CODE_LENGTH, resolveHeaderTopBarText } from '../../shared/siteValidation';
 import {
   getBlockBackgroundConfig,
   getBlockSectionContrastVars,
@@ -110,10 +111,12 @@ import type {
   SiteBlock,
   SiteColorOverrides,
   SiteFooterColumn,
+  SiteHeaderTopBar,
   SiteImageFocus,
   SiteNavItem,
   SitePage,
   SiteSermon,
+  SiteServiceTime,
   SiteThemeId,
   SiteYoutubePlaylist,
   SiteYoutubeSettings,
@@ -2703,6 +2706,108 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                   )}
                 </div>
 
+                {/* Built-In Theme Top Header Bar (Service Time · City, ST) */}
+                {(() => {
+                  const topBarResolved = resolveHeaderTopBarText({
+                    headerTopBar: config.headerTopBar,
+                    churchInfo: config.churchInfo,
+                    churchName: config.brand.churchName,
+                  });
+                  const topBarEnabled = config.headerTopBar?.enabled !== false;
+                  const themeShowsTopBar =
+                    activeThemeDef.layout.announcementPosition === 'top' ||
+                    activeThemeDef.layout.announcementPosition === 'below_nav' ||
+                    activeThemeDef.layout.headerVariant === 'three_tier_split' ||
+                    activeThemeDef.layout.headerVariant === 'swiss_flush';
+                  return (
+                    <div className="p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/15 space-y-2.5">
+                      <label className="flex items-center justify-between text-xs font-bold cursor-pointer">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Clock size={13} className="text-indigo-600 dark:text-indigo-400" />
+                          Top Header Bar
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={topBarEnabled}
+                          onChange={e => {
+                            const nextTopBar: SiteHeaderTopBar = {
+                              enabled: e.target.checked,
+                              customText: config.headerTopBar?.customText || '',
+                            };
+                            setConfig({ ...config, headerTopBar: nextTopBar });
+                            persistConfigPatch({ headerTopBar: nextTopBar });
+                          }}
+                        />
+                      </label>
+                      <p className="text-[10px] text-slate-500 leading-snug">
+                        {themeShowsTopBar
+                          ? 'Thin utility strip above/below your navigation. Auto-pulls Service #1 + City, ST, or enter custom text below.'
+                          : `The current theme (${activeThemeDef.name}) does not display a built-in top utility strip.`}
+                      </p>
+                      {topBarEnabled && (
+                        <div className="space-y-2 pt-0.5">
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                Custom Text (Leave blank for auto)
+                              </span>
+                              {config.headerTopBar?.customText?.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextTopBar: SiteHeaderTopBar = { enabled: true, customText: '' };
+                                    setConfig({ ...config, headerTopBar: nextTopBar });
+                                    persistConfigPatch({ headerTopBar: nextTopBar });
+                                  }}
+                                  className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                                >
+                                  Reset to Auto
+                                </button>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              maxLength={180}
+                              value={config.headerTopBar?.customText || ''}
+                              onChange={e =>
+                                setConfig({
+                                  ...config,
+                                  headerTopBar: {
+                                    enabled: true,
+                                    customText: e.target.value,
+                                  },
+                                })
+                              }
+                              onBlur={() =>
+                                persistConfigPatch({
+                                  headerTopBar: {
+                                    enabled: true,
+                                    customText: config.headerTopBar?.customText || '',
+                                  },
+                                })
+                              }
+                              placeholder={topBarResolved.autoText}
+                              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                            <span className="truncate">
+                              <strong>Showing:</strong> {topBarResolved.text.toUpperCase()}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setLeftTab('info')}
+                              className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                            >
+                              Edit Service Times &rarr;
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Site-Wide Alert / Announcement Bar */}
                 <div className="p-3.5 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/15 space-y-2.5">
                   <label className="flex items-center justify-between text-xs font-bold cursor-pointer">
@@ -2948,6 +3053,179 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
                   />
                 </div>
+
+                {/* Service Times Editor */}
+                {(() => {
+                  const serviceTimes: SiteServiceTime[] = Array.isArray(config.churchInfo.serviceTimes)
+                    ? config.churchInfo.serviceTimes
+                    : [];
+                  const updateServiceTimes = (next: SiteServiceTime[], persistNow = false) => {
+                    const nextChurchInfo = { ...config.churchInfo, serviceTimes: next };
+                    setConfig({ ...config, churchInfo: nextChurchInfo });
+                    if (persistNow) persistConfigPatch({ churchInfo: nextChurchInfo });
+                  };
+                  const moveService = (idx: number, dir: -1 | 1) => {
+                    const target = idx + dir;
+                    if (target < 0 || target >= serviceTimes.length) return;
+                    const next = [...serviceTimes];
+                    const [moved] = next.splice(idx, 1);
+                    next.splice(target, 0, moved);
+                    updateServiceTimes(next, true);
+                  };
+                  return (
+                    <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+                          <Clock size={12} className="text-indigo-600 dark:text-indigo-400" />
+                          Service Times
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next: SiteServiceTime[] = [
+                              ...serviceTimes,
+                              {
+                                id: `svc_${Date.now()}`,
+                                day: 'Sundays',
+                                time: '10:00 AM',
+                                label: 'Worship Service',
+                              },
+                            ];
+                            updateServiceTimes(next, true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold hover:bg-indigo-100 transition"
+                        >
+                          <Plus size={11} /> Add Time
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-slate-500 leading-snug">
+                        Service #1 is shown in the Top Header Bar (unless customized in{' '}
+                        <button
+                          type="button"
+                          onClick={() => setLeftTab('design')}
+                          className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                          Design
+                        </button>
+                        ), plus Service Times &amp; Map, hero bars, and footer.
+                      </p>
+                      {serviceTimes.length === 0 ? (
+                        <p className="text-[11px] text-slate-400 italic py-1">
+                          No service times added yet.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {serviceTimes.map((svc, idx) => (
+                            <div
+                              key={svc.id || idx}
+                              className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                  {idx === 0 ? '#1 · Primary (Top Bar)' : `#${idx + 1}`}
+                                </span>
+                                <div className="flex items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => moveService(idx, -1)}
+                                    title="Move up"
+                                    aria-label={`Move service ${idx + 1} up`}
+                                    className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+                                  >
+                                    <ChevronUp size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === serviceTimes.length - 1}
+                                    onClick={() => moveService(idx, 1)}
+                                    title="Move down"
+                                    aria-label={`Move service ${idx + 1} down`}
+                                    className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+                                  >
+                                    <ChevronDown size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateServiceTimes(
+                                        serviceTimes.filter((_, i) => i !== idx),
+                                        true
+                                      )
+                                    }
+                                    title="Remove service time"
+                                    aria-label={`Remove service ${idx + 1}`}
+                                    className="p-0.5 rounded text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <input
+                                  type="text"
+                                  placeholder="Day (e.g. Sundays)"
+                                  value={svc.day || ''}
+                                  onChange={e =>
+                                    updateServiceTimes(
+                                      serviceTimes.map((item, i) =>
+                                        i === idx ? { ...item, day: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                                  className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Time (e.g. 8:45 & 11:00 AM)"
+                                  value={svc.time || ''}
+                                  onChange={e =>
+                                    updateServiceTimes(
+                                      serviceTimes.map((item, i) =>
+                                        i === idx ? { ...item, time: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                                  className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                placeholder="Label (e.g. Worship Service & Kids)"
+                                value={svc.label || ''}
+                                onChange={e =>
+                                  updateServiceTimes(
+                                    serviceTimes.map((item, i) =>
+                                      i === idx ? { ...item, label: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                                className="w-full px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Optional note (e.g. Nursery & Kids Church available)"
+                                value={svc.description || ''}
+                                onChange={e =>
+                                  updateServiceTimes(
+                                    serviceTimes.map((item, i) =>
+                                      i === idx ? { ...item, description: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                onBlur={() => persistConfigPatch({ churchInfo: config.churchInfo })}
+                                className="w-full px-2 py-1 text-[10px] rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div>
                   <label className="block text-[11px] font-bold mb-1">Online Giving URL</label>
                   <input
@@ -3132,6 +3410,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                 churchInfo={config.churchInfo}
                 navigation={config.navigation}
                 hideHeaderCta={config.hideHeaderCta}
+                headerTopBar={config.headerTopBar}
                 activeSlug={activePage?.slug || '/'}
                 hasHeroBelow={hasHeroFirstInDraft}
                 previewInEditor
@@ -3296,6 +3575,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             churchId={churchId}
             churchName={config.brand.churchName}
             themeId={config.themeId}
+            churchInfo={config.churchInfo}
             block={selectedBlock}
             tools={tools}
             pages={pages}

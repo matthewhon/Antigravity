@@ -8,7 +8,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Menu, X, Heart, ArrowRight, ChevronDown } from 'lucide-react';
 import { getSiteTheme } from '../../constants/siteThemes';
 import { hasDropdownOwnLandingHref, hasHomeInNavigation } from '../../shared/siteNavigation';
-import type { SiteBrandConfig, SiteChurchInfo, SiteNavItem, SiteThemeId } from '../../types/siteBuilder';
+import { resolveHeaderTopBarText } from '../../shared/siteValidation';
+import type { SiteBrandConfig, SiteChurchInfo, SiteHeaderTopBar, SiteNavItem, SiteThemeId } from '../../types/siteBuilder';
 
 interface SiteHeaderProps {
   themeId: SiteThemeId;
@@ -16,6 +17,7 @@ interface SiteHeaderProps {
   churchInfo: SiteChurchInfo;
   navigation: SiteNavItem[];
   hideHeaderCta?: boolean;
+  headerTopBar?: SiteHeaderTopBar;
   activeSlug?: string;
   hasHeroBelow?: boolean;
   onNavigate?: (href: string, isExternal?: boolean) => void;
@@ -34,6 +36,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   churchInfo,
   navigation,
   hideHeaderCta = false,
+  headerTopBar,
   activeSlug = '/',
   hasHeroBelow = false,
   onNavigate,
@@ -69,12 +72,14 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const theme = getSiteTheme(themeId);
   const hv = theme.layout.headerVariant;
 
-  const firstService = churchInfo?.serviceTimes?.[0];
-  const serviceSummary = firstService
-    ? `${firstService.day} · ${firstService.time}`
-    : 'Join Us This Sunday';
   const cityState = [churchInfo?.address?.city, churchInfo?.address?.state].filter(Boolean).join(', ');
-  const announcementText = [serviceSummary, cityState].filter(Boolean).join(' · ');
+  const resolvedTopBar = resolveHeaderTopBarText({
+    headerTopBar,
+    churchInfo,
+    churchName: brand?.churchName,
+  });
+  const showHeaderTopBar = resolvedTopBar.visible && Boolean(resolvedTopBar.text);
+  const announcementText = resolvedTopBar.text;
 
   const regularLinks = navigation.filter(
     n => !n.isCta && (Boolean(n.href) || (Array.isArray(n.children) && n.children.length > 0))
@@ -389,19 +394,29 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     );
   };
 
-  const announcementBar = (
+  const announcementBar = showHeaderTopBar ? (
     <div
       className="px-4 py-1.5 text-[11px] font-semibold tracking-wider text-center"
       style={{ background: 'var(--site-ann-bg)', color: 'var(--site-ann-fg)' }}
     >
-      <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
-        <span className="mx-auto @site-sm/site:mx-0 truncate uppercase tracking-[0.12em]">{announcementText}</span>
-        {cityState && (
+      <div
+        className={`max-w-6xl mx-auto flex items-center gap-3 ${
+          !resolvedTopBar.isCustom && cityState ? 'justify-between' : 'justify-center'
+        }`}
+      >
+        <span
+          className={`${
+            !resolvedTopBar.isCustom && cityState ? 'mx-auto @site-sm/site:mx-0' : 'mx-auto'
+          } truncate uppercase tracking-[0.12em]`}
+        >
+          {announcementText}
+        </span>
+        {!resolvedTopBar.isCustom && cityState && (
           <span className="hidden @site-sm/site:inline opacity-80 uppercase tracking-[0.12em] shrink-0">{cityState}</span>
         )}
       </div>
     </div>
-  );
+  ) : null;
 
   // ── 1. Bento: Floating Translucent Pill Navbar ───────────────────
   if (hv === 'floating_pill') {
@@ -456,16 +471,18 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     const rightLinks = regularLinks.slice(mid);
     return (
       <header ref={headerRef} className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
-        <div className="px-4 py-1.5 text-[11px] border-b" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
-          <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
-            <span className="truncate">{announcementText}</span>
-            {giveLink && (
-              <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="font-semibold hover:underline shrink-0" style={{ color: 'var(--site-primary)' }}>
-                {giveLink.label} Online
-              </a>
-            )}
+        {showHeaderTopBar && (
+          <div className="px-4 py-1.5 text-[11px] border-b" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-muted)' }}>
+            <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+              <span className="truncate">{announcementText}</span>
+              {giveLink && (
+                <a href={giveLink.href} target={giveLink.isExternal ? '_blank' : undefined} rel={giveLink.isExternal ? 'noopener noreferrer' : undefined} onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)} className="font-semibold hover:underline shrink-0" style={{ color: 'var(--site-primary)' }}>
+                  {giveLink.label} Online
+                </a>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         {announcementBar}
         <div className="relative z-20 border-b px-4 @site-sm/site:px-6" style={{ background: 'var(--site-surface)', borderColor: 'var(--site-border)', color: 'var(--site-header-fg)' }}>
           <div className="max-w-6xl mx-auto min-h-16 py-2.5 grid grid-cols-3 items-center gap-3 @site-sm/site:gap-4">

@@ -233,6 +233,7 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
           churchInfo={snapshot.churchInfo}
           navigation={snapshot.navigation}
           hideHeaderCta={snapshot.hideHeaderCta}
+          headerTopBar={snapshot.headerTopBar}
           activeSlug={currentPage?.slug || '/'}
           hasHeroBelow={hasHeroFirst}
           onNavigate={(href, isExt) => handleNav(href, isExt)}

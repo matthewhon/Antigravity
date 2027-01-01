@@ -1323,10 +1323,20 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
                     : renderSsrHeroImgBackdrop(heroImg, heroFocus, nsScrim)
                 }
                 <div class="s-bg-inner" style="width:100%;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px">
-                  <div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:rgba(255,255,255,.95);color:#0f172a;font-size:.84rem;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.22)">
+                  ${(() => {
+                    if (block.data?.showPills === false) return '<div></div>';
+                    const customPills = Array.isArray(block.data?.pills)
+                      ? block.data.pills.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+                      : null;
+                    if (customPills) {
+                      if (customPills.length === 0) return '<div></div>';
+                      return `<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:rgba(255,255,255,.95);color:#0f172a;font-size:.84rem;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.22)"><span style="color:var(--primary)">&#128339; ${escapeHtml(customPills.join(' · '))}</span></div>`;
+                    }
+                    return `<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:rgba(255,255,255,.95);color:#0f172a;font-size:.84rem;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.22)">
                     <span style="color:var(--primary)">&#128339; ${escapeHtml(svcLine)}</span>
                     ${cityState ? `<span style="color:#475569">&middot; ${escapeHtml(cityState)}</span>` : ''}
-                  </div>
+                  </div>`;
+                  })()}
                   <a href="${escapeHtml(safeUrl(block.data?.primaryCta?.href || '/visit', basePrefix))}" class="s-ns-stamp">
                     <span>Get</span><span>Connected</span><span>&rarr;</span>
                   </a>
@@ -1448,9 +1458,13 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
               </div>
               <h1 class="s-h1" style="font-size:clamp(2.1rem,1.2rem + 4vw,4.4rem);font-weight:600;line-height:1.04">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
               ${block.subheading ? `<p style="font-family:var(--font-h);font-style:italic;font-size:clamp(1.2rem,2.2vw,1.55rem);opacity:.92;margin:0 auto 24px;max-width:640px">${escapeHtml(block.subheading)}</p>` : ''}
-              <div style="margin-bottom:26px">
+              ${
+                block.data?.showPills !== false
+                  ? `<div style="margin-bottom:26px">
                 <span style="display:inline-block;padding:8px 20px;border:1px solid rgba(255,255,255,.6);background:rgba(0,0,0,.22);font-size:.7rem;font-weight:700;letter-spacing:.22em;text-transform:uppercase">${escapeHtml(block.eyebrow || sundayLine)}</span>
-              </div>
+              </div>`
+                  : ''
+              }
               <div class="s-cta-row">
                 ${block.data?.primaryCta?.label ? `<a class="s-btn s-btn-primary" style="text-transform:uppercase;letter-spacing:.16em;font-size:.76rem;padding:14px 30px" href="${escapeHtml(safeUrl(block.data.primaryCta.href, basePrefix))}">${escapeHtml(block.data.primaryCta.label)} &rarr;</a>` : ''}
                 ${block.data?.secondaryCta?.label ? `<a class="s-btn s-btn-outline-light" style="text-transform:uppercase;letter-spacing:.16em;font-size:.76rem;padding:14px 30px;border-width:1px" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
@@ -1508,14 +1522,28 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
               </div>
               <h1 class="s-h1" style="font-weight:800;letter-spacing:-.025em">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
               ${block.subheading ? `<p class="s-hero-sub" style="max-width:640px;margin:0 auto 22px">${escapeHtml(block.subheading)}</p>` : ''}
-              ${
-                times.length || cityState
+              ${(() => {
+                if (block.data?.showPills === false) return '';
+                const customPills = Array.isArray(block.data?.pills)
+                  ? block.data.pills.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+                  : null;
+                if (customPills) {
+                  return customPills.length
+                    ? `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:28px">${customPills
+                        .map(
+                          p =>
+                            `<span class="s-pill" style="margin:0;border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(6px)">${escapeHtml(p)}</span>`
+                        )
+                        .join('')}</div>`
+                    : '';
+                }
+                return times.length || cityState
                   ? `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:28px">
                       ${times.slice(0, 2).map(t => `<span class="s-pill" style="margin:0;border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(6px)">${escapeHtml(t.day)} &middot; ${escapeHtml(t.time)}</span>`).join('')}
                       ${cityState ? `<span class="s-pill" style="margin:0;border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(6px)">${escapeHtml(cityState)}</span>` : ''}
                     </div>`
-                  : ''
-              }
+                  : '';
+              })()}
               <div class="s-cta-row">
                 ${pCta}
                 ${block.data?.secondaryCta?.label ? `<a class="s-btn" style="background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.42);color:#fff;backdrop-filter:blur(6px)" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">&#9654; ${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
@@ -1586,7 +1614,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
                   : renderSsrHeroImgBackdrop(heroImg, heroFocus, bentoScrim)
               }
               <div class="s-bg-inner" style="max-width:540px">
-                ${block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
+                ${block.data?.showPills !== false && block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
                 <h1 class="s-h1" style="font-size:clamp(1.75rem,1.1rem + 2.8vw,3.1rem)">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
                 ${block.subheading ? `<p class="s-hero-sub" style="font-size:1rem">${escapeHtml(block.subheading)}</p>` : ''}
                 <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}${watchBtn}</div>
@@ -1705,7 +1733,7 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
                   : renderSsrHeroImgBackdrop(heroImg, heroFocus, dcScrim, 0.55)
               }
               <div class="s-bg-inner" style="max-width:640px">
-                ${block.eyebrow ? `<span class="s-pill" style="background:var(--accent);color:#111;font-weight:800">${escapeHtml(block.eyebrow)}</span>` : ''}
+                ${block.data?.showPills !== false && block.eyebrow ? `<span class="s-pill" style="background:var(--accent);color:#111;font-weight:800">${escapeHtml(block.eyebrow)}</span>` : ''}
                 <h1 class="s-h1" style="font-size:clamp(2.1rem,1.15rem + 3.8vw,4.2rem);line-height:.98">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
                 ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
                 <div class="s-cta-row" style="justify-content:flex-start">${pCta}${sCta}${watchBtn}</div>
@@ -1752,9 +1780,26 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
               : renderSsrHeroImgBackdrop(heroImg, heroFocus, defScrim)
           }
           <div class="s-hero-inner s-bg-inner">
-            ${hv === 'centered_pills' && times.length
-              ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:18px">${times.slice(0, 2).map(t => `<span class="s-pill" style="margin:0">${escapeHtml(t.day)} at ${escapeHtml(t.time)}</span>`).join('')}</div>`
-              : block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : ''}
+            ${(() => {
+              if (block.data?.showPills === false) return '';
+              if (hv === 'centered_pills') {
+                const customPills = Array.isArray(block.data?.pills)
+                  ? block.data.pills.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+                  : null;
+                const displayPills =
+                  customPills !== null
+                    ? customPills
+                    : (times.length > 0 ? times.slice(0, 2) : [{ day: 'Sundays', time: '9:00 & 11:00 AM' }])
+                        .map(t => [t.day, t.time].filter(Boolean).join(' at '))
+                        .filter(Boolean);
+                return displayPills.length
+                  ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:18px">${displayPills
+                      .map(p => `<span class="s-pill" style="margin:0">${escapeHtml(p)}</span>`)
+                      .join('')}</div>`
+                  : '';
+              }
+              return block.eyebrow ? `<span class="s-pill">${escapeHtml(block.eyebrow)}</span>` : '';
+            })()}
             <h1 class="s-h1">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
             ${block.subheading ? `<p class="s-hero-sub">${escapeHtml(block.subheading)}</p>` : ''}
             <div class="s-cta-row">${pCta}${sCta}${watchBtn}</div>
@@ -4067,12 +4112,22 @@ function renderSsrHeaderHtml(
   const addr = snapshot.churchInfo?.address || {};
   const cityState = [addr.city, addr.state].filter(Boolean).join(', ');
   const firstSvc = snapshot.churchInfo?.serviceTimes?.[0];
-  const annText = [
-    firstSvc ? `${firstSvc.day} · ${firstSvc.time}` : '',
-    cityState,
-  ]
-    .filter(Boolean)
-    .join(' · ') || snapshot.brand?.churchName || '';
+  const autoAnnText =
+    [
+      firstSvc ? [firstSvc.day, firstSvc.time].filter(Boolean).join(' · ') : '',
+      cityState,
+    ]
+      .filter(Boolean)
+      .join(' · ') ||
+    snapshot.brand?.churchName ||
+    '';
+  const topBarEnabled = snapshot.headerTopBar?.enabled !== false;
+  const customTopBarText =
+    typeof snapshot.headerTopBar?.customText === 'string'
+      ? snapshot.headerTopBar.customText.trim()
+      : '';
+  const annText = customTopBarText || autoAnnText;
+  const showAnnBar = topBarEnabled && Boolean(annText);
   const churchName = snapshot.brand?.churchName || 'Our Church';
   const monogram = getMonogram(churchName);
 
@@ -4199,7 +4254,7 @@ function renderSsrHeaderHtml(
       ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" style="height:36px" />`
       : `<span class="s-mono-ring" style="width:40px;height:40px;font-family:var(--font-h)">${escapeHtml(monogram)}</span><span class="s-cathedral-mob-name">${escapeHtml(churchName)}</span>`;
     return `
-      <div class="s-ann-bar">${escapeHtml(annText)}</div>
+      ${showAnnBar ? `<div class="s-ann-bar">${escapeHtml(annText)}</div>` : ''}
       <header class="s-header" style="border-bottom:1px solid var(--border)">
         <div class="s-wrap s-cathedral-in">
           <nav class="s-nav" aria-label="Primary left">${renderSsrNavLinks(leftLinks, page.slug, basePrefix)}</nav>
@@ -4217,7 +4272,7 @@ function renderSsrHeaderHtml(
   // 5. Monolith: Pure White Swiss Nav + Flush-Right 0px Give Block
   if (hv === 'swiss_flush') {
     return `
-      <div class="s-ann-bar">${escapeHtml(annText)}</div>
+      ${showAnnBar ? `<div class="s-ann-bar">${escapeHtml(annText)}</div>` : ''}
       <header class="s-header" style="border-bottom:1px solid var(--border)">
         <div style="display:flex;align-items:stretch;justify-content:space-between">
           <div class="s-wrap s-header-in" style="flex:1;min-height:66px">
@@ -4243,7 +4298,7 @@ function renderSsrHeaderHtml(
       : brandMark;
 
   return `
-    ${t.annPos === 'top' ? `<div class="s-ann-bar">${escapeHtml(annText)}</div>` : ''}
+    ${t.annPos === 'top' && showAnnBar ? `<div class="s-ann-bar">${escapeHtml(annText)}</div>` : ''}
     <header class="s-header${isFloating ? ' is-floating' : ''}"${!isFloating && !isDarkNav && !isSolidBrand ? ' style="border-bottom:1px solid var(--border)"' : ''}>
       <div class="s-wrap s-header-in">
         <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${logoInner}</a>
@@ -4259,7 +4314,7 @@ function renderSsrHeaderHtml(
       </div>
       ${drawerHtml}
     </header>
-    ${t.annPos === 'below_nav' ? `<div class="s-ann-bar">${escapeHtml(annText)}</div>` : ''}`;
+    ${t.annPos === 'below_nav' && showAnnBar ? `<div class="s-ann-bar">${escapeHtml(annText)}</div>` : ''}`;
 }
 
 function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix = ''): string {

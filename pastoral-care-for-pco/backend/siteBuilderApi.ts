@@ -48,9 +48,11 @@ import {
   isValidThemeId,
   normalizeAnnouncementBar,
   normalizeCustomHostname,
+  normalizeHeaderTopBar,
   normalizePageSlug,
   normalizeSiteCustomCode,
   normalizeYoutubeSettings,
+  sanitizeServiceTimes,
   sanitizeSiteBlocks,
   sanitizeSiteColorOverrides,
   validateExternalCrawlUrl,
@@ -504,13 +506,23 @@ export function registerSiteBuilderRoutes(app: Express): void {
         }
         safePatch.brand = nextBrand;
       }
-      if (patch.churchInfo && typeof patch.churchInfo === 'object') safePatch.churchInfo = patch.churchInfo;
+      if (patch.churchInfo && typeof patch.churchInfo === 'object') {
+        safePatch.churchInfo = {
+          ...patch.churchInfo,
+          ...(Array.isArray(patch.churchInfo.serviceTimes)
+            ? { serviceTimes: sanitizeServiceTimes(patch.churchInfo.serviceTimes) }
+            : {}),
+        };
+      }
       if (patch.youtubeSettings && typeof patch.youtubeSettings === 'object') {
         safePatch.youtubeSettings = normalizeYoutubeSettings(patch.youtubeSettings);
       }
       if (Array.isArray(patch.navigation)) safePatch.navigation = sanitizeSiteNavigation(patch.navigation);
       if (Array.isArray(patch.footerColumns)) safePatch.footerColumns = sanitizeFooterColumns(patch.footerColumns);
       if (typeof patch.hideHeaderCta === 'boolean') safePatch.hideHeaderCta = patch.hideHeaderCta;
+      if (patch.headerTopBar && typeof patch.headerTopBar === 'object') {
+        safePatch.headerTopBar = normalizeHeaderTopBar(patch.headerTopBar);
+      }
       if (typeof patch.customNavigationManaged === 'boolean') {
         safePatch.customNavigationManaged = patch.customNavigationManaged;
       }
@@ -1607,6 +1619,7 @@ Request: ${instruction || 'Make this warmer, clearer, and more welcoming for fir
         youtubeSettings,
         navigation: config.navigation,
         ...(config.hideHeaderCta ? { hideHeaderCta: true } : {}),
+        ...(config.headerTopBar ? { headerTopBar: config.headerTopBar } : {}),
         footerColumns: config.footerColumns,
         floatingWidget: config.floatingWidget,
         ...(config.announcementBar ? { announcementBar: config.announcementBar } : {}),
