@@ -1,12 +1,11 @@
 /**
- * AI Tenant Page Builder Modal for Barnabas Website Studio.
+ * AI Build Page Modal for Barnabas Website Studio.
  *
- * Lets pastors and admins build complete new pages (or add/replace sections on an existing page)
- * for a tenant using:
- * - Data-driven "Recommended Pages for Your Church" based on active Barnabas tools
- * - Free-form natural language prompts
- * - Optional external URL import (crawls page text, images, and embeds into native blocks)
- * - Explicit multi-select picker for all 23 live Barnabas Website Tool widgets
+ * Dedicated single-page builder (completely separate from AI Review Site):
+ * - Import From URL: faithfully recreates ONLY what exists on a single external URL
+ *   (or optionally modernizes matching links into live Barnabas widgets)
+ * - Describe a Page: builds a single page from a natural-language prompt or starter blueprint
+ * - Optional multi-select picker for all 24 live Barnabas Website Tool widgets
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -58,6 +57,7 @@ interface GeneratedResult {
   toolsBound: string[];
   imagesImported: number;
   crawledSourceUrl?: string;
+  importMode?: 'faithful' | 'modernize';
   usedFallback?: boolean;
 }
 
@@ -187,13 +187,27 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
   const [loadingSuggestions, setLoadingSuggestions] = useState(true);
 
   const [mode, setMode] = useState<'create' | 'append' | 'replace'>(initialMode);
+  const [sourceTab, setSourceTab] = useState<'url' | 'prompt'>(
+    initialUrl.trim() ? 'url' : 'prompt'
+  );
+
+  // Separate state per tab so blueprint prompts/widgets never leak into a URL import
   const [prompt, setPrompt] = useState('');
+  const [promptWidgets, setPromptWidgets] = useState<SiteBlockType[]>([]);
+  const [showBlueprints, setShowBlueprints] = useState(false);
+
   const [sourceUrl, setSourceUrl] = useState(initialUrl);
+  const [urlNotes, setUrlNotes] = useState('');
+  const [importMode, setImportMode] = useState<'faithful' | 'modernize'>('faithful');
+  const [urlWidgets, setUrlWidgets] = useState<SiteBlockType[]>([]);
+
   const [titleInput, setTitleInput] = useState('');
   const [slugInput, setSlugInput] = useState('');
   const [showInNav, setShowInNav] = useState(true);
-  const [selectedWidgets, setSelectedWidgets] = useState<SiteBlockType[]>([]);
   const [showAllWidgets, setShowAllWidgets] = useState(false);
+
+  const selectedWidgets = sourceTab === 'url' ? urlWidgets : promptWidgets;
+  const setSelectedWidgets = sourceTab === 'url' ? setUrlWidgets : setPromptWidgets;
 
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -254,17 +268,27 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
   };
 
   const applySuggestion = (s: AiPageBlueprintSuggestion) => {
+    setSourceTab('prompt');
     setPrompt(s.prompt);
     setTitleInput(s.title);
     setSlugInput(s.slug);
-    setSelectedWidgets(s.recommendedWidgets);
+    setPromptWidgets(s.recommendedWidgets);
     setError('');
   };
 
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!prompt.trim() && !sourceUrl.trim()) {
-      setError('Pick a suggested page, describe what you want to build, or paste a URL to import.');
+    const isUrlMode = sourceTab === 'url';
+    const activePrompt = isUrlMode ? urlNotes.trim() : prompt.trim();
+    const activeUrl = isUrlMode ? sourceUrl.trim() : '';
+    const activeWidgets = isUrlMode ? urlWidgets : promptWidgets;
+
+    if (isUrlMode && !activeUrl) {
+      setError('Paste the exact page URL you want to import.');
+      return;
+    }
+    if (!isUrlMode && !activePrompt && activeWidgets.length === 0) {
+      setError('Describe the page you want AI to build or choose a starter template.');
       return;
     }
     setGenerating(true);
@@ -276,11 +300,12 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
         headers,
         body: JSON.stringify({
           churchId,
-          prompt: prompt.trim(),
-          sourceUrl: sourceUrl.trim() || undefined,
+          prompt: activePrompt,
+          sourceUrl: activeUrl || undefined,
+          importMode: isUrlMode ? importMode : undefined,
           title: titleInput.trim() || undefined,
           slug: slugInput.trim() || undefined,
-          preferredWidgets: selectedWidgets,
+          preferredWidgets: activeWidgets,
           targetMode: mode,
         }),
       });
@@ -390,15 +415,15 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
             </button>
           )}
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-bold mb-2">
-            <Wand2 size={12} /> AI Tenant Page Builder · All 23 Live Widgets
+            <Wand2 size={12} /> AI Build Page · Single-Page Builder
           </div>
           <h2 id="ai-page-builder-title" className="text-xl sm:text-2xl font-bold tracking-tight">
-            {result ? 'Review & Customize Your AI-Built Page' : `Build a Page for ${churchName}`}
+            {result ? 'Review & Customize Your AI-Built Page' : `Build a Single Page for ${churchName}`}
           </h2>
           <p className="text-xs sm:text-sm text-indigo-100 mt-1 max-w-2xl">
             {result
               ? 'Toggle sections on/off, adjust the title or URL slug, then open it straight in the WYSIWYG Studio.'
-              : 'Pick a recommended blueprint, describe any page, or paste an existing URL — AI builds it in your theme and auto-connects your live Barnabas tools.'}
+              : 'Import an existing page URL faithfully or describe a new page from scratch — focused strictly on this page, separate from AI Review Site.'}
           </p>
         </div>
 
@@ -450,130 +475,260 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                 )}
               </div>
 
-              {/* Tenant-specific recommended pages */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Recommended Pages for {churchName}
-                  </label>
-                  {loadingSuggestions && <Loader2 size={12} className="animate-spin text-indigo-500" />}
-                </div>
-                <div className="grid sm:grid-cols-3 gap-2">
-                  {suggestions.slice(0, 6).map(s => {
-                    const active = prompt === s.prompt;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => applySuggestion(s)}
-                        className={`p-3 rounded-xl border text-left transition flex flex-col justify-between gap-1.5 ${
-                          active
-                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-2 ring-indigo-500/20'
-                            : 'border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 bg-slate-50/70 dark:bg-slate-800/40'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                              {s.title}
-                            </span>
-                            {s.alreadyExists ? (
-                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
-                                Exists
-                              </span>
-                            ) : s.priority === 'high' ? (
-                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 shrink-0">
-                                Ready
-                              </span>
-                            ) : null}
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug line-clamp-2">
-                            {s.reason}
-                          </p>
-                        </div>
-                        <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
-                          {s.slug} · {s.recommendedWidgets.length} blocks
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Source Switcher: Import From URL vs Describe a Page */}
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  aria-pressed={sourceTab === 'url'}
+                  onClick={() => {
+                    setSourceTab('url');
+                    setShowAllWidgets(false);
+                    setError('');
+                  }}
+                  className={`px-3 py-2.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 ${
+                    sourceTab === 'url'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs ring-1 ring-indigo-500/25'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Globe size={14} /> Import From Existing URL
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sourceTab === 'prompt'}
+                  onClick={() => {
+                    setSourceTab('prompt');
+                    setShowAllWidgets(false);
+                    setError('');
+                  }}
+                  className={`px-3 py-2.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 ${
+                    sourceTab === 'prompt'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs ring-1 ring-indigo-500/25'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Sparkles size={14} /> Describe a New Page
+                </button>
               </div>
 
-              {/* Prompt + Optional URL Import */}
-              <div className="grid md:grid-cols-12 gap-4">
-                <div className="md:col-span-7 space-y-1.5">
-                  <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    What Page Should AI Build?
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={prompt}
-                    onChange={e => setPrompt(e.target.value)}
-                    placeholder="e.g. Build a Sunday Hub page with our livestream countdown, weekly digital bulletin, sermon notes with personal takeaways, and a church prayer wall..."
-                    className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
-                </div>
-                <div className="md:col-span-5 space-y-3">
+              {sourceTab === 'url' ? (
+                <div className="space-y-4">
                   <div>
                     <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                      Import From Existing URL (Optional)
+                      Single Page URL to Import
                     </label>
                     <div className="relative">
-                      <Globe size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <Globe size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                       <input
                         type="text"
                         value={sourceUrl}
                         onChange={e => setSourceUrl(e.target.value)}
-                        placeholder="https://oldchurch.org/youth"
-                        className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                        placeholder="https://oldchurch.org/links or https://churchfunnels..."
+                        className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none"
                       />
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      AI scans that single page, hosts its photos, and converts it into native Studio sections.
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Scans only this single page, hosts its real photos, and builds matching Studio sections without auditing or adding unrelated site content.
                     </p>
                   </div>
 
-                  {mode === 'create' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                          Page Title (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          value={titleInput}
-                          onChange={e => setTitleInput(e.target.value)}
-                          placeholder="e.g. Sunday Hub"
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-                        />
+                  {/* Fidelity Selector */}
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      aria-pressed={importMode === 'faithful'}
+                      onClick={() => setImportMode('faithful')}
+                      className={`p-3.5 rounded-xl border text-left transition ${
+                        importMode === 'faithful'
+                          ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 ring-2 ring-indigo-500/20'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 hover:border-indigo-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          Match Source Page Only
+                        </span>
+                        <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
+                          Recommended
+                        </span>
                       </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                          URL Slug (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          value={slugInput}
-                          onChange={e => setSlugInput(e.target.value)}
-                          placeholder="/sunday"
-                          className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-                        />
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-snug">
+                        Recreates only the headings, copy, buttons, links, photos &amp; embeds actually on this URL. Keeps outbound link buttons as links — no extra sections added.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-pressed={importMode === 'modernize'}
+                      onClick={() => setImportMode('modernize')}
+                      className={`p-3.5 rounded-xl border text-left transition ${
+                        importMode === 'modernize'
+                          ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 ring-2 ring-indigo-500/20'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 hover:border-indigo-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          Modernize With Live Widgets
+                        </span>
                       </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-snug">
+                        Stays scoped to this page&rsquo;s topics, while upgrading matching giving, form, prayer, or media links into interactive Barnabas widgets.
+                      </p>
+                    </button>
+                  </div>
+
+                  <div className="grid md:grid-cols-12 gap-4">
+                    <div className={mode === 'create' ? 'md:col-span-7 space-y-1.5' : 'md:col-span-12 space-y-1.5'}>
+                      <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Optional Adjustments (Optional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={urlNotes}
+                        onChange={e => setUrlNotes(e.target.value)}
+                        placeholder="e.g. Keep mobile stacked button layout, skip placeholder graphics, or rename the heading..."
+                        className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                      />
                     </div>
-                  )}
+                    {mode === 'create' && (
+                      <div className="md:col-span-5 grid grid-cols-2 gap-2 content-start">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                            Page Title (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={titleInput}
+                            onChange={e => setTitleInput(e.target.value)}
+                            placeholder="e.g. Quick Links"
+                            className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                            URL Slug (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={slugInput}
+                            onChange={e => setSlugInput(e.target.value)}
+                            placeholder="/links"
+                            className="w-full px-2.5 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid md:grid-cols-12 gap-4">
+                    <div className={mode === 'create' ? 'md:col-span-8 space-y-1.5' : 'md:col-span-12 space-y-1.5'}>
+                      <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        What Page Should AI Build?
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={prompt}
+                        onChange={e => setPrompt(e.target.value)}
+                        placeholder="e.g. Build a simple mobile Quick Links page with Give, Connect Card, and Prayer Request buttons — or a Sunday Hub with our livestream, bulletin, and sermon notes..."
+                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                      />
+                    </div>
+                    {mode === 'create' && (
+                      <div className="md:col-span-4 space-y-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                            Page Title (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={titleInput}
+                            onChange={e => setTitleInput(e.target.value)}
+                            placeholder="e.g. Sunday Hub"
+                            className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                            URL Slug (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={slugInput}
+                            onChange={e => setSlugInput(e.target.value)}
+                            placeholder="/sunday"
+                            className="w-full px-2.5 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Optional Starter Page Blueprints (collapsed by default so AI Build Page stays distinct from AI Review Site) */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-slate-50/50 dark:bg-slate-800/25">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Starter Page Templates (Optional)
+                        </span>
+                        {loadingSuggestions && <Loader2 size={12} className="animate-spin text-indigo-500" />}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowBlueprints(v => !v)}
+                        className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                      >
+                        {showBlueprints ? 'Hide templates' : 'Browse quick templates'}
+                      </button>
+                    </div>
+                    {showBlueprints && (
+                      <div className="grid sm:grid-cols-3 gap-2 mt-2.5">
+                        {suggestions.slice(0, 6).map(s => {
+                          const active = prompt === s.prompt;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => applySuggestion(s)}
+                              className={`p-2.5 rounded-xl border text-left transition flex flex-col justify-between gap-1 ${
+                                active
+                                  ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-2 ring-indigo-500/20'
+                                  : 'border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 bg-white dark:bg-slate-900'
+                              }`}
+                            >
+                              <div>
+                                <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {s.title}
+                                </div>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">
+                                  {s.tagline}
+                                </p>
+                              </div>
+                              <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
+                                {s.slug} · {s.recommendedWidgets.length} blocks
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Pin Specific Live Barnabas Widgets */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 bg-slate-50/60 dark:bg-slate-800/30 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                      ⚡ Pin Specific Live Barnabas Widgets ({selectedWidgets.length} selected)
+                      ⚡ {sourceTab === 'url' ? 'Pin Extra Live Widgets (Optional)' : 'Pin Specific Live Barnabas Widgets'} ({selectedWidgets.length} selected)
                     </span>
                     <p className="text-[10px] text-slate-500">
-                      Optional — green dots show tools already active for this tenant. AI auto-connects real IDs &amp; tokens.
+                      {sourceTab === 'url'
+                        ? 'Leave empty to import only what exists on the URL. Select widgets here only if you want them added too.'
+                        : 'Optional — green dots show tools already active for this tenant. AI auto-connects real IDs & tokens.'}
                     </p>
                   </div>
                   <button
@@ -684,11 +839,11 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                     {generating ? (
                       <>
                         <Loader2 size={15} className="animate-spin" />
-                        {sourceUrl.trim() ? 'Scanning URL & Building Page...' : 'Designing Page...'}
+                        {sourceTab === 'url' ? 'Importing URL & Building Page...' : 'Designing Page...'}
                       </>
                     ) : (
                       <>
-                        <Sparkles size={15} /> Generate Page Plan
+                        <Sparkles size={15} /> {sourceTab === 'url' ? 'Import Page Plan' : 'Generate Page Plan'}
                       </>
                     )}
                   </button>
@@ -705,7 +860,7 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
                     {result.crawledSourceUrl && (
                       <span className="px-2 py-0.5 rounded-full bg-white/70 dark:bg-emerald-900/60 font-medium">
-                        Imported from {result.crawledSourceUrl}
+                        {result.importMode === 'faithful' ? 'Exact import' : 'Modernized import'} from {result.crawledSourceUrl}
                       </span>
                     )}
                     {result.imagesImported > 0 && (
@@ -789,6 +944,8 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                     const isTool = blk.type.startsWith('tool_');
                     const isMinistriesList = blk.type === 'ministries_grid';
                     const listItems: any[] = isMinistriesList && Array.isArray(blk.data?.items) ? blk.data.items : [];
+                    const isButtonLinks = blk.type === 'button_links';
+                    const buttonLinkItems: any[] = isButtonLinks && Array.isArray(blk.data?.buttons) ? blk.data.buttons : [];
                     const activeListLayout = String(blk.data?.layout || 'theme_auto');
                     return (
                       <div
@@ -826,6 +983,11 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                                 {listItems.length} item{listItems.length === 1 ? '' : 's'}
                               </span>
                             )}
+                            {isButtonLinks && buttonLinkItems.length > 0 && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                                {buttonLinkItems.length} button{buttonLinkItems.length === 1 ? '' : 's'}
+                              </span>
+                            )}
                             {bindingNote && (
                               <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
                                 {bindingNote}
@@ -839,6 +1001,19 @@ export const AiPageBuilderModal: React.FC<AiPageBuilderModalProps> = ({
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
                               {blk.subheading}
                             </p>
+                          )}
+                          {isButtonLinks && buttonLinkItems.length > 0 && (
+                            <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-1.5">
+                              {buttonLinkItems.map((btn, bIdx) => (
+                                <span
+                                  key={btn.id || bIdx}
+                                  title={btn.href || ''}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                                >
+                                  {btn.label || 'Button'}
+                                </span>
+                              ))}
+                            </div>
                           )}
                           {isMinistriesList && listItems.length > 0 && (
                             <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">

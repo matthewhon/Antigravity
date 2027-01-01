@@ -8,7 +8,7 @@
  */
 import crypto from 'crypto';
 import { generateGeminiContent } from './geminiProxy';
-import { crawlSingleChurchPage, type SiteCrawlResult } from './siteCrawler';
+import { crawlSingleChurchPage, enrichCrawledPageLinks, type SiteCrawlResult } from './siteCrawler';
 import { importDiscoveredMedia } from './siteMediaImporter';
 import { buildBoundNativeToolBlock, type BoundBarnabasToolsInventory } from './siteAssembler';
 import {
@@ -57,10 +57,9 @@ const WIDGET_LABELS: Record<NativeToolBlockType, string> = {
   tool_custom_html: 'Custom HTML Embed',
 };
 
-const PAGE_BUILDER_SYSTEM_PROMPT = `You are an expert church website architect inside Barnabas Website Studio.
-Your job is to design a complete, welcoming, conversion-focused church webpage using ONLY the available content blocks and live Barnabas Website Tool blocks.
+export type AiPageImportMode = 'faithful' | 'modernize';
 
-AVAILABLE CONTENT BLOCKS (9):
+const CONTENT_BLOCKS_SPEC = `AVAILABLE CONTENT BLOCKS (10):
 - "hero": data { images: string[], primaryCta?: { label, href, style }, secondaryCta?: { label, href, style } }
 - "split_feature": data { body: string, images: string[], cta?: { label, href, style } }
 - "service_times_map": data { showMap: boolean, primaryCta?: { label, href, style } }
@@ -69,9 +68,10 @@ AVAILABLE CONTENT BLOCKS (9):
 - "beliefs_accordion": data { items: [{ id, title, body, scripture? }] }
 - "next_steps": data { steps: [{ id, stepNumber, title, description, ctaLabel, ctaHref }] }
 - "cta_banner": data { primaryCta: { label, href, style } }
-- "rich_text": data { html: "<p>...</p>" }
+- "button_links": data { body?: string, textPosition?: "above"|"below", layout: "stack"|"grid_2"|"inline", buttonSize?: "compact"|"comfortable"|"large", align?: "left"|"center"|"right", containerWidth?: "mobile"|"medium"|"wide", padding?: "compact"|"standard", showArrows?: boolean, buttons: [{ id, label, subtitle?, href, icon?, style?: "primary"|"secondary"|"outline"|"card"|"link", openInNewTab?: boolean }] }
+- "rich_text": data { html: "<p>...</p>" }`;
 
-AVAILABLE LIVE BARNABAS WEBSITE TOOL WIDGETS (24):
+const TOOL_BLOCKS_SPEC = `AVAILABLE LIVE BARNABAS WEBSITE TOOL WIDGETS (24):
 - "tool_events": data { source: "calendar"|"registrations", layout: "cards"|"poster"|"list"|"table"|"month", gridCols: "2"|"3"|"4", maxItems: number, showLocation: boolean, showTime: boolean, showSearch: boolean, showTagFilters: boolean, allowViewSwitch: boolean, showWeeklyRhythm: boolean, tagFilter?: string, ctaText: string, viewAllHref?: string }
 - "tool_featured_event": data { source: "auto"|"calendar"|"registrations", eventId?: string, eventStyle: "hero"|"card"|"compact", showCountdown: boolean, showLocation: boolean, ctaText: string }
 - "tool_registrations": data { layout: "cards"|"list"|"simplified_list", gridCols: "2"|"3", dateFilter: "future"|"month"|"all", tagFilter?: string, maxItems: number, showSearch: boolean, ctaText: string }
@@ -95,21 +95,51 @@ AVAILABLE LIVE BARNABAS WEBSITE TOOL WIDGETS (24):
 - "tool_photo_gallery": data { albumId?: string, galleryToken?: string, maxPhotos: number }
 - "tool_photo_upload": data { albumId?: string, uploadToken?: string }
 - "tool_giving": data { layout: "accent_banner"|"split_story"|"ways_to_give"|"dark_spotlight"|"editorial_scripture"|"bento_impact", ctaLabel: string, givingUrl?: string, secondaryNote?: string, secondaryCtaLabel?: string, secondaryCtaHref?: string, scriptureQuote?: string, scriptureRef?: string, textToGive?: string, showTrustBadges?: boolean, showInPerson?: boolean, showMail?: boolean }
-- "tool_custom_html": data { html: string, renderMode: "sandboxed", containerWidth: "contained"|"narrow"|"full", height: number, autoHeight: boolean, label: string }
+- "tool_custom_html": data { html: string, renderMode: "sandboxed", containerWidth: "contained"|"narrow"|"full", height: number, autoHeight: boolean, label: string }`;
+
+const PAGE_BUILDER_SYSTEM_PROMPT = `You are an expert church website architect inside Barnabas Website Studio.
+Your job is to build a focused single church webpage matching ONLY what the user requested using the available content blocks and live Barnabas Website Tool blocks.
+
+${CONTENT_BLOCKS_SPEC}
+
+${TOOL_BLOCKS_SPEC}
 
 RULES:
-1. Keep pages lean and focused (typically 2 to 5 well-paced sections, alternating variants "default", "alt", "accent"). Do NOT pad a single-topic page with extra filler sections.
-2. SINGLE-LIST CONSOLIDATION: When the request or crawled page focuses on a list of ministries, outreach programs, missions, or serve opportunities (such as an Outreach or Ministries page), keep ALL discovered items together inside ONE unified "ministries_grid" block instead of splitting items into separate "split_feature" or "tool_form" sections, and do NOT drop items (such as "Other Events"). Keep the page's real title (e.g., "Community Outreach") as the lead heading, preserve full authentic item descriptions, and pick the best "ministries_grid" data.layout:
-   - "alternating_rows" or "spotlight_grid" when 3–8 items have multi-sentence descriptions (ideal for outreach/ministry detail pages)
+1. SCOPE DISCIPLINE: Build ONLY what the user asked for. Match the size and complexity of the request (a minimal link-hub or single-topic page should be 1–2 sections; a multi-topic page 2–5 sections, alternating variants "default", "alt", "accent"). NEVER pad a page with extra filler sections or unrequested widgets from TENANT_INVENTORY just because those tools exist in the church's account.
+2. LINK HUBS & ACTION BUTTONS: When the user asks for a mobile quick-links page, QR-code card, or button stack, use "button_links" (layout: "stack", containerWidth: "mobile", padding: "compact") instead of bloating the page into multiple full widget sections.
+3. SINGLE-LIST CONSOLIDATION: When the request focuses on a list of ministries, outreach programs, missions, or serve opportunities, keep ALL discovered items together inside ONE unified "ministries_grid" block instead of splitting items into separate "split_feature" or "tool_form" sections, and do NOT drop items. Pick the best "ministries_grid" data.layout:
+   - "alternating_rows" or "spotlight_grid" when 3–8 items have multi-sentence descriptions
    - "cards_grid" (with columns: "auto") when items have concise descriptions and real photos
    - "horizontal_cards" or "editorial_list" when many items lack photos
    - "tabbed_showcase" when a compact interactive selector is requested
-3. ACCURATE PHOTO PAIRING: When CRAWLED_IMAGE_MANIFEST is provided, ONLY set an item's "imageUrl" if a manifest entry's "nearestHeading" or "alt" genuinely matches that specific item. NEVER guess or swap photos across different ministries, and NEVER assign an entry marked "isRepeatedPlaceholder": true — omit "imageUrl" instead so the UI falls back cleanly.
-4. Only include a closing "tool_form" or "cta_banner" if the source page or request genuinely has a form or closing invitation (never convert one of the listed ministries itself into an unrelated form).
-5. Prefer real tenant tool IDs/tokens from the provided TENANT_INVENTORY. Never invent fake IDs, fake emails, or fake addresses.
-6. If PREFERRED_WIDGETS are provided, you MUST include every requested widget type.
-7. Keep copy warm, authentic, and tailored to the church's voice and location.
-8. Output ONLY valid JSON matching the exact response schema — no markdown code fences or prose.`;
+4. ACCURATE PHOTO PAIRING: When CRAWLED_IMAGE_MANIFEST is provided, ONLY set an item's "imageUrl" if a manifest entry's "nearestHeading" or "alt" genuinely matches that specific item. NEVER guess or swap photos across different ministries, and NEVER assign an entry marked "isRepeatedPlaceholder": true or "isAppBadge": true — omit "imageUrl" instead so the UI falls back cleanly.
+5. Only include a closing "tool_form" or "cta_banner" if the source page or request genuinely asks for a form or closing invitation.
+6. Prefer real tenant tool IDs/tokens from the provided TENANT_INVENTORY. Never invent fake IDs, fake emails, or fake addresses.
+7. If PREFERRED_WIDGETS are provided, you MUST include every requested widget type.
+8. Keep copy warm, authentic, and tailored to the church's voice and location.
+9. Output ONLY valid JSON matching the exact response schema — no markdown code fences or prose.`;
+
+const URL_IMPORT_FAITHFUL_SYSTEM_PROMPT = `You are a precision single-page importer inside Barnabas Website Studio.
+Your job is to faithfully recreate ONLY the content that actually exists on the single CRAWLED REFERENCE URL — NEVER run a site review, NEVER invent new sections, and NEVER add unrequested Barnabas tools or copy that are not on that page.
+
+${CONTENT_BLOCKS_SPEC}
+
+EMBED BLOCKS (ONLY use if the source page literally contains an embed/video, OR if explicitly listed in PREFERRED_WIDGETS or USER_NOTES):
+- "tool_youtube_featured": data { videoId?: string, layout: "split_spotlight"|"cinema_banner"|"centered_card" }
+- "tool_custom_html": data { html: string, renderMode: "sandboxed", containerWidth: "contained"|"narrow"|"full", height: number, autoHeight: boolean, label: string }
+(Any other "tool_*" block may ONLY be used if explicitly listed in PREFERRED_WIDGETS, explicitly requested in USER_NOTES, or if the crawled page itself has inlineFormCount > 0 with an actual embedded form on the page.)
+
+STRICT FIDELITY RULES:
+1. MATCH ONLY WHAT IS ON THE SOURCE PAGE: Recreate ONLY the headings, text, photos, links, buttons, lists, and embeds that appear on the crawled URL. NEVER invent extra sections, extra paragraphs, FAQs, welcome text, service times, maps, testimonials, next steps, newsletters, events, sermons, or fabricated CTAs (like "Plan a Visit") that are not on the page.
+2. MATCH THE SOURCE PAGE'S FOOTPRINT: If the source page only has 1 or 2 short sections, output ONLY 1 or 2 blocks. Never pad a simple page to 4–5 sections.
+3. LINK HUBS, FUNNELS & STACKED BUTTONS: When the source page is a link-in-bio, QR card, funnel page, or action-button list (e.g., short headings + stacked links such as "Give Here", "Connect Card", "Prayer Request", and/or "Install our church app" with Apple App Store / Google Play links), represent it cleanly using 1–2 "button_links" blocks (layout: "stack", containerWidth: "mobile", padding: "compact", align: "center"). Preserve the EXACT button labels and exact destination hrefs from PAGE_LINKS (set openInNewTab: true for external URLs). If the page has a second heading for app downloads, put the App Store & Google Play links in their own clean "button_links" block under that heading.
+4. KEEP SIMPLE OUTBOUND LINKS AS BUTTONS — DO NOT SWAP FOR FULL WIDGETS: If the source page only links out to a giving page, form URL, prayer form URL, or app store (and inlineFormCount === 0), keep them as button links inside "button_links" pointing to those exact source URLs! Do NOT replace a simple link button with a full "tool_giving", "tool_form", "tool_prayer_request", "tool_events", "tool_groups", "tool_sermons", or "tool_newsletter" section unless the user explicitly requested it in PREFERRED_WIDGETS or USER_NOTES.
+5. IGNORE SITE CHROME: Ignore global site navigation links and footer boilerplate (entries marked inChrome: true or generic site header/footer chrome). Focus strictly on the target page's own body content.
+6. SINGLE-LIST CONSOLIDATION: If the source page is a list of ministries, outreach programs, missions, or staff, keep ALL discovered items together inside ONE unified "ministries_grid" or "staff_grid" block and preserve full authentic descriptions without dropping items.
+7. ACCURATE PHOTO PAIRING & NO BADGE/PLACEHOLDER BLOAT: Use ONLY images from CRAWLED_IMAGE_MANIFEST that genuinely belong to that section. NEVER use entries marked "isRepeatedPlaceholder": true or "isAppBadge": true inside hero/split_feature/ministries_grid images (turn app store badge links into clean buttons in "button_links" instead!). Do NOT create a separate giant "hero" section with invented copy just to display a promotional graphic unless the page genuinely has a top hero headline/banner — and if you include a hero banner image, NEVER invent a "Plan a Visit" CTA button that wasn't on the page.
+8. CLEAN TITLE & SLUG: If the crawled Page Title is a raw URL/hostname or the Source Path is a random preview ID (like /preview/PoOJgRaRE...), derive a clean, concise human title, navLabel (<= 24 chars), and /slug from the page's actual headings and links (e.g., "Quick Links" / "/links").
+9. If PREFERRED_WIDGETS are explicitly provided, include every requested widget type.
+10. Output ONLY valid JSON matching the exact response schema — no markdown code fences or prose.`;
 
 /**
  * Inspects a tenant's live Barnabas tools, YouTube media, and existing pages to suggest
@@ -350,15 +380,87 @@ export interface CrawledImageManifestEntry {
   url: string;
   alt?: string;
   nearestHeading?: string;
+  linkedHref?: string;
   context: 'logo' | 'hero' | 'content';
   occurrences: number;
   isRepeatedPlaceholder: boolean;
+  isAppBadge?: boolean;
+}
+
+export function isAppStoreHref(href?: string): boolean {
+  return /(?:apps\.apple\.com|itunes\.apple\.com|play\.google\.com\/store\/apps)/i.test(String(href || ''));
+}
+
+function isOpaqueUrlOrPreviewTitle(raw?: string): boolean {
+  const t = String(raw || '').trim();
+  if (!t) return true;
+  if (/^https?:\/\//i.test(t)) return true;
+  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+\//i.test(t)) return true;
+  if (/^\/?(?:preview|funnel)\/[A-Za-z0-9_-]{8,}/i.test(t)) return true;
+  return false;
+}
+
+function isOpaquePreviewPath(rawPath?: string): boolean {
+  const p = String(rawPath || '').trim();
+  if (!p || p === '/') return true;
+  if (/^\/(?:v\d+\/)?(?:preview|funnel|page)\/[A-Za-z0-9_-]{8,}/i.test(p)) return true;
+  if (/^\/[A-Za-z0-9_-]{16,}$/.test(p) && !p.includes('-')) return true;
+  return false;
+}
+
+export function extractMainCrawledLinks(
+  crawled: SiteCrawlResult | null | undefined
+): Array<{ href: string; text: string; inChrome?: boolean }> {
+  const page = crawled?.pages?.[0];
+  if (!page) return [];
+  const enriched = enrichCrawledPageLinks(page.links || []);
+  const pageUrlClean = page.url.replace(/#.*$/, '');
+  const usable = enriched.filter(l => {
+    if (!l.text || !l.text.trim()) return false;
+    if (l.href.replace(/#.*$/, '') === pageUrlClean) return false;
+    return true;
+  });
+  const nonChrome = usable.filter(l => !l.inChrome);
+  return (nonChrome.length > 0 ? nonChrome : usable).slice(0, 40);
+}
+
+function deriveCleanCrawledIdentity(
+  crawled: SiteCrawlResult | null | undefined,
+  requestedTitle?: string,
+  requestedSlug?: string
+): { title: string; navLabel: string; slug: string } {
+  const page = crawled?.pages?.[0];
+  const rawTitle = requestedTitle?.trim() || (!isOpaqueUrlOrPreviewTitle(page?.title) ? page?.title?.split(/[|\-–]/)[0]?.trim() : '');
+  const firstHeading = page?.headings?.[0]?.replace(/[.!?]+$/, '').trim() || '';
+  const mainLinks = extractMainCrawledLinks(crawled);
+
+  let title = rawTitle || firstHeading || (mainLinks.length > 0 ? 'Quick Links' : 'New Church Page');
+  if (isOpaqueUrlOrPreviewTitle(title)) {
+    title = firstHeading || (mainLinks.length > 0 ? 'Quick Links' : 'New Church Page');
+  }
+
+  const navLabel =
+    (requestedTitle?.trim() || (title.length <= 28 ? title : mainLinks.length >= 2 ? 'Quick Links' : title))
+      .slice(0, 32)
+      .trim() || 'Page';
+
+  let slugSource = requestedSlug?.trim() || '';
+  if (!slugSource) {
+    if (page?.path && !isOpaquePreviewPath(page.path)) {
+      slugSource = page.path;
+    } else if (mainLinks.length >= 2 && /^(?:find what you need|quick links|links)/i.test(title)) {
+      slugSource = '/links';
+    } else {
+      slugSource = navLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    }
+  }
+  return { title: title.slice(0, 120), navLabel, slug: slugSource };
 }
 
 /**
  * Builds a structured, section-aware image manifest from a crawled page so Gemini
  * pairs each photo with the exact ministry/section heading it came from and skips
- * repeated stock placeholder images.
+ * repeated stock placeholder images or app-store download badges.
  */
 export function buildCrawledImageManifest(
   crawled: SiteCrawlResult | null | undefined,
@@ -366,9 +468,11 @@ export function buildCrawledImageManifest(
 ): {
   manifest: CrawledImageManifestEntry[];
   placeholderUrls: Set<string>;
+  appBadgeUrls: Set<string>;
 } {
   const manifest: CrawledImageManifestEntry[] = [];
   const placeholderUrls = new Set<string>();
+  const appBadgeUrls = new Set<string>();
   const pageImages = crawled?.pages?.[0]?.images || [];
   const seenResolved = new Set<string>();
 
@@ -380,23 +484,32 @@ export function buildCrawledImageManifest(
 
     const occurrences = Number(img.occurrences || 1);
     const isRepeatedPlaceholder = occurrences >= 2 && img.context === 'content';
+    const isAppBadge =
+      isAppStoreHref(img.linkedHref) ||
+      /(?:app[-_ ]?store|google[-_ ]?play|play[-_ ]?store)/i.test(`${img.alt || ''} ${img.url}`);
     if (isRepeatedPlaceholder) {
       placeholderUrls.add(img.url);
       placeholderUrls.add(resolved);
+    }
+    if (isAppBadge) {
+      appBadgeUrls.add(img.url);
+      appBadgeUrls.add(resolved);
     }
 
     manifest.push({
       url: resolved,
       ...(img.alt ? { alt: img.alt.slice(0, 120) } : {}),
       ...(img.nearestHeading ? { nearestHeading: img.nearestHeading.slice(0, 120) } : {}),
+      ...(img.linkedHref ? { linkedHref: img.linkedHref } : {}),
       context: img.context,
       occurrences,
       isRepeatedPlaceholder,
+      ...(isAppBadge ? { isAppBadge: true } : {}),
     });
     if (manifest.length >= 16) break;
   }
 
-  return { manifest, placeholderUrls };
+  return { manifest, placeholderUrls, appBadgeUrls };
 }
 
 /**
@@ -417,6 +530,7 @@ export function normalizeAiGeneratedPage(params: {
   preferredWidgets?: SiteBlockType[];
   requestedTitle?: string;
   requestedSlug?: string;
+  importMode?: AiPageImportMode;
   now?: string;
 }): {
   page: SitePage;
@@ -437,19 +551,33 @@ export function normalizeAiGeneratedPage(params: {
     preferredWidgets = [],
     requestedTitle,
     requestedSlug,
+    importMode,
     now = new Date().toISOString(),
   } = params;
 
   const safeRaw = raw && typeof raw === 'object' ? raw : {};
   const existingSet = new Set(existingSlugs.map(s => normalizePageSlug(s)));
+  const isFaithfulImport = Boolean(crawled && importMode === 'faithful');
+  const cleanCrawledId = crawled ? deriveCleanCrawledIdentity(crawled, requestedTitle, requestedSlug) : null;
 
-  const title = String(requestedTitle || safeRaw.title || 'New Church Page').trim().slice(0, 120) || 'New Church Page';
-  const navLabel = String(safeRaw.navLabel || requestedTitle || title.split('|')[0]).trim().slice(0, 36) || 'Page';
-  const slug = makeUniqueSlug(
-    requestedSlug || safeRaw.slug || navLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    existingSet,
-    allowExistingSlug
-  );
+  const rawTitleCandidate = String(requestedTitle || safeRaw.title || '').trim();
+  const title = (
+    rawTitleCandidate && !isOpaqueUrlOrPreviewTitle(rawTitleCandidate)
+      ? rawTitleCandidate
+      : cleanCrawledId?.title || 'New Church Page'
+  ).slice(0, 120);
+  const rawNavCandidate = String(safeRaw.navLabel || requestedTitle || title.split('|')[0]).trim();
+  const navLabel = (
+    rawNavCandidate && !isOpaqueUrlOrPreviewTitle(rawNavCandidate)
+      ? rawNavCandidate
+      : cleanCrawledId?.navLabel || 'Page'
+  ).slice(0, 36);
+  const rawSlugCandidate = String(requestedSlug || safeRaw.slug || '').trim();
+  const chosenSlugSource =
+    rawSlugCandidate && !isOpaquePreviewPath(rawSlugCandidate)
+      ? rawSlugCandidate
+      : cleanCrawledId?.slug || navLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const slug = makeUniqueSlug(chosenSlugSource, existingSet, allowExistingSlug);
   const metaDescription = String(
     safeRaw.metaDescription || `${title} — ${churchName}`
   )
@@ -463,14 +591,14 @@ export function normalizeAiGeneratedPage(params: {
     return hostedMediaMap.get(trimmed) || trimmed;
   };
 
-  const { placeholderUrls } = buildCrawledImageManifest(crawled, hostedMediaMap);
+  const { placeholderUrls, appBadgeUrls } = buildCrawledImageManifest(crawled, hostedMediaMap);
 
   const hostedGalleryUrls = [
     ...(crawled?.heroCandidates || []),
     ...(crawled?.galleryCandidates || []),
   ]
     .map(u => resolveMedia(u))
-    .filter((u): u is string => Boolean(u) && !placeholderUrls.has(u));
+    .filter((u): u is string => Boolean(u) && !placeholderUrls.has(u) && !appBadgeUrls.has(u));
 
   const validFormIds = new Set(tools.forms.map(f => f.id));
   const validPledgeIds = new Set(tools.pledgeCampaigns.map(c => c.id));
@@ -492,16 +620,34 @@ export function normalizeAiGeneratedPage(params: {
     if (!blk.type.startsWith('tool_')) {
       // Resolve any crawled image URLs inside content blocks to hosted Storage URLs
       const data = { ...(blk.data || {}) };
+      if (typeof data.backgroundImageUrl === 'string' && data.backgroundImageUrl.trim()) {
+        const resolvedBg = resolveMedia(data.backgroundImageUrl);
+        if (resolvedBg && !placeholderUrls.has(resolvedBg) && !appBadgeUrls.has(resolvedBg)) {
+          data.backgroundImageUrl = resolvedBg;
+        } else {
+          delete data.backgroundImageUrl;
+        }
+      }
       if (Array.isArray(data.images)) {
-        data.images = data.images.map((u: any) => resolveMedia(u)).filter(Boolean);
-        if (data.images.length === 0 && (blk.type === 'hero' || blk.type === 'split_feature') && hostedGalleryUrls.length > 0) {
+        data.images = data.images
+          .map((u: any) => resolveMedia(u))
+          .filter((u): u is string => Boolean(u) && !placeholderUrls.has(u) && !appBadgeUrls.has(u));
+        if (
+          !isFaithfulImport &&
+          data.images.length === 0 &&
+          (blk.type === 'hero' || blk.type === 'split_feature') &&
+          hostedGalleryUrls.length > 0
+        ) {
           data.images = hostedGalleryUrls.slice(0, blk.type === 'hero' ? 2 : 4);
         }
       }
       if (Array.isArray(data.items)) {
         data.items = data.items.map((item: any, idx: number) => {
           const resolvedImg = item?.imageUrl ? resolveMedia(item.imageUrl) : undefined;
-          const cleanImg = resolvedImg && !placeholderUrls.has(resolvedImg) ? resolvedImg : undefined;
+          const cleanImg =
+            resolvedImg && !placeholderUrls.has(resolvedImg) && !appBadgeUrls.has(resolvedImg)
+              ? resolvedImg
+              : undefined;
           const nextItem = {
             id: item?.id || `item_${idx + 1}`,
             ...item,
@@ -857,6 +1003,7 @@ export function buildDeterministicFallbackPage(params: {
   preferredWidgets?: SiteBlockType[];
   requestedTitle?: string;
   requestedSlug?: string;
+  importMode?: AiPageImportMode;
 }): {
   page: SitePage;
   summary: string;
@@ -869,51 +1016,126 @@ export function buildDeterministicFallbackPage(params: {
     preferredWidgets = [],
     requestedTitle,
     requestedSlug,
+    importMode,
   } = params;
 
-  const lower = `${prompt} ${requestedTitle || ''} ${crawled?.pages?.[0]?.title || ''}`.toLowerCase();
+  const isFaithfulUrlImport = Boolean(crawled && (importMode || 'faithful') === 'faithful');
   const inferredWidgets = new Set<SiteBlockType>(preferredWidgets);
 
-  if (/bulletin|sunday\s*hub|sunday\s*guide/i.test(lower)) inferredWidgets.add('tool_bulletin');
-  if (/sermon\s*note|study\s*guide|outline/i.test(lower)) inferredWidgets.add('tool_sermon_notes');
-  if (/prayer|pray|care/i.test(lower)) inferredWidgets.add('tool_prayer_request');
-  if (/podcast|audio|listen/i.test(lower)) inferredWidgets.add('tool_podcast');
-  if (/youtube\s*live|watch\s*live|live\s*video|live\s*player|live\s*broadcast/i.test(lower)) inferredWidgets.add('tool_youtube_live');
-  if (/live|stream|countdown/i.test(lower)) inferredWidgets.add('tool_livestream_banner');
-  if (/short|clip/i.test(lower)) inferredWidgets.add('tool_youtube_shorts');
-  if (/playlist|series/i.test(lower)) inferredWidgets.add('tool_youtube_playlists');
-  if (/featured\s*video|welcome\s*video|easter\s*video/i.test(lower)) inferredWidgets.add('tool_youtube_featured');
-  if (/sermon|watch/i.test(lower)) inferredWidgets.add('tool_sermons');
-  if (/poll|survey|vote/i.test(lower)) inferredWidgets.add('tool_poll');
-  if (/gift|disc|mbti|personality|assessment|check-?in/i.test(lower)) inferredWidgets.add('tool_assessment');
-  if (/next\s*step|growth\s*track|serve/i.test(lower)) inferredWidgets.add('next_steps');
-  if (/forms?\s*(directory|hub|list)|volunteer/i.test(lower)) inferredWidgets.add('tool_forms_directory');
-  if (/featured\s*event|easter|christmas|vbs|camp/i.test(lower)) inferredWidgets.add('tool_featured_event');
-  if (/event|calendar/i.test(lower)) inferredWidgets.add('tool_events');
-  if (/regist|sign-?up/i.test(lower)) inferredWidgets.add('tool_registrations');
-  if (/group|bible\s*class|small\s*group/i.test(lower)) inferredWidgets.add('tool_groups');
-  if (/pledge|campaign|building/i.test(lower)) inferredWidgets.add('tool_pledge_campaign');
-  if (/give|giving|generos|donat/i.test(lower)) inferredWidgets.add('tool_giving');
-  if (/newsletter|email\s*update|subscribe/i.test(lower)) inferredWidgets.add('tool_newsletter');
-  if (/upload\s*photo|photo\s*upload|guest\s*upload/i.test(lower)) inferredWidgets.add('tool_photo_upload');
-  if (/photo|gallery|album/i.test(lower)) inferredWidgets.add('tool_photo_gallery');
-  if (/visit|rsvp|contact|form/i.test(lower)) inferredWidgets.add('tool_form');
+  // For faithful URL imports, ONLY honor explicitly pinned widgets and explicit user prompt
+  // instructions — NEVER keyword-guess extra Barnabas widgets from the crawled URL/title.
+  const keywordSource = isFaithfulUrlImport
+    ? prompt.toLowerCase()
+    : `${prompt} ${requestedTitle || ''} ${crawled?.pages?.[0]?.title || ''}`.toLowerCase();
+
+  if (keywordSource.trim()) {
+    if (/bulletin|sunday\s*hub|sunday\s*guide/i.test(keywordSource)) inferredWidgets.add('tool_bulletin');
+    if (/sermon\s*note|study\s*guide|outline/i.test(keywordSource)) inferredWidgets.add('tool_sermon_notes');
+    if (/prayer|pray|care/i.test(keywordSource)) inferredWidgets.add('tool_prayer_request');
+    if (/podcast|audio|listen/i.test(keywordSource)) inferredWidgets.add('tool_podcast');
+    if (/youtube\s*live|watch\s*live|live\s*video|live\s*player|live\s*broadcast/i.test(keywordSource)) inferredWidgets.add('tool_youtube_live');
+    if (/live|stream|countdown/i.test(keywordSource)) inferredWidgets.add('tool_livestream_banner');
+    if (/short|clip/i.test(keywordSource)) inferredWidgets.add('tool_youtube_shorts');
+    if (/playlist|series/i.test(keywordSource)) inferredWidgets.add('tool_youtube_playlists');
+    if (/featured\s*video|welcome\s*video|easter\s*video/i.test(keywordSource)) inferredWidgets.add('tool_youtube_featured');
+    if (/sermon|watch/i.test(keywordSource)) inferredWidgets.add('tool_sermons');
+    if (/poll|survey|vote/i.test(keywordSource)) inferredWidgets.add('tool_poll');
+    if (/gift|disc|mbti|personality|assessment|check-?in/i.test(keywordSource)) inferredWidgets.add('tool_assessment');
+    if (/next\s*step|growth\s*track|serve/i.test(keywordSource)) inferredWidgets.add('next_steps');
+    if (/forms?\s*(directory|hub|list)|volunteer/i.test(keywordSource)) inferredWidgets.add('tool_forms_directory');
+    if (/featured\s*event|easter|christmas|vbs|camp/i.test(keywordSource)) inferredWidgets.add('tool_featured_event');
+    if (/event|calendar/i.test(keywordSource)) inferredWidgets.add('tool_events');
+    if (/regist|sign-?up/i.test(keywordSource)) inferredWidgets.add('tool_registrations');
+    if (/group|bible\s*class|small\s*group/i.test(keywordSource)) inferredWidgets.add('tool_groups');
+    if (/pledge|campaign|building/i.test(keywordSource)) inferredWidgets.add('tool_pledge_campaign');
+    if (/give|giving|generos|donat/i.test(keywordSource)) inferredWidgets.add('tool_giving');
+    if (/newsletter|email\s*update|subscribe/i.test(keywordSource)) inferredWidgets.add('tool_newsletter');
+    if (/upload\s*photo|photo\s*upload|guest\s*upload/i.test(keywordSource)) inferredWidgets.add('tool_photo_upload');
+    if (/photo|gallery|album/i.test(keywordSource)) inferredWidgets.add('tool_photo_gallery');
+    if (/visit|rsvp|contact|form/i.test(keywordSource)) inferredWidgets.add('tool_form');
+  }
 
   const crawledPage = crawled?.pages?.[0];
-  const fallbackTitle =
-    requestedTitle ||
-    crawledPage?.headings?.[0] ||
-    crawledPage?.title?.split(/[|\-–]/)[0]?.trim() ||
-    'New Church Page';
+  const cleanId = crawled
+    ? deriveCleanCrawledIdentity(crawled, requestedTitle, requestedSlug)
+    : {
+        title: requestedTitle?.trim() || 'New Church Page',
+        navLabel: (requestedTitle?.trim() || 'New Church Page').slice(0, 32),
+        slug: requestedSlug?.trim() || (requestedTitle?.trim() || 'new-page').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      };
+  const fallbackTitle = cleanId.title;
 
   const blocks: any[] = [];
-  if (crawledPage?.text) {
-    const paragraphs = crawledPage.text
+  if (crawledPage) {
+    const bodyText = (crawledPage.mainText || crawledPage.text || '').trim();
+    const paragraphs = bodyText
       .split(/\n{2,}/)
       .map(p => p.trim())
       .filter(p => p.length > 25)
       .slice(0, 4);
-    if (paragraphs.length > 0) {
+    const mainLinks = extractMainCrawledLinks(crawled);
+    const isLinkHubPage =
+      mainLinks.length >= 2 && (paragraphs.length === 0 || bodyText.length <= 500);
+
+    if (isLinkHubPage) {
+      const appLinks = mainLinks.filter(l => isAppStoreHref(l.href));
+      const actionLinks = mainLinks.filter(l => !isAppStoreHref(l.href));
+      const headings = crawledPage.headings || [];
+      const appHeading =
+        headings.find(h => /\bapp\b|install|download/i.test(h)) ||
+        (appLinks.length > 0 ? 'Install our church app' : '');
+      const primaryHeading =
+        headings.find(h => h !== appHeading) || fallbackTitle;
+
+      if (actionLinks.length > 0) {
+        blocks.push({
+          type: 'button_links',
+          heading: primaryHeading,
+          variant: 'default',
+          data: {
+            layout: 'stack',
+            buttonSize: 'comfortable',
+            align: 'center',
+            containerWidth: 'mobile',
+            padding: 'compact',
+            showArrows: true,
+            buttons: actionLinks.slice(0, 12).map((l, idx) => ({
+              id: `btn_${idx + 1}`,
+              label: l.text,
+              href: l.href,
+              style: 'primary',
+              openInNewTab: true,
+            })),
+          },
+        });
+      }
+      if (appLinks.length > 0) {
+        blocks.push({
+          type: 'button_links',
+          heading: appHeading || 'Install our church app',
+          variant: actionLinks.length > 0 ? 'alt' : 'default',
+          data: {
+            layout: 'stack',
+            buttonSize: 'comfortable',
+            align: 'center',
+            containerWidth: 'mobile',
+            padding: 'compact',
+            showArrows: true,
+            buttons: appLinks.map((l, idx) => ({
+              id: `app_${idx + 1}`,
+              label: l.text,
+              href: l.href,
+              style: 'outline',
+              openInNewTab: true,
+            })),
+          },
+        });
+      }
+    } else if (paragraphs.length > 0) {
+      const { placeholderUrls, appBadgeUrls } = buildCrawledImageManifest(crawled, params.hostedMediaMap);
+      const safeImages = [...(crawled?.heroCandidates || []), ...(crawled?.galleryCandidates || [])]
+        .filter(u => !placeholderUrls.has(u) && !appBadgeUrls.has(u))
+        .slice(0, 4);
       blocks.push({
         type: 'split_feature',
         eyebrow: churchName,
@@ -921,7 +1143,22 @@ export function buildDeterministicFallbackPage(params: {
         variant: 'default',
         data: {
           body: paragraphs.join('\n\n').slice(0, 1200),
-          images: [...(crawled?.heroCandidates || []), ...(crawled?.galleryCandidates || [])].slice(0, 4),
+          images: safeImages,
+        },
+      });
+    } else if (bodyText) {
+      blocks.push({
+        type: 'rich_text',
+        heading: fallbackTitle,
+        variant: 'default',
+        data: {
+          html: bodyText
+            .split(/\n+/)
+            .map(line => line.trim())
+            .filter(Boolean)
+            .slice(0, 10)
+            .map(line => `<p>${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`)
+            .join(''),
         },
       });
     }
@@ -956,10 +1193,11 @@ export function buildDeterministicFallbackPage(params: {
 
   return normalizeAiGeneratedPage({
     ...params,
+    importMode: crawled ? importMode || 'faithful' : undefined,
     raw: {
       title: fallbackTitle,
-      navLabel: fallbackTitle.slice(0, 32),
-      slug: requestedSlug || crawledPage?.path || fallbackTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      navLabel: cleanId.navLabel,
+      slug: cleanId.slug,
       metaDescription: crawledPage?.metaDescription || `${fallbackTitle} at ${churchName}.`,
       blocks,
     },
@@ -968,85 +1206,81 @@ export function buildDeterministicFallbackPage(params: {
 }
 
 /**
- * Generates a complete, reviewable church webpage for a tenant using Gemini 2.5 Flash
- * + live Barnabas tool inventory + optional single-page URL crawl & media import.
+ * Builds the scoped tenant inventory passed to Gemini.
+ * For faithful URL imports, we intentionally withhold unrequested church-wide tools
+ * so the AI recreates ONLY what is on the source URL instead of stuffing extra widgets.
  */
-export async function generateAiTenantPage(params: {
-  churchId: string;
-  prompt: string;
-  sourceUrl?: string;
-  requestedTitle?: string;
-  requestedSlug?: string;
-  preferredWidgets?: SiteBlockType[];
-  allowExistingSlug?: boolean;
+export function buildScopedTenantInventory(params: {
+  churchName: string;
   config: ChurchSiteConfig | null;
-  existingPages: SitePage[];
+  existingSlugs: string[];
   tools: BoundBarnabasToolsInventory;
   sermons: SiteSermon[];
   playlists: SiteYoutubePlaylist[];
-}): Promise<{
-  page: SitePage;
-  summary: string;
-  toolsBound: string[];
-  imagesImported: number;
-  crawledSourceUrl?: string;
-  usedFallback: boolean;
-}> {
+  faithfulUrlImport: boolean;
+  preferredWidgets: SiteBlockType[];
+}): Record<string, any> {
   const {
-    churchId,
-    prompt,
-    sourceUrl,
-    requestedTitle,
-    requestedSlug,
-    preferredWidgets = [],
-    allowExistingSlug = false,
+    churchName,
     config,
-    existingPages,
+    existingSlugs,
     tools,
     sermons,
     playlists,
+    faithfulUrlImport,
+    preferredWidgets,
   } = params;
 
-  const churchName = config?.brand?.churchName || tools.churchNameFromDb || 'Our Church';
-
-  let crawled: SiteCrawlResult | null = null;
-  let hostedMediaMap = new Map<string, string>();
-  if (sourceUrl && sourceUrl.trim()) {
-    crawled = await crawlSingleChurchPage(sourceUrl.trim());
-    const mediaCandidates: Array<{ url: string; category: 'logo' | 'hero' | 'gallery' }> = [];
-    const seenCandidate = new Set<string>();
-    const pushCandidate = (url: string, category: 'logo' | 'hero' | 'gallery') => {
-      if (!url || seenCandidate.has(url)) return;
-      seenCandidate.add(url);
-      mediaCandidates.push({ url, category });
-    };
-    const pageImages = crawled.pages?.[0]?.images || [];
-    const repeatedPlaceholders = new Set(
-      pageImages
-        .filter(img => img?.url && (img.occurrences || 1) >= 2 && img.context === 'content')
-        .map(img => img.url)
-    );
-    for (const img of pageImages) {
-      if (!img?.url || img.context === 'logo') continue;
-      if (repeatedPlaceholders.has(img.url)) continue;
-      pushCandidate(img.url, img.context === 'hero' ? 'hero' : 'gallery');
-      if (mediaCandidates.length >= 16) break;
+  if (faithfulUrlImport) {
+    const pinned = new Set<SiteBlockType>(preferredWidgets);
+    const scoped: Record<string, any> = { churchName };
+    if (pinned.has('tool_form') || pinned.has('tool_forms_directory')) {
+      scoped.forms = tools.forms.slice(0, 12);
+      scoped.pcoFormsCount = tools.pcoForms.length;
     }
-    for (const u of crawled.heroCandidates.slice(0, 4)) {
-      if (!repeatedPlaceholders.has(u)) pushCandidate(u, 'hero');
+    if (pinned.has('tool_giving')) {
+      scoped.givingUrl = config?.churchInfo?.givingUrl || tools.churchGivingUrl || '';
     }
-    for (const u of crawled.galleryCandidates.slice(0, 12)) {
-      if (mediaCandidates.length >= 16) break;
-      if (!repeatedPlaceholders.has(u)) pushCandidate(u, 'gallery');
+    if (pinned.has('tool_pledge_campaign')) {
+      scoped.pledgeCampaigns = tools.pledgeCampaigns.slice(0, 8);
     }
-    if (mediaCandidates.length > 0) {
-      hostedMediaMap = await importDiscoveredMedia(churchId, mediaCandidates);
+    if (pinned.has('tool_newsletter')) {
+      scoped.newsletterWidgets = tools.newsletterWidgets.slice(0, 6);
     }
+    if (pinned.has('tool_photo_gallery')) {
+      scoped.photoAlbums = tools.photoAlbums.slice(0, 8).map(a => ({ id: a.id, title: a.title, publicGalleryToken: a.publicGalleryToken }));
+    }
+    if (pinned.has('tool_photo_upload')) {
+      scoped.uploadAlbums = tools.uploadAlbums.slice(0, 8).map(a => ({ id: a.id, title: a.title, guestUploadToken: a.guestUploadToken }));
+    }
+    if (pinned.has('tool_bulletin')) scoped.bulletins = tools.bulletins.slice(0, 5);
+    if (pinned.has('tool_poll')) scoped.polls = tools.polls.slice(0, 5);
+    if (pinned.has('tool_sermon_notes')) scoped.notes = tools.notes.slice(0, 5);
+    if (pinned.has('tool_featured_event')) scoped.featuredEvent = tools.featuredEvent || null;
+    if (pinned.has('tool_events')) scoped.hasPcoEvents = tools.hasPcoEvents;
+    if (pinned.has('tool_groups')) scoped.hasPcoGroups = tools.hasPcoGroups;
+    if (pinned.has('tool_registrations')) scoped.hasPcoRegistrations = tools.hasPcoRegistrations;
+    if (
+      pinned.has('tool_sermons') ||
+      pinned.has('tool_youtube_featured') ||
+      pinned.has('tool_youtube_live') ||
+      pinned.has('tool_livestream_banner')
+    ) {
+      scoped.youtubeChannelUrl = config?.churchInfo?.youtubeChannelUrl || tools.churchYoutubeChannel || '';
+      scoped.recentSermons = sermons.filter(s => !s.isShort).slice(0, 6).map(s => ({ videoId: s.videoId, title: s.title }));
+    }
+    if (pinned.has('tool_youtube_shorts')) scoped.shortsCount = sermons.filter(s => s.isShort).length;
+    if (pinned.has('tool_youtube_playlists')) {
+      scoped.youtubePlaylists = playlists.slice(0, 10).map(p => ({ playlistId: p.playlistId, title: p.title, itemCount: p.itemCount }));
+    }
+    if (pinned.has('service_times_map')) {
+      scoped.address = config?.churchInfo?.address || null;
+      scoped.serviceTimes = config?.churchInfo?.serviceTimes || [];
+    }
+    return scoped;
   }
 
-  const existingSlugs = existingPages.map(p => p.slug);
-
-  const tenantInventory = {
+  return {
     churchName,
     tagline: config?.brand?.tagline || '',
     address: config?.churchInfo?.address || null,
@@ -1071,30 +1305,123 @@ export async function generateAiTenantPage(params: {
     shortsCount: sermons.filter(s => s.isShort).length,
     youtubePlaylists: playlists.slice(0, 10).map(p => ({ playlistId: p.playlistId, title: p.title, itemCount: p.itemCount })),
   };
+}
+
+/**
+ * Constructs the exact Gemini systemInstruction + userPrompt payload for page generation.
+ * Exported for deterministic unit testing of faithful URL import vs prompt generation.
+ */
+export function buildPageBuilderPromptPayload(params: {
+  churchName: string;
+  prompt: string;
+  crawled: SiteCrawlResult | null;
+  hostedMediaMap: Map<string, string>;
+  importMode?: AiPageImportMode;
+  requestedTitle?: string;
+  requestedSlug?: string;
+  preferredWidgets: SiteBlockType[];
+  config: ChurchSiteConfig | null;
+  existingSlugs: string[];
+  tools: BoundBarnabasToolsInventory;
+  sermons: SiteSermon[];
+  playlists: SiteYoutubePlaylist[];
+}): {
+  systemInstruction: string;
+  userPrompt: string;
+  tenantInventory: Record<string, any>;
+  resolvedImportMode?: AiPageImportMode;
+} {
+  const {
+    churchName,
+    prompt,
+    crawled,
+    hostedMediaMap,
+    importMode,
+    requestedTitle,
+    requestedSlug,
+    preferredWidgets,
+    config,
+    existingSlugs,
+    tools,
+    sermons,
+    playlists,
+  } = params;
+
+  const resolvedImportMode: AiPageImportMode | undefined = crawled
+    ? importMode === 'modernize'
+      ? 'modernize'
+      : 'faithful'
+    : undefined;
+  const isFaithfulUrlImport = resolvedImportMode === 'faithful';
+
+  const tenantInventory = buildScopedTenantInventory({
+    churchName,
+    config,
+    existingSlugs,
+    tools,
+    sermons,
+    playlists,
+    faithfulUrlImport: isFaithfulUrlImport,
+    preferredWidgets,
+  });
 
   const { manifest: crawledImageManifest } = buildCrawledImageManifest(crawled, hostedMediaMap);
 
-  const crawledContext = crawled
-    ? `\nCRAWLED REFERENCE URL (${crawled.rootUrl}):
-Page Title: ${crawled.pages[0]?.title || ''}
-Headings: ${JSON.stringify(crawled.pages[0]?.headings || [])}
-Podcast Links: ${JSON.stringify(crawled.podcastLinks || {})}
-Livestream Links: ${JSON.stringify(crawled.livestreamUrls || [])}
-Embedded YouTube IDs: ${JSON.stringify(crawled.embeddedYoutubeIds || [])}
-Third-Party Embeds: ${JSON.stringify(crawled.customEmbeds || [])}
-CRAWLED_IMAGE_MANIFEST (pair ONLY by matching nearestHeading/alt; NEVER use isRepeatedPlaceholder=true):
-${JSON.stringify(crawledImageManifest, null, 2)}
-Extracted Page Text:\n${crawled.combinedRawText.slice(0, 18000)}`
-    : '';
+  let crawledContext = '';
+  if (crawled) {
+    const crawledPage = crawled.pages[0];
+    const pageLinks = extractMainCrawledLinks(crawled);
+    const mainPageText = (crawledPage?.mainText || crawledPage?.text || crawled.combinedRawText || '').slice(0, 18000);
+    const extraLines: string[] = [];
+    if (crawled.podcastLinks && Object.keys(crawled.podcastLinks).length > 0) {
+      extraLines.push(`Podcast Links: ${JSON.stringify(crawled.podcastLinks)}`);
+    }
+    if (crawled.livestreamUrls && crawled.livestreamUrls.length > 0) {
+      extraLines.push(`Livestream Links: ${JSON.stringify(crawled.livestreamUrls)}`);
+    }
+    if (crawled.embeddedYoutubeIds && crawled.embeddedYoutubeIds.length > 0) {
+      extraLines.push(`Embedded YouTube IDs: ${JSON.stringify(crawled.embeddedYoutubeIds)}`);
+    }
+    if (crawled.customEmbeds && crawled.customEmbeds.length > 0) {
+      extraLines.push(`Third-Party Embeds: ${JSON.stringify(crawled.customEmbeds)}`);
+    }
 
-  const userPrompt = `Build a church webpage for "${churchName}" based on this request:
-REQUEST: ${prompt || (crawled ? `Recreate and modernize the crawled page (${crawled.rootUrl}) using native Barnabas widgets where appropriate.` : 'Create a welcoming church page.')}
+    crawledContext = `\nCRAWLED REFERENCE URL (${crawled.rootUrl}):
+Page Title: ${crawledPage?.title || ''}
+Source Path: ${crawledPage?.path || '/'}
+Headings: ${JSON.stringify(crawledPage?.headings || [])}
+Inline HTML Forms Detected (inlineFormCount): ${Number(crawledPage?.formCount || 0)}
+PAGE_LINKS (exact links & buttons on this page — preserve these exact hrefs when creating buttons):
+${JSON.stringify(pageLinks, null, 2)}${extraLines.length > 0 ? `\n${extraLines.join('\n')}` : ''}
+CRAWLED_IMAGE_MANIFEST (pair ONLY by matching nearestHeading/alt; NEVER use isRepeatedPlaceholder=true or isAppBadge=true):
+${JSON.stringify(crawledImageManifest, null, 2)}
+Extracted Page Text:
+${mainPageText}`;
+  }
+
+  const trimmedPrompt = prompt.trim();
+  const requestHeader = isFaithfulUrlImport
+    ? `Faithfully import ONLY the content that actually exists on this single URL (${crawled!.rootUrl}) for "${churchName}".
+Do NOT add extra sections, do NOT invent copy or CTAs, and do NOT replace simple outbound link buttons with full interactive Barnabas widgets unless explicitly requested below.${
+        trimmedPrompt ? `\nUSER_NOTES: ${trimmedPrompt}` : ''
+      }`
+    : crawled
+    ? `Recreate the crawled page (${crawled.rootUrl}) for "${churchName}", upgrading matching links or sections to native Barnabas widgets where appropriate — while staying STRICTLY scoped to the topics present on that crawled page (never add unrelated sections or unrequested tools).${
+        trimmedPrompt ? `\nUSER_NOTES: ${trimmedPrompt}` : ''
+      }`
+    : `Build a church webpage for "${churchName}" based on this request:
+REQUEST: ${trimmedPrompt || 'Create a welcoming church page.'}`;
+
+  const inventoryBlock =
+    isFaithfulUrlImport && Object.keys(tenantInventory).length <= 1
+      ? `\nCHURCH_CONTEXT: ${JSON.stringify(tenantInventory)}`
+      : `\nTENANT_INVENTORY:\n${JSON.stringify(tenantInventory, null, 2)}`;
+
+  const userPrompt = `${requestHeader}
 ${requestedTitle ? `REQUESTED TITLE: ${requestedTitle}` : ''}
 ${requestedSlug ? `REQUESTED SLUG: ${requestedSlug}` : ''}
 ${preferredWidgets.length > 0 ? `PREFERRED_WIDGETS (MUST INCLUDE ALL): ${JSON.stringify(preferredWidgets)}` : ''}
-
-TENANT_INVENTORY:
-${JSON.stringify(tenantInventory, null, 2)}
+${inventoryBlock}
 ${crawledContext}
 
 Return STRICT JSON with this exact shape:
@@ -1103,11 +1430,11 @@ Return STRICT JSON with this exact shape:
   "navLabel": "Short Nav Label (<= 24 chars)",
   "slug": "/url-slug",
   "metaDescription": "SEO summary <= 160 chars",
-  "summary": "1-sentence summary of what you built and which live church tools were connected",
+  "summary": "1-sentence summary of what you built",
   "blocks": [
     {
-      "type": "<one of the 9 content blocks or 23 tool_* blocks>",
-      "eyebrow": "SHORT LABEL",
+      "type": "<one of the 10 content blocks or 24 tool_* blocks>",
+      "eyebrow": "SHORT LABEL (omit if none on source page)",
       "heading": "Section Heading",
       "subheading": "Optional concise subheading",
       "variant": "default" | "alt" | "dark" | "accent",
@@ -1116,14 +1443,117 @@ Return STRICT JSON with this exact shape:
   ]
 }`;
 
+  return {
+    systemInstruction: isFaithfulUrlImport
+      ? URL_IMPORT_FAITHFUL_SYSTEM_PROMPT
+      : PAGE_BUILDER_SYSTEM_PROMPT,
+    userPrompt,
+    tenantInventory,
+    resolvedImportMode,
+  };
+}
+
+/**
+ * Generates a complete, reviewable church webpage for a tenant using Gemini 2.5 Flash
+ * + live Barnabas tool inventory + optional single-page URL crawl & media import.
+ */
+export async function generateAiTenantPage(params: {
+  churchId: string;
+  prompt: string;
+  sourceUrl?: string;
+  importMode?: AiPageImportMode;
+  requestedTitle?: string;
+  requestedSlug?: string;
+  preferredWidgets?: SiteBlockType[];
+  allowExistingSlug?: boolean;
+  config: ChurchSiteConfig | null;
+  existingPages: SitePage[];
+  tools: BoundBarnabasToolsInventory;
+  sermons: SiteSermon[];
+  playlists: SiteYoutubePlaylist[];
+}): Promise<{
+  page: SitePage;
+  summary: string;
+  toolsBound: string[];
+  imagesImported: number;
+  crawledSourceUrl?: string;
+  importMode?: AiPageImportMode;
+  usedFallback: boolean;
+}> {
+  const {
+    churchId,
+    prompt,
+    sourceUrl,
+    importMode,
+    requestedTitle,
+    requestedSlug,
+    preferredWidgets = [],
+    allowExistingSlug = false,
+    config,
+    existingPages,
+    tools,
+    sermons,
+    playlists,
+  } = params;
+
+  const churchName = config?.brand?.churchName || tools.churchNameFromDb || 'Our Church';
+
+  let crawled: SiteCrawlResult | null = null;
+  let hostedMediaMap = new Map<string, string>();
+  if (sourceUrl && sourceUrl.trim()) {
+    crawled = await crawlSingleChurchPage(sourceUrl.trim());
+    const mediaCandidates: Array<{ url: string; category: 'logo' | 'hero' | 'gallery' }> = [];
+    const seenCandidate = new Set<string>();
+    const pushCandidate = (url: string, category: 'logo' | 'hero' | 'gallery') => {
+      if (!url || seenCandidate.has(url)) return;
+      seenCandidate.add(url);
+      mediaCandidates.push({ url, category });
+    };
+    const { placeholderUrls: repeatedPlaceholders, appBadgeUrls } = buildCrawledImageManifest(crawled);
+    const pageImages = crawled.pages?.[0]?.images || [];
+    for (const img of pageImages) {
+      if (!img?.url || img.context === 'logo') continue;
+      if (repeatedPlaceholders.has(img.url) || appBadgeUrls.has(img.url)) continue;
+      pushCandidate(img.url, img.context === 'hero' ? 'hero' : 'gallery');
+      if (mediaCandidates.length >= 16) break;
+    }
+    for (const u of crawled.heroCandidates.slice(0, 4)) {
+      if (!repeatedPlaceholders.has(u) && !appBadgeUrls.has(u)) pushCandidate(u, 'hero');
+    }
+    for (const u of crawled.galleryCandidates.slice(0, 12)) {
+      if (mediaCandidates.length >= 16) break;
+      if (!repeatedPlaceholders.has(u) && !appBadgeUrls.has(u)) pushCandidate(u, 'gallery');
+    }
+    if (mediaCandidates.length > 0) {
+      hostedMediaMap = await importDiscoveredMedia(churchId, mediaCandidates);
+    }
+  }
+
+  const existingSlugs = existingPages.map(p => p.slug);
+  const { systemInstruction, userPrompt, resolvedImportMode } = buildPageBuilderPromptPayload({
+    churchName,
+    prompt,
+    crawled,
+    hostedMediaMap,
+    importMode,
+    requestedTitle,
+    requestedSlug,
+    preferredWidgets,
+    config,
+    existingSlugs,
+    tools,
+    sermons,
+    playlists,
+  });
+
   try {
     const result = await generateGeminiContent({
       model: 'gemini-2.5-flash',
-      systemInstruction: PAGE_BUILDER_SYSTEM_PROMPT,
+      systemInstruction,
       prompt: userPrompt,
       config: {
         responseMimeType: 'application/json',
-        temperature: 0.3,
+        temperature: resolvedImportMode === 'faithful' ? 0.15 : 0.3,
       },
     });
 
@@ -1144,12 +1574,14 @@ Return STRICT JSON with this exact shape:
       preferredWidgets,
       requestedTitle,
       requestedSlug,
+      importMode: resolvedImportMode,
     });
 
     return {
       ...normalized,
       imagesImported: hostedMediaMap.size,
       crawledSourceUrl: crawled?.rootUrl,
+      ...(resolvedImportMode ? { importMode: resolvedImportMode } : {}),
       usedFallback: false,
     };
   } catch (err: any) {
@@ -1168,11 +1600,13 @@ Return STRICT JSON with this exact shape:
       preferredWidgets,
       requestedTitle,
       requestedSlug,
+      importMode: resolvedImportMode,
     });
     return {
       ...fallback,
       imagesImported: hostedMediaMap.size,
       crawledSourceUrl: crawled?.rootUrl,
+      ...(resolvedImportMode ? { importMode: resolvedImportMode } : {}),
       usedFallback: true,
     };
   }

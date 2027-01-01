@@ -99,11 +99,29 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
     return trimmed ? `/${trimmed}` : '/';
   };
   const normalizedSlug = normalizeSlugPath(activeSlug);
+  const matchedRedirect = (snapshot.redirects || []).find(r => {
+    const from = normalizeSlugPath(r.fromPath || '');
+    const to = normalizeSlugPath(r.toPath || '');
+    return from.toLowerCase() === normalizedSlug.toLowerCase() && Boolean(r.toPath) && to.toLowerCase() !== normalizedSlug.toLowerCase();
+  });
+  const effectiveSlug =
+    matchedRedirect && matchedRedirect.toPath && !/^https?:\/\//i.test(matchedRedirect.toPath)
+      ? normalizeSlugPath(matchedRedirect.toPath)
+      : normalizedSlug;
   const currentPage =
-    snapshot.pages.find(p => normalizeSlugPath(p.slug) === normalizedSlug) ||
-    snapshot.pages.find(p => normalizeSlugPath(p.slug).toLowerCase() === normalizedSlug.toLowerCase()) ||
+    snapshot.pages.find(p => normalizeSlugPath(p.slug) === effectiveSlug) ||
+    snapshot.pages.find(p => normalizeSlugPath(p.slug).toLowerCase() === effectiveSlug.toLowerCase()) ||
     snapshot.pages.find(p => normalizeSlugPath(p.slug) === '/') ||
     snapshot.pages[0];
+
+  useEffect(() => {
+    if (embeddedPreview || !currentPage) return;
+    const pageTitle =
+      currentPage.title || snapshot.seo?.defaultTitle || snapshot.brand?.churchName || '';
+    if (pageTitle) {
+      document.title = pageTitle;
+    }
+  }, [embeddedPreview, currentPage, snapshot.seo?.defaultTitle, snapshot.brand?.churchName]);
   const visibleBlocks = (currentPage?.blocks || []).filter(b => b.visible !== false);
   const firstRenderedBlock = visibleBlocks.find((b, idx) => {
     const key = b.id || String(idx);

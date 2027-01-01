@@ -185,16 +185,21 @@ export async function publishChurchSite(
       purgeHosts.add(dom.hostname);
     }
   }
-  const purgeUrls: string[] = [];
+  const purgeUrlSet = new Set<string>();
   for (const host of purgeHosts) {
-    purgeUrls.push(`https://${host}/`, `https://${host}/sitemap.xml`);
+    purgeUrlSet.add(`https://${host}/`);
+    purgeUrlSet.add(`https://${host}/sitemap.xml`);
     for (const p of snapshot.pages) {
       const slug = p.slug === '/' ? '/' : p.slug.startsWith('/') ? p.slug : `/${p.slug}`;
-      purgeUrls.push(`https://${host}${slug}`);
+      purgeUrlSet.add(`https://${host}${slug}`);
+    }
+    for (const r of snapshot.redirects || []) {
+      const from = r.fromPath === '/' ? '/' : r.fromPath?.startsWith('/') ? r.fromPath : `/${r.fromPath || ''}`;
+      if (from && from !== '/') purgeUrlSet.add(`https://${host}${from}`);
     }
   }
 
-  const cachePurged = await purgeCloudflareSiteCache(churchId, purgeUrls);
+  const cachePurged = await purgeCloudflareSiteCache(churchId, Array.from(purgeUrlSet));
   const activeCustom = (config.domains || []).find(d => d.status === 'active');
   const liveUrl = activeCustom
     ? `https://${activeCustom.hostname}`
@@ -293,14 +298,19 @@ export async function rollbackChurchSite(
   for (const dom of cfgAfter?.domains || []) {
     if (dom.status === 'active' && dom.hostname) purgeHosts.add(dom.hostname);
   }
-  const purgeUrls: string[] = [];
+  const purgeUrlSet = new Set<string>();
   for (const host of purgeHosts) {
-    purgeUrls.push(`https://${host}/`, `https://${host}/sitemap.xml`);
+    purgeUrlSet.add(`https://${host}/`);
+    purgeUrlSet.add(`https://${host}/sitemap.xml`);
     for (const p of restored.pages || []) {
       const slug = p.slug === '/' ? '/' : p.slug.startsWith('/') ? p.slug : `/${p.slug}`;
-      purgeUrls.push(`https://${host}${slug}`);
+      purgeUrlSet.add(`https://${host}${slug}`);
+    }
+    for (const r of restored.redirects || []) {
+      const from = r.fromPath === '/' ? '/' : r.fromPath?.startsWith('/') ? r.fromPath : `/${r.fromPath || ''}`;
+      if (from && from !== '/') purgeUrlSet.add(`https://${host}${from}`);
     }
   }
-  const cachePurged = await purgeCloudflareSiteCache(churchId, purgeUrls);
+  const cachePurged = await purgeCloudflareSiteCache(churchId, Array.from(purgeUrlSet));
   return { snapshot: restored, cachePurged };
 }

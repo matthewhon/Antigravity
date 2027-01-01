@@ -22,14 +22,17 @@ export interface CrawledPage {
   metaDescription: string;
   headings: string[];
   text: string;
+  mainText?: string;
+  formCount?: number;
   images: Array<{
     url: string;
     alt: string;
     context: 'logo' | 'hero' | 'content';
     nearestHeading?: string;
     occurrences?: number;
+    linkedHref?: string;
   }>;
-  links: Array<{ href: string; text: string }>;
+  links: Array<{ href: string; text: string; inChrome?: boolean }>;
   iframes?: Array<{ src: string; title: string }>;
   rssFeeds?: Array<{ href: string; title: string }>;
 }
@@ -222,6 +225,74 @@ function extractAttr(tag: string, attrName: string): string {
   return m ? decodeHtmlEntities((m[1] ?? m[2] ?? m[3] ?? '').trim()) : '';
 }
 
+function isRawUrlText(text: string): boolean {
+  const t = text.trim();
+  return !t || /^https?:\/\//i.test(t) || /^www\./i.test(t);
+}
+
+/**
+ * Infers a clean button label for well-known destinations when a link wraps an
+ * image/badge without visible text or alt text (e.g. App Store / Google Play badges).
+ */
+export function inferLinkLabelFromHref(href: string): string {
+  const lower = String(href || '').toLowerCase();
+  if (/apps\.apple\.com|itunes\.apple\.com/.test(lower)) return 'Download on the App Store';
+  if (/play\.google\.com\/store\/apps/.test(lower)) return 'Get it on Google Play';
+  return '';
+}
+
+/**
+ * Deduplicates crawled page links while preferring human-readable labels over
+ * unlabeled image-link duplicates and inferring labels for app store badges.
+ */
+export function enrichCrawledPageLinks(
+  links: Array<{ href: string; text: string; inChrome?: boolean }>
+): Array<{ href: string; text: string; inChrome?: boolean }> {
+  const byHref = new Map<string, { href: string; text: string; inChrome?: boolean }>();
+  for (const raw of links || []) {
+    if (!raw || typeof raw.href !== 'string') continue;
+    const href = raw.href.trim();
+    if (!/^https?:\/\//i.test(href)) continue;
+    const cleanText = String(raw.text || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const label = !isRawUrlText(cleanText) ? cleanText : inferLinkLabelFromHref(href);
+    const inChrome = Boolean(raw.inChrome);
+
+    const existing = byHref.get(href);
+    if (!existing) {
+      byHref.set(href, { href, text: label, ...(inChrome ? { inChrome: true } : {}) });
+    } else {
+      if (isRawUrlText(existing.text) && !isRawUrlText(label)) {
+        existing.text = label;
+      }
+      if (existing.inChrome && !inChrome) {
+        delete existing.inChrome;
+      }
+    }
+  }
+  return Array.from(byHref.values());
+}
+
+function findChromeRanges(html: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const chromeRe = /<(nav|footer)\b[^>]*>[\s\S]*?<\/\1>|<header\b[^>]*>[\s\S]*?<\/header>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = chromeRe.exec(html)) !== null) {
+    const snippet = m[0];
+    if (/^<header\b/i.test(snippet) && !/<nav\b/i.test(snippet)) {
+      continue;
+    }
+    ranges.push([m.index, m.index + snippet.length]);
+  }
+  return ranges;
+}
+
+function isPosInRanges(pos: number, ranges: Array<[number, number]>): boolean {
+  for (const [start, end] of ranges) {
+    if (pos >= start && pos < end) return true;
+  }
+  return false;
+}
+
 export function parseHtmlPage(html: string, pageUrl: string): {
   page: CrawledPage;
   ogImage?: string;
@@ -249,27 +320,83 @@ export function parseHtmlPage(html: string, pageUrl: string): {
     }
   }
 
-  // Extract headings
+  const chromeRanges = findChromeRanges(html);
+
+  // Extract headings (h1-h4 so funnel/landing pages using h4 subheadings are captured)
   const headings: string[] = [];
-  const headingRe = /<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi;
+  const headingRe = /<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/gi;
   let hm: RegExpExecArray | null;
   while ((hm = headingRe.exec(html)) !== null && headings.length < 30) {
+    if (isPosInRanges(hm.index, chromeRanges)) continue;
     const txt = stripTagsToText(hm[1]).replace(/\s+/g, ' ').trim();
     if (txt && txt.length <= 180) headings.push(txt);
   }
+  if (headings.length === 0) {
+    headingRe.lastIndex = 0;
+    while ((hm = headingRe.exec(html)) !== null && headings.length < 30) {
+      const txt = stripTagsToText(hm[1]).replace(/\s+/g, ' ').trim();
+      if (txt && txt.length <= 180) headings.push(txt);
+    }
+  }
 
-  // Extract links
-  const links: Array<{ href: string; text: string }> = [];
-  const seenLinks = new Set<string>();
+  // Extract links (keeping human labels when an image link and text button share an href)
+  // Also record image-to-link href mapping for clickable banners & app store badges.
+  const rawLinks: Array<{ href: string; text: string; inChrome?: boolean }> = [];
+  const imgLinkedHrefMap = new Map<string, string>();
   const linkRe = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
   let lm: RegExpExecArray | null;
-  while ((lm = linkRe.exec(html)) !== null && links.length < 250) {
+  while ((lm = linkRe.exec(html)) !== null && rawLinks.length < 350) {
     const rawHref = extractAttr(lm[1], 'href');
     const abs = resolveAbsUrl(rawHref, pageUrl);
-    if (!abs || seenLinks.has(abs)) continue;
-    seenLinks.add(abs);
-    const txt = stripTagsToText(lm[2]).replace(/\s+/g, ' ').trim().slice(0, 100);
-    links.push({ href: abs, text: txt });
+    if (!abs) continue;
+    const innerHtml = lm[2];
+    const inChrome = isPosInRanges(lm.index, chromeRanges);
+
+    // Record any <img> nested inside this <a> so badge/clickable-banner images know their destination
+    const innerImgRe = /<img\b[^>]*>/gi;
+    let im: RegExpExecArray | null;
+    let innerImgAlt = '';
+    while ((im = innerImgRe.exec(innerHtml)) !== null) {
+      const src =
+        extractAttr(im[0], 'src') ||
+        extractAttr(im[0], 'data-src') ||
+        extractAttr(im[0], 'data-lazy-src');
+      const absImg = resolveAbsUrl(src, pageUrl);
+      if (absImg && !imgLinkedHrefMap.has(absImg)) {
+        imgLinkedHrefMap.set(absImg, abs);
+      }
+      if (!innerImgAlt) innerImgAlt = extractAttr(im[0], 'alt');
+    }
+
+    const visibleText = stripTagsToText(innerHtml).replace(/\s+/g, ' ').trim();
+    const fallbackLabel =
+      visibleText ||
+      innerImgAlt ||
+      extractAttr(lm[1], 'aria-label') ||
+      extractAttr(lm[1], 'title') ||
+      '';
+    rawLinks.push({
+      href: abs,
+      text: fallbackLabel.slice(0, 100),
+      ...(inChrome ? { inChrome: true } : {}),
+    });
+  }
+  const links = enrichCrawledPageLinks(rawLinks).slice(0, 250);
+
+  // Count substantive inline forms (excluding search bars)
+  let formCount = 0;
+  const formRe = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+  let fm: RegExpExecArray | null;
+  while ((fm = formRe.exec(html)) !== null) {
+    if (isPosInRanges(fm.index, chromeRanges)) continue;
+    const attrs = fm[1];
+    const inner = fm[2];
+    if (/role\s*=\s*["']?search["']?/i.test(attrs)) continue;
+    const nonSearchInput =
+      /<textarea\b|<select\b|<input\b(?![^>]*type\s*=\s*["']?(?:hidden|submit|button|reset|search)["']?)/i.test(
+        inner
+      );
+    if (nonSearchInput) formCount += 1;
   }
 
   // Extract images from <img>, <video poster>, and inline CSS background-image
@@ -287,11 +414,13 @@ export function parseHtmlPage(html: string, pageUrl: string): {
     const abs = resolveAbsUrl(rawSrc, pageUrl);
     if (!abs) return;
     if (/pixel|spacer|1x1|doubleclick|facebook\.com\/tr|google-analytics|gravatar/i.test(abs)) return;
+    const linkedHref = imgLinkedHrefMap.get(abs);
     const existing = imgByUrl.get(abs);
     if (existing) {
       existing.occurrences = (existing.occurrences || 1) + 1;
       if (!existing.alt && alt) existing.alt = alt;
       if (!existing.nearestHeading && nearestHeading) existing.nearestHeading = nearestHeading;
+      if (!existing.linkedHref && linkedHref) existing.linkedHref = linkedHref;
       return;
     }
     const entry: CrawledPage['images'][number] = {
@@ -300,6 +429,7 @@ export function parseHtmlPage(html: string, pageUrl: string): {
       context,
       occurrences: 1,
       ...(nearestHeading ? { nearestHeading } : {}),
+      ...(linkedHref ? { linkedHref } : {}),
     };
     imgByUrl.set(abs, entry);
     images.push(entry);
@@ -436,6 +566,19 @@ export function parseHtmlPage(html: string, pageUrl: string): {
   if (ogImage) addImg(ogImage, title, 'hero');
 
   const text = stripTagsToText(html).slice(0, 18_000);
+  let mainHtml = html;
+  if (chromeRanges.length > 0) {
+    let cursor = 0;
+    let out = '';
+    for (const [start, end] of chromeRanges) {
+      if (start > cursor) out += html.slice(cursor, start);
+      cursor = Math.max(cursor, end);
+    }
+    if (cursor < html.length) out += html.slice(cursor);
+    mainHtml = out;
+  }
+  const strippedMain = stripTagsToText(mainHtml).slice(0, 18_000);
+  const mainText = strippedMain.length >= 20 ? strippedMain : text;
 
   return {
     page: {
@@ -445,6 +588,8 @@ export function parseHtmlPage(html: string, pageUrl: string): {
       metaDescription,
       headings,
       text,
+      ...(mainText !== text ? { mainText } : {}),
+      formCount,
       images,
       links,
       ...(iframes.length > 0 ? { iframes } : {}),

@@ -7141,10 +7141,12 @@ app.use(async (req: Request, res: Response) => {
       return res.status(404).send('<h1>Coming Soon</h1><p>This church website has not been published yet.</p>');
     }
 
-    // 1. Check 301/302 Legacy Redirects first (SEO preservation)
-    const redirectRule = (snapshot.redirects || []).find(
-      (r: any) => String(r.fromPath || '').toLowerCase() === reqPath.toLowerCase()
-    );
+    // 1. Check 301/302 Legacy Redirects first (SEO preservation), guarding against self-redirect loops
+    const redirectRule = (snapshot.redirects || []).find((r: any) => {
+      const from = String(r.fromPath || '').replace(/\/$/, '').toLowerCase() || '/';
+      const to = String(r.toPath || '').replace(/\/$/, '').toLowerCase() || '/';
+      return from === reqPath.toLowerCase() && Boolean(r.toPath) && to !== reqPath.toLowerCase();
+    });
     if (redirectRule && redirectRule.toPath) {
       return res.redirect(
         redirectRule.statusCode === 302 ? 302 : 301,
@@ -7156,6 +7158,7 @@ app.use(async (req: Request, res: Response) => {
     const activePages = (snapshot.pages || []).filter((p: any) => p.slug === '/' || p.enabled !== false);
     const page =
       activePages.find((p: any) => p.slug === reqPath) ||
+      activePages.find((p: any) => String(p.slug || '').toLowerCase() === reqPath.toLowerCase()) ||
       (reqPath === '/' ? activePages[0] : null);
 
     if (!page) {

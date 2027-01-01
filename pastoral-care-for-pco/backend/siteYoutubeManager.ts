@@ -191,16 +191,16 @@ export function buildManagedYoutubePage(params: {
 
 const YOUTUBE_MANAGED_HREFS = new Set(['/sermons', '/playlists', '/shorts']);
 
-function isYoutubeManagedHref(href?: string): boolean {
+function isYoutubeManagedHref(href?: string, extraManagedHrefs?: Set<string>): boolean {
   const h = String(href || '').trim();
-  return YOUTUBE_MANAGED_HREFS.has(h) || h.startsWith('/playlists/');
+  return YOUTUBE_MANAGED_HREFS.has(h) || h.startsWith('/playlists/') || Boolean(extraManagedHrefs?.has(h));
 }
 
-function isYoutubeManagedNavItem(item: SiteNavItem): boolean {
+function isYoutubeManagedNavItem(item: SiteNavItem, extraManagedHrefs?: Set<string>): boolean {
   // If the user placed non-YouTube children inside this dropdown, preserve it as a custom dropdown
   if (
     Array.isArray(item.children) &&
-    item.children.some(c => !isYoutubeManagedHref(c.href))
+    item.children.some(c => !isYoutubeManagedHref(c.href, extraManagedHrefs))
   ) {
     return false;
   }
@@ -208,7 +208,7 @@ function isYoutubeManagedNavItem(item: SiteNavItem): boolean {
     return true;
   }
   if (item.id.startsWith('nav_yt_pl_')) return true;
-  if (isYoutubeManagedHref(item.href)) return true;
+  if (isYoutubeManagedHref(item.href, extraManagedHrefs)) return true;
   return false;
 }
 
@@ -347,16 +347,58 @@ export function reconcileYoutubePagesAndNav(params: {
     }
   }
 
+  // Resolve actual slugs/labels of managed YouTube pages (preserving any user-renamed page name or slug)
+  const sermonsPage = pagesCopy.find(
+    p => p.id === 'sermons' || p.managedSource?.kind === 'youtube_sermons' || p.slug === '/sermons'
+  );
+  const playlistsHubPage = pagesCopy.find(
+    p => p.id === 'playlists' || p.managedSource?.kind === 'youtube_playlists_hub' || p.slug === '/playlists'
+  );
+  const shortsPage = pagesCopy.find(
+    p => p.id === 'shorts' || p.managedSource?.kind === 'youtube_shorts' || p.slug === '/shorts'
+  );
+  const playlistPageById = new Map<string, SitePage>();
+  for (const p of pagesCopy) {
+    if (p.managedSource?.kind === 'youtube_playlist' && p.managedSource.playlistId) {
+      playlistPageById.set(p.managedSource.playlistId, p);
+    }
+  }
+
+  const sermonsSlug = sermonsPage?.slug || '/sermons';
+  const sermonsLabel = String(sermonsPage?.navLabel || 'Sermons').trim() || 'Sermons';
+  const playlistsSlug = playlistsHubPage?.slug || '/playlists';
+  const playlistsLabel =
+    playlistsHubPage?.navLabel && playlistsHubPage.navLabel !== 'Playlists'
+      ? playlistsHubPage.navLabel
+      : 'Playlists & Series';
+  const shortsSlug = shortsPage?.slug || '/shorts';
+  const shortsLabel = String(shortsPage?.navLabel || 'Shorts').trim() || 'Shorts';
+
+  const allManagedYtHrefs = new Set<string>([
+    ...YOUTUBE_MANAGED_HREFS,
+    sermonsSlug,
+    playlistsSlug,
+    shortsSlug,
+  ]);
+  for (const p of pagesCopy) {
+    if (p.managedSource?.kind && p.slug) {
+      allManagedYtHrefs.add(p.slug);
+    }
+  }
+
+  const firstEnabledPlaylist = updatedPlaylists.find(pl => pl.pageEnabled && !pl.hidden);
+  const firstEnabledPlaylistHref = firstEnabledPlaylist
+    ? playlistPageById.get(firstEnabledPlaylist.playlistId)?.slug || getManagedPlaylistSlug(firstEnabledPlaylist)
+    : '';
+
   // 3. Reconcile Homepage `tool_sermons` block according to `homepageMode` + active destination CTA
   const primaryWatchHref = finalSettings.enableSermonsPage
-    ? '/sermons'
+    ? sermonsSlug
     : finalSettings.enablePlaylistsHubPage
-    ? '/playlists'
+    ? playlistsSlug
     : finalSettings.enableShortsPage
-    ? '/shorts'
-    : updatedPlaylists.find(pl => pl.pageEnabled && !pl.hidden)
-    ? getManagedPlaylistSlug(updatedPlaylists.find(pl => pl.pageEnabled && !pl.hidden)!)
-    : '';
+    ? shortsSlug
+    : firstEnabledPlaylistHref;
 
   const homePage = pagesCopy.find(p => p.id === 'home' || p.slug === '/');
   if (homePage && Array.isArray(homePage.draftBlocks)) {
@@ -405,9 +447,9 @@ export function reconcileYoutubePagesAndNav(params: {
       // Custom mode: only prevent dead `viewAllHref` links pointing to disabled YouTube pages
       const curHref = String(prevData.viewAllHref || '');
       if (
-        (curHref === '/sermons' && !finalSettings.enableSermonsPage) ||
-        (curHref === '/playlists' && !finalSettings.enablePlaylistsHubPage) ||
-        (curHref === '/shorts' && !finalSettings.enableShortsPage)
+        ((curHref === '/sermons' || curHref === sermonsSlug) && !finalSettings.enableSermonsPage) ||
+        ((curHref === '/playlists' || curHref === playlistsSlug) && !finalSettings.enablePlaylistsHubPage) ||
+        ((curHref === '/shorts' || curHref === shortsSlug) && !finalSettings.enableShortsPage)
       ) {
         nextData.viewAllHref = primaryWatchHref;
         homeChanged = true;
@@ -417,15 +459,15 @@ export function reconcileYoutubePagesAndNav(params: {
       return blk;
     });
 
-    // Also keep hero secondary CTA from pointing to a disabled `/sermons` page
+    // Also keep hero secondary CTA from pointing to a disabled YouTube page
     const patchedHomeBlocks = nextBlocks.map(blk => {
       if (blk.type !== 'hero') return blk;
       const sec = blk.data?.secondaryCta;
-      if (sec && YOUTUBE_MANAGED_HREFS.has(sec.href)) {
+      if (sec && allManagedYtHrefs.has(sec.href)) {
         const isDisabled =
-          (sec.href === '/sermons' && !finalSettings.enableSermonsPage) ||
-          (sec.href === '/playlists' && !finalSettings.enablePlaylistsHubPage) ||
-          (sec.href === '/shorts' && !finalSettings.enableShortsPage);
+          ((sec.href === '/sermons' || sec.href === sermonsSlug) && !finalSettings.enableSermonsPage) ||
+          ((sec.href === '/playlists' || sec.href === playlistsSlug) && !finalSettings.enablePlaylistsHubPage) ||
+          ((sec.href === '/shorts' || sec.href === shortsSlug) && !finalSettings.enableShortsPage);
         if (isDisabled) {
           homeChanged = true;
           return {
@@ -452,37 +494,38 @@ export function reconcileYoutubePagesAndNav(params: {
   // 4. Rebuild YouTube entries in Header Navigation
   const ytNavEntries: SiteNavChildItem[] = [];
   if (finalSettings.enableSermonsPage) {
-    ytNavEntries.push({ id: 'nav_sermons', label: 'Sermons', href: '/sermons' });
+    ytNavEntries.push({ id: 'nav_sermons', label: sermonsLabel, href: sermonsSlug });
   }
   if (finalSettings.enablePlaylistsHubPage) {
-    ytNavEntries.push({ id: 'nav_playlists', label: 'Playlists & Series', href: '/playlists' });
+    ytNavEntries.push({ id: 'nav_playlists', label: playlistsLabel, href: playlistsSlug });
   }
   if (finalSettings.enableShortsPage) {
-    ytNavEntries.push({ id: 'nav_shorts', label: 'Shorts', href: '/shorts' });
+    ytNavEntries.push({ id: 'nav_shorts', label: shortsLabel, href: shortsSlug });
   }
   for (const pl of updatedPlaylists) {
     if (pl.pageEnabled && !pl.hidden && pl.showInNav !== false) {
+      const plPage = playlistPageById.get(pl.playlistId);
       ytNavEntries.push({
         id: `nav_yt_pl_${pl.playlistId}`,
-        label: pl.title.slice(0, 32),
-        href: getManagedPlaylistSlug(pl),
+        label: String(plPage?.navLabel || pl.title).slice(0, 32),
+        href: plPage?.slug || getManagedPlaylistSlug(pl),
       });
     }
   }
 
   const activeYtHrefSet = new Set(ytNavEntries.map(e => e.href));
   const prevNav = Array.isArray(params.config.navigation) ? params.config.navigation : [];
-  const firstYtIndex = prevNav.findIndex(isYoutubeManagedNavItem);
+  const firstYtIndex = prevNav.findIndex(item => isYoutubeManagedNavItem(item, allManagedYtHrefs));
 
   // Preserve custom dropdowns where the user manually placed YouTube links,
   // pruning any disabled YouTube child links so no broken links remain.
   const customPlacedYtHrefs = new Set<string>();
   const nonYtNav = prevNav
-    .filter(item => !isYoutubeManagedNavItem(item))
+    .filter(item => !isYoutubeManagedNavItem(item, allManagedYtHrefs))
     .map(item => {
       if (!Array.isArray(item.children) || item.children.length === 0) return item;
       const nextChildren = item.children.filter(c => {
-        if (!isYoutubeManagedHref(c.href)) return true;
+        if (!isYoutubeManagedHref(c.href, allManagedYtHrefs)) return true;
         if (activeYtHrefSet.has(c.href)) {
           customPlacedYtHrefs.add(c.href);
           return true;
@@ -529,12 +572,12 @@ export function reconcileYoutubePagesAndNav(params: {
     ? params.config.footerColumns.map((col, idx) => {
         if (idx !== 0) return col;
         const cleaned = (col.links || []).filter(
-          l => !YOUTUBE_MANAGED_HREFS.has(l.href) && !l.href.startsWith('/playlists/')
+          l => !isYoutubeManagedHref(l.href, allManagedYtHrefs)
         );
         const toInsert: Array<{ label: string; href: string }> = [];
-        if (finalSettings.enableSermonsPage) toInsert.push({ label: 'Sermons', href: '/sermons' });
-        if (finalSettings.enablePlaylistsHubPage) toInsert.push({ label: 'Playlists & Series', href: '/playlists' });
-        if (finalSettings.enableShortsPage) toInsert.push({ label: 'Shorts', href: '/shorts' });
+        if (finalSettings.enableSermonsPage) toInsert.push({ label: sermonsLabel, href: sermonsSlug });
+        if (finalSettings.enablePlaylistsHubPage) toInsert.push({ label: playlistsLabel, href: playlistsSlug });
+        if (finalSettings.enableShortsPage) toInsert.push({ label: shortsLabel, href: shortsSlug });
         if (toInsert.length > 0) {
           cleaned.splice(Math.min(1, cleaned.length), 0, ...toInsert);
         }
@@ -547,7 +590,7 @@ export function reconcileYoutubePagesAndNav(params: {
   if (nextFloatingWidget && Array.isArray(nextFloatingWidget.quickLinks)) {
     const updatedQuickLinks = nextFloatingWidget.quickLinks
       .map(q => {
-        if (YOUTUBE_MANAGED_HREFS.has(q.href) || q.href.startsWith('/playlists/')) {
+        if (isYoutubeManagedHref(q.href, allManagedYtHrefs)) {
           if (!primaryWatchHref) return null;
           return { ...q, href: primaryWatchHref };
         }

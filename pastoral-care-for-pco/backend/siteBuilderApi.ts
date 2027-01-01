@@ -60,6 +60,10 @@ import {
   sanitizeSiteNavigation,
   setPageInNavigation,
 } from '../shared/siteNavigation';
+import {
+  applyPageNameAndSlugUpdate,
+  sanitizeEditablePageSlug,
+} from '../shared/sitePageSettings';
 import { parsePodcastRssXml } from '../shared/siteToolHelpers';
 import { fetchFromPco } from './publicApi';
 import type {
@@ -569,22 +573,151 @@ export function registerSiteBuilderRoutes(app: Express): void {
     }
   });
 
+  // ── 6b. Update Page Name, SEO Title, Meta Description & URL Slug (Atomic Sync) ──
+  app.patch('/api/site-builder/pages/:pageId/settings', json, requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const {
+        churchId,
+        navLabel,
+        title,
+        slug,
+        metaDescription,
+        updateInternalLinks = true,
+        updateMatchingNavLabels = true,
+        createRedirect = true,
+      } = req.body || {};
+      const pageId = String(req.params.pageId || '').trim();
+      if (!pageId) return res.status(400).json({ error: 'Missing pageId' });
+
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const [siteSnap, pagesSnap] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+      ]);
+
+      if (!siteSnap.exists) {
+        return res.status(404).json({ error: 'Website configuration not found.' });
+      }
+
+      const currentConfig = siteSnap.data() as ChurchSiteConfig;
+      const currentPages: SitePage[] = pagesSnap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .sort((a, b) => (a.navOrder ?? 99) - (b.navOrder ?? 99));
+
+      if (!currentPages.some(p => p.id === pageId)) {
+        return res.status(404).json({ error: 'Page not found.' });
+      }
+
+      const result = applyPageNameAndSlugUpdate({
+        config: currentConfig,
+        pages: currentPages,
+        pageId,
+        input: {
+          navLabel: typeof navLabel === 'string' ? navLabel : '',
+          ...(typeof title === 'string' ? { title } : {}),
+          ...(typeof slug === 'string' ? { slug } : {}),
+          ...(typeof metaDescription === 'string' ? { metaDescription } : {}),
+          updateInternalLinks: Boolean(updateInternalLinks),
+          updateMatchingNavLabels: Boolean(updateMatchingNavLabels),
+          createRedirect: Boolean(createRedirect),
+        },
+        redirectIdFactory: () => `redir_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      });
+
+      if (!result.ok) {
+        return res.status(400).json({ error: result.error, field: result.field });
+      }
+
+      const pageById = new Map(result.pages.map(p => [p.id, p]));
+      const writeOps: Array<(b: FirebaseFirestore.WriteBatch) => void> = [
+        b =>
+          b.set(
+            siteRef,
+            {
+              navigation: result.config.navigation,
+              ...(result.config.footerColumns !== undefined
+                ? { footerColumns: result.config.footerColumns }
+                : {}),
+              ...(result.config.floatingWidget !== undefined
+                ? { floatingWidget: result.config.floatingWidget }
+                : {}),
+              ...(result.config.announcementBar !== undefined
+                ? { announcementBar: result.config.announcementBar }
+                : {}),
+              redirects: result.config.redirects || [],
+              updatedAt: result.config.updatedAt,
+            },
+            { merge: true }
+          ),
+      ];
+
+      for (const touchedId of result.touchedPageIds) {
+        const docData = pageById.get(touchedId);
+        if (docData) {
+          writeOps.push(b => b.set(siteRef.collection('pages').doc(touchedId), docData, { merge: true }));
+        }
+      }
+
+      for (let i = 0; i < writeOps.length; i += 380) {
+        const batch = db.batch();
+        for (const op of writeOps.slice(i, i + 380)) op(batch);
+        await batch.commit();
+      }
+
+      return res.json({
+        page: result.updatedPage,
+        pages: result.pages,
+        config: result.config,
+        summary: result.summary,
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to update page settings' });
+    }
+  });
+
   app.post('/api/site-builder/pages', json, requireWebsiteAccess, async (req: Request, res: Response) => {
     try {
       const { churchId, title, slug } = req.body || {};
-      const cleanTitle = String(title || 'New Page').trim().slice(0, 100);
-      const cleanSlug = normalizePageSlug(slug || cleanTitle.replace(/\s+/g, '-'));
-      const pageId = cleanSlug.replace(/^\//, '').replace(/\//g, '_') || `page_${Date.now()}`;
+      const cleanTitle = String(title || 'New Page').trim().slice(0, 100) || 'New Page';
+      const cleanNavLabel = cleanTitle.slice(0, 40);
+
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const [siteSnap, pagesSnap] = await Promise.all([
+        siteRef.get(),
+        siteRef.collection('pages').get(),
+      ]);
+      const existingConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
+      const existingPages = pagesSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as SitePage[];
+      const usedSlugs = new Set(existingPages.map(p => normalizePageSlug(p.slug)));
+      const usedIds = new Set(existingPages.map(p => p.id));
+
+      let cleanSlug = sanitizeEditablePageSlug(slug || cleanTitle.replace(/\//g, ' '));
+      if (cleanSlug === '/' || normalizePageSlug(cleanSlug) === '/') cleanSlug = '/new-page';
+      if (usedSlugs.has(cleanSlug)) {
+        let suffix = 2;
+        while (usedSlugs.has(`${cleanSlug}-${suffix}`)) suffix++;
+        cleanSlug = `${cleanSlug}-${suffix}`;
+      }
+
+      let pageId =
+        cleanSlug.replace(/^\//, '').replace(/[^a-z0-9_-]/g, '_').slice(0, 48) ||
+        `page_${Date.now()}`;
+      if (usedIds.has(pageId)) {
+        pageId = `${pageId}_${crypto.randomBytes(2).toString('hex')}`;
+      }
 
       const now = new Date().toISOString();
       const newPage: SitePage = {
         id: pageId,
         slug: cleanSlug,
         title: cleanTitle,
-        navLabel: cleanTitle,
+        navLabel: cleanNavLabel,
         metaDescription: '',
+        enabled: true,
         showInNav: true,
-        navOrder: 20,
+        navOrder: 20 + existingPages.length,
         draftBlocks: [
           {
             id: `text_${crypto.randomBytes(4).toString('hex')}`,
@@ -599,25 +732,33 @@ export function registerSiteBuilderRoutes(app: Express): void {
         updatedAt: now,
       };
 
-      const db = getDb();
-      const siteRef = db.collection('church_sites').doc(churchId);
-      const [siteSnap, pagesSnap] = await Promise.all([
-        siteRef.get(),
-        siteRef.collection('pages').get(),
-      ]);
-      const existingConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
-      const existingPages = pagesSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as SitePage[];
       const nextNav = existingConfig
         ? setPageInNavigation(existingConfig.navigation, newPage, true, [...existingPages, newPage])
         : undefined;
+      const cleanedRedirects =
+        existingConfig && Array.isArray(existingConfig.redirects)
+          ? existingConfig.redirects.filter(r => normalizePageSlug(r.fromPath) !== cleanSlug)
+          : undefined;
 
       const batch = db.batch();
       batch.set(siteRef.collection('pages').doc(pageId), newPage);
-      if (nextNav) {
-        batch.set(siteRef, { navigation: nextNav, updatedAt: now }, { merge: true });
+      if (nextNav || cleanedRedirects) {
+        batch.set(
+          siteRef,
+          {
+            ...(nextNav ? { navigation: nextNav } : {}),
+            ...(cleanedRedirects ? { redirects: cleanedRedirects } : {}),
+            updatedAt: now,
+          },
+          { merge: true }
+        );
       }
       await batch.commit();
-      return res.json({ page: newPage, ...(nextNav ? { navigation: nextNav } : {}) });
+      return res.json({
+        page: newPage,
+        ...(nextNav ? { navigation: nextNav } : {}),
+        ...(cleanedRedirects ? { redirects: cleanedRedirects } : {}),
+      });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Failed to create page' });
     }
@@ -1035,6 +1176,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
         churchId,
         prompt = '',
         sourceUrl = '',
+        importMode,
         title,
         slug,
         preferredWidgets = [],
@@ -1052,6 +1194,12 @@ export function registerSiteBuilderRoutes(app: Express): void {
           return res.status(400).json({ error: validated.error || 'Invalid reference URL' });
         }
       }
+
+      const validImportMode = trimmedUrl
+        ? importMode === 'modernize'
+          ? 'modernize'
+          : 'faithful'
+        : undefined;
 
       const validPreferred: SiteBlockType[] = Array.isArray(preferredWidgets)
         ? preferredWidgets.filter((w: any) => typeof w === 'string' && isValidBlockType(w))
@@ -1076,6 +1224,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
         churchId,
         prompt: trimmedPrompt,
         sourceUrl: trimmedUrl || undefined,
+        importMode: validImportMode,
         requestedTitle: typeof title === 'string' && title.trim() ? title.trim() : undefined,
         requestedSlug: typeof slug === 'string' && slug.trim() ? slug.trim() : undefined,
         preferredWidgets: validPreferred,

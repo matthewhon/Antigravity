@@ -101,7 +101,7 @@ interface BlockInspectorPanelProps {
   themeId?: SiteThemeId;
   block: SiteBlock;
   tools: StudioToolsInventory;
-  pages?: Array<Pick<SitePage, 'id' | 'slug' | 'title' | 'enabled'>>;
+  pages?: Array<Pick<SitePage, 'id' | 'slug' | 'title' | 'navLabel' | 'enabled'>>;
   sermons?: SiteSermon[];
   youtubePlaylists?: SiteYoutubePlaylist[];
   onChange: (updated: SiteBlock) => void;
@@ -865,7 +865,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                           patchSectionCta({
                             href: val,
                             openInNewTab: false,
-                            ...(picked && !sectionCta.label?.trim() ? { label: picked.title } : {}),
+                            ...(picked && !sectionCta.label?.trim() ? { label: picked.navLabel || picked.title } : {}),
                           });
                         }}
                         className={inputCls}
@@ -873,7 +873,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                         <option value="__custom__">Custom URL or path...</option>
                         {enabledPages.map(p => (
                           <option key={p.id} value={p.slug}>
-                            {p.title} ({p.slug})
+                            {p.navLabel || p.title} ({p.slug})
                           </option>
                         ))}
                       </select>
@@ -1734,7 +1734,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                                   ctaHref: val,
                                   openInNewTab: false,
                                   ...(picked && (!step.ctaLabel?.trim() || step.ctaLabel === 'Learn More')
-                                    ? { ctaLabel: picked.title }
+                                    ? { ctaLabel: picked.navLabel || picked.title }
                                     : {}),
                                 });
                               }}
@@ -1743,7 +1743,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                               <option value="__custom__">Custom URL, phone, or email...</option>
                               {enabledPages.map(p => (
                                 <option key={p.id} value={p.slug}>
-                                  {p.title} ({p.slug})
+                                  {p.navLabel || p.title} ({p.slug})
                                 </option>
                               ))}
                             </select>
@@ -2340,7 +2340,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                                     href: val,
                                     openInNewTab: false,
                                     ...(picked && (!btn.label?.trim() || btn.label === 'New Button')
-                                      ? { label: picked.title }
+                                      ? { label: picked.navLabel || picked.title }
                                       : {}),
                                   });
                                 }}
@@ -2349,7 +2349,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                                 <option value="__custom__">Custom URL, phone, or email...</option>
                                 {enabledPages.map(p => (
                                   <option key={p.id} value={p.slug}>
-                                    {p.title} ({p.slug})
+                                    {p.navLabel || p.title} ({p.slug})
                                   </option>
                                 ))}
                               </select>

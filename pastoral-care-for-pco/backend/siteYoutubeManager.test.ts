@@ -341,4 +341,42 @@ assert.ok(compacted.sermons.length <= 150);
 assert.ok((compacted.sermons[0].description || '').length <= 280);
 assert.equal(compacted.youtubePlaylists.some(p => p.playlistId === 'PLhidden123456'), false);
 
+// 6. Preserves custom-renamed managed YouTube page name & slug when toggling YouTube settings
+const renamedPages = makeBasePages().map(p =>
+  p.id === 'sermons'
+    ? { ...p, slug: '/messages', navLabel: 'Messages', title: 'Messages | Grace Church' }
+    : p
+);
+const renamedCfg = makeBaseConfig();
+renamedCfg.navigation = renamedCfg.navigation.map(n =>
+  n.id === 'nav_sermons' ? { ...n, label: 'Messages', href: '/messages' } : n
+);
+const afterToggle = reconcileYoutubePagesAndNav({
+  config: renamedCfg,
+  pages: renamedPages,
+  playlists: samplePlaylists,
+  settings: {
+    homepageMode: 'recent_single',
+    enableSermonsPage: true,
+    enablePlaylistsHubPage: true,
+    navGrouping: 'watch_dropdown',
+  },
+  now,
+});
+assert.equal(afterToggle.pages.find(p => p.id === 'sermons')?.slug, '/messages');
+assert.equal(afterToggle.pages.find(p => p.id === 'sermons')?.navLabel, 'Messages');
+const watchAfterRename = afterToggle.config.navigation.find(n => n.id === 'nav_watch');
+assert.ok(watchAfterRename);
+assert.equal(watchAfterRename!.href, '/messages');
+assert.equal(watchAfterRename!.children?.[0].label, 'Messages');
+assert.equal(watchAfterRename!.children?.[0].href, '/messages');
+assert.equal(
+  afterToggle.pages.find(p => p.id === 'home')?.draftBlocks.find(b => b.type === 'tool_sermons')?.data.viewAllHref,
+  '/messages'
+);
+assert.equal(
+  afterToggle.config.footerColumns?.[0].links.some(l => l.href === '/messages' && l.label === 'Messages'),
+  true
+);
+
 console.log('✓ All siteYoutubeManager tests passed!');

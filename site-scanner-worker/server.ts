@@ -152,17 +152,62 @@ app.post('/crawl', async (req: Request, res: Response) => {
           const ogImage = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '';
           const themeColor = document.querySelector('meta[name="theme-color"]')?.getAttribute('content') || '';
           const primaryColorHint = /^#[0-9a-f]{6}$/i.test(themeColor.trim()) ? themeColor.trim() : undefined;
-          const headings = Array.from(document.querySelectorAll('h1,h2,h3'))
+          const isInsideChrome = (el: Element): boolean => {
+            if (el.closest('nav, footer')) return true;
+            const hdr = el.closest('header');
+            return Boolean(hdr && hdr.querySelector('nav'));
+          };
+
+          const mainHeadings = Array.from(document.querySelectorAll('h1,h2,h3,h4'))
+            .filter(el => !isInsideChrome(el))
             .map(el => (el.textContent || '').replace(/\s+/g, ' ').trim())
-            .filter(Boolean)
+            .filter(t => t.length > 0 && t.length <= 180)
             .slice(0, 30);
-          const links = Array.from(document.querySelectorAll('a[href]'))
-            .map(a => ({
-              href: (a as HTMLAnchorElement).href,
-              text: (a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 100),
-            }))
-            .filter(l => l.href.startsWith('http'))
-            .slice(0, 200);
+          const headings =
+            mainHeadings.length > 0
+              ? mainHeadings
+              : Array.from(document.querySelectorAll('h1,h2,h3,h4'))
+                  .map(el => (el.textContent || '').replace(/\s+/g, ' ').trim())
+                  .filter(t => t.length > 0 && t.length <= 180)
+                  .slice(0, 30);
+
+          const isRawUrl = (txt: string) => !txt || /^https?:\/\//i.test(txt) || /^www\./i.test(txt);
+          const inferBadgeLabel = (href: string): string => {
+            const lower = href.toLowerCase();
+            if (/apps\.apple\.com|itunes\.apple\.com/.test(lower)) return 'Download on the App Store';
+            if (/play\.google\.com\/store\/apps/.test(lower)) return 'Get it on Google Play';
+            return '';
+          };
+          const linksByHref = new Map<string, { href: string; text: string; inChrome?: boolean }>();
+          document.querySelectorAll('a[href]').forEach(a => {
+            const href = (a as HTMLAnchorElement).href;
+            if (!href || !href.startsWith('http')) return;
+            const rawText =
+              (a.textContent || '').replace(/\s+/g, ' ').trim() ||
+              (a.querySelector('img[alt]')?.getAttribute('alt') || '').trim() ||
+              (a.getAttribute('aria-label') || '').trim() ||
+              (a.getAttribute('title') || '').trim();
+            const label = !isRawUrl(rawText) ? rawText.slice(0, 100) : inferBadgeLabel(href);
+            const inChrome = isInsideChrome(a);
+            const existing = linksByHref.get(href);
+            if (!existing) {
+              linksByHref.set(href, { href, text: label, ...(inChrome ? { inChrome: true } : {}) });
+            } else {
+              if (isRawUrl(existing.text) && !isRawUrl(label)) existing.text = label;
+              if (existing.inChrome && !inChrome) delete existing.inChrome;
+            }
+          });
+          const links = Array.from(linksByHref.values()).slice(0, 200);
+
+          const formCount = Array.from(document.querySelectorAll('form')).filter(form => {
+            if (isInsideChrome(form)) return false;
+            if ((form.getAttribute('role') || '').toLowerCase() === 'search') return false;
+            return Boolean(
+              form.querySelector(
+                'textarea, select, input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="search"])'
+              )
+            );
+          }).length;
 
           const rssFeeds = Array.from(
             document.querySelectorAll('link[rel~="alternate"][type*="rss+xml"], link[rel~="alternate"][type*="atom+xml"]')
@@ -192,6 +237,7 @@ app.post('/crawl', async (req: Request, res: Response) => {
             context: 'logo' | 'hero' | 'content';
             nearestHeading?: string;
             occurrences?: number;
+            linkedHref?: string;
           }> = [];
           const byUrl = new Map<
             string,
@@ -201,13 +247,15 @@ app.post('/crawl', async (req: Request, res: Response) => {
               context: 'logo' | 'hero' | 'content';
               nearestHeading?: string;
               occurrences: number;
+              linkedHref?: string;
             }
           >();
           const pushImg = (
             url: string,
             alt: string,
             ctx: 'logo' | 'hero' | 'content',
-            nearestHeading?: string
+            nearestHeading?: string,
+            linkedHref?: string
           ) => {
             if (!url || !url.startsWith('http')) return;
             const existing = byUrl.get(url);
@@ -215,6 +263,7 @@ app.post('/crawl', async (req: Request, res: Response) => {
               existing.occurrences += 1;
               if (!existing.alt && alt) existing.alt = alt;
               if (!existing.nearestHeading && nearestHeading) existing.nearestHeading = nearestHeading;
+              if (!existing.linkedHref && linkedHref) existing.linkedHref = linkedHref;
               return;
             }
             const entry = {
@@ -223,6 +272,7 @@ app.post('/crawl', async (req: Request, res: Response) => {
               context: ctx,
               occurrences: 1,
               ...(nearestHeading ? { nearestHeading } : {}),
+              ...(linkedHref ? { linkedHref } : {}),
             };
             byUrl.set(url, entry);
             images.push(entry);
@@ -274,7 +324,9 @@ app.post('/crawl', async (req: Request, res: Response) => {
             const isHero = !isLogo && (rect.top < 700 && rect.width >= 600);
             const ctx: 'logo' | 'hero' | 'content' = isLogo ? 'logo' : isHero ? 'hero' : 'content';
             const nearestHeading = isLogo ? undefined : findNearestHeadingForImg(img);
-            pushImg(src, alt, ctx, nearestHeading);
+            const parentLink = img.closest('a[href]') as HTMLAnchorElement | null;
+            const linkedHref = parentLink?.href && parentLink.href.startsWith('http') ? parentLink.href : undefined;
+            pushImg(src, alt, ctx, nearestHeading, linkedHref);
           });
           document.querySelectorAll('video[poster]').forEach(v => {
             pushImg((v as HTMLVideoElement).poster, 'Hero video poster', 'hero');
@@ -282,7 +334,42 @@ app.post('/crawl', async (req: Request, res: Response) => {
           if (ogImage) pushImg(ogImage, title, 'hero');
 
           const text = (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 18_000);
-          return { title, metaDescription: metaDesc, headings, text, images, links, iframes, rssFeeds, primaryColorHint };
+          let mainText: string | undefined;
+          const mainEl = document.querySelector('main, [role="main"], article') as HTMLElement | null;
+          if (mainEl) {
+            const mText = (mainEl.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 18_000);
+            if (mText.length >= 20) mainText = mText;
+          } else if (document.body) {
+            const chromeEls = Array.from(document.querySelectorAll('nav, footer, header')).filter(
+              el => el.tagName !== 'HEADER' || Boolean(el.querySelector('nav'))
+            );
+            if (chromeEls.length > 0) {
+              const prevDisplay = chromeEls.map(el => (el as HTMLElement).style.display);
+              chromeEls.forEach(el => {
+                (el as HTMLElement).style.display = 'none';
+              });
+              const stripped = (document.body.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 18_000);
+              chromeEls.forEach((el, idx) => {
+                (el as HTMLElement).style.display = prevDisplay[idx];
+              });
+              if (stripped.length >= 20 && stripped.length < text.length * 0.95) {
+                mainText = stripped;
+              }
+            }
+          }
+          return {
+            title,
+            metaDescription: metaDesc,
+            headings,
+            text,
+            ...(mainText ? { mainText } : {}),
+            formCount,
+            images,
+            links,
+            iframes,
+            rssFeeds,
+            primaryColorHint,
+          };
         });
 
         const { primaryColorHint: pageColorHint, ...pageRest } = extracted;

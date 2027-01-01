@@ -71,6 +71,7 @@ import {
   Wand2,
   MapPin,
   Phone,
+  Pencil,
 } from 'lucide-react';
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
@@ -89,6 +90,7 @@ import {
   setHomeInNavigation,
   setPageInNavigation,
 } from '../../shared/siteNavigation';
+import type { PageSettingsUpdateInput, PageSettingsUpdateSummary } from '../../shared/sitePageSettings';
 import { SiteDraftSaveQueue } from '../../shared/siteDraftSaveQueue';
 import {
   BARNABAS_TOOL_GROUPS,
@@ -122,6 +124,7 @@ import { SiteMenuManager } from './SiteMenuManager';
 import { SiteScannerOnboarding } from './SiteScannerOnboarding';
 import { AiPageBuilderModal } from './AiPageBuilderModal';
 import { AiWebsiteReviewerModal } from './AiWebsiteReviewerModal';
+import { PageSettingsModal } from './PageSettingsModal';
 import { SiteDomainsPanel } from './SiteDomainsPanel';
 import { BlockInspectorPanel, type StudioToolsInventory } from './BlockInspectorPanel';
 
@@ -360,6 +363,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [aiPageBuilderOpen, setAiPageBuilderOpen] = useState(false);
   const [aiPageBuilderInitialUrl, setAiPageBuilderInitialUrl] = useState('');
   const [aiReviewerOpen, setAiReviewerOpen] = useState(false);
+  const [editingPageSettingsId, setEditingPageSettingsId] = useState<string | null>(null);
 
   // Undo/Redo history for active page's blocks
   const [historyPast, setHistoryPast] = useState<SiteBlock[][]>([]);
@@ -458,6 +462,11 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const activePage = useMemo(
     () => pages.find(p => p.id === activePageId) || pages[0] || null,
     [pages, activePageId]
+  );
+
+  const editingSettingsPage = useMemo(
+    () => (editingPageSettingsId ? pages.find(p => p.id === editingPageSettingsId) || null : null),
+    [pages, editingPageSettingsId]
   );
 
   const selectedBlock = useMemo(
@@ -1272,14 +1281,80 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || 'Failed to create page');
       setPages(prev => [...prev, json.page]);
-      if (Array.isArray(json.navigation)) {
-        setConfig(prev => (prev ? { ...prev, navigation: json.navigation } : prev));
+      if (Array.isArray(json.navigation) || Array.isArray(json.redirects)) {
+        setConfig(prev =>
+          prev
+            ? {
+                ...prev,
+                ...(Array.isArray(json.navigation) ? { navigation: json.navigation } : {}),
+                ...(Array.isArray(json.redirects) ? { redirects: json.redirects } : {}),
+              }
+            : prev
+        );
       }
       switchToPage(json.page.id);
       setNewPageTitle('');
       showToast(`Created page "${json.page.title}"`);
     } finally {
       setCreatingPage(false);
+    }
+  };
+
+  const handleSavePageSettings = async (pageId: string, input: PageSettingsUpdateInput) => {
+    await Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
+    if (draftSaveQueue.getDirtyPageIds().length > 0) {
+      throw new Error('Could not save pending draft edits before renaming. Please try again.');
+    }
+
+    const headers = await getAuthJsonHeaders();
+    const resp = await fetch(`/api/site-builder/pages/${encodeURIComponent(pageId)}/settings`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ churchId, ...input }),
+    });
+    const json = await resp.json().catch(() => null);
+    if (!resp.ok) {
+      throw new Error(json?.error || 'Failed to update page settings');
+    }
+
+    draftSaveQueue.clearAll();
+    if (Array.isArray(json?.pages)) {
+      setPages(json.pages);
+    } else if (json?.page) {
+      setPages(prev => prev.map(p => (p.id === pageId ? json.page : p)));
+    }
+    if (json?.config) {
+      setConfig(json.config);
+    }
+
+    const summary = json?.summary as PageSettingsUpdateSummary | undefined;
+    if (summary?.slugChanged && summary.blocksUpdated > 0) {
+      setHistoryPast([]);
+      setHistoryFuture([]);
+    }
+
+    if (summary) {
+      const notes: string[] = [];
+      const linkUpdates =
+        summary.navItemsUpdated + summary.footerLinksUpdated + summary.blocksUpdated;
+      if (linkUpdates > 0) {
+        notes.push(`updated ${linkUpdates} site link${linkUpdates === 1 ? '' : 's'}`);
+      }
+      if (summary.redirectCreated) {
+        notes.push(`added 301 redirect ${summary.oldSlug} → ${summary.newSlug}`);
+      }
+      const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
+      if (summary.slugChanged && summary.nameChanged) {
+        showToast(`Renamed page to "${summary.newNavLabel}" (${summary.newSlug})${suffix}`);
+      } else if (summary.slugChanged) {
+        showToast(`Updated URL slug to ${summary.newSlug}${suffix}`);
+      } else if (summary.nameChanged) {
+        showToast(`Renamed page to "${summary.newNavLabel}"${suffix}`);
+      } else {
+        showToast(`Saved page settings for "${summary.newNavLabel}"`);
+      }
+    } else {
+      showToast('Saved page settings');
     }
   };
 
@@ -1331,9 +1406,23 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             ))}
           </select>
 
+          {activePage && (
+            <button
+              type="button"
+              onClick={() => setEditingPageSettingsId(activePage.id)}
+              title={`Edit "${activePage.navLabel || activePage.title}" name & URL slug`}
+              aria-label={`Edit ${activePage.navLabel || activePage.title} name and URL slug`}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition shrink-0"
+            >
+              <Pencil size={12} />
+              <span className="hidden xl:inline">Page Settings</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowRescanModal(true)}
+            title="Scan an existing website URL to rebuild your full site"
             className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-100 transition"
           >
             <Sparkles size={13} /> AI Scan URL
@@ -1345,6 +1434,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               setAiPageBuilderInitialUrl('');
               setAiPageBuilderOpen(true);
             }}
+            title="Build or faithfully import a single page from a URL or prompt"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-xs transition"
           >
             <Wand2 size={13} /> AI Build Page
@@ -1353,6 +1443,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           <button
             type="button"
             onClick={() => setAiReviewerOpen(true)}
+            title="Audit your entire website for missing pages, unused Barnabas tools, visitor flow, and SEO"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
           >
             <ClipboardCheck size={13} /> AI Review Site
@@ -1694,16 +1785,16 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
 
             {leftTab === 'pages' && (
               <div className="space-y-4">
-                {/* ── AI Page Builder CTA ── */}
+                {/* ── AI Build Page (Single-Page Builder / URL Import) ── */}
                 <div className="p-3 rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-gradient-to-br from-violet-50 to-indigo-50/60 dark:from-violet-950/35 dark:to-indigo-950/25 space-y-2">
                   <div className="flex items-center gap-1.5">
                     <Wand2 size={13} className="text-violet-600 dark:text-violet-400 shrink-0" />
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
-                      AI Page Builder
+                      AI Build Page
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug">
-                    Generate a new page from a prompt, blueprint, or existing URL with your live Barnabas widgets auto-connected.
+                    Build a single page from a prompt, or faithfully import an existing page URL without adding extra sections.
                   </p>
                   <button
                     type="button"
@@ -1713,14 +1804,27 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     }}
                     className="w-full py-2 px-3 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition"
                   >
-                    <Sparkles size={13} /> Build a Page With AI
+                    <Wand2 size={13} /> AI Build Page
                   </button>
+                </div>
+
+                {/* ── AI Review Site (Full-Site Audit & Recommendations) ── */}
+                <div className="p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-gradient-to-br from-emerald-50 to-teal-50/60 dark:from-emerald-950/35 dark:to-teal-950/25 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <ClipboardCheck size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                      AI Review Site
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug">
+                    Audit your entire website to spot missing pages, unused Barnabas tools, visitor flow gaps, and SEO fixes.
+                  </p>
                   <button
                     type="button"
                     onClick={() => setAiReviewerOpen(true)}
                     className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition"
                   >
-                    <ClipboardCheck size={13} /> AI Review &amp; Recommend
+                    <ClipboardCheck size={13} /> AI Review Site
                   </button>
                 </div>
 
@@ -1802,33 +1906,48 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     <div className="text-[10px] font-bold text-slate-600 dark:text-slate-400">
                       Turn On Extra YouTube Pages
                     </div>
-                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
-                      <span>Sermons Archive (/sermons)</span>
-                      <input
-                        type="checkbox"
-                        disabled={savingYoutubeSettings}
-                        checked={config.youtubeSettings?.enableSermonsPage !== false}
-                        onChange={e => handleSaveYoutubeSettings({ enableSermonsPage: e.target.checked })}
-                      />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
-                      <span>Playlists &amp; Series Hub (/playlists)</span>
-                      <input
-                        type="checkbox"
-                        disabled={savingYoutubeSettings}
-                        checked={Boolean(config.youtubeSettings?.enablePlaylistsHubPage)}
-                        onChange={e => handleSaveYoutubeSettings({ enablePlaylistsHubPage: e.target.checked })}
-                      />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
-                      <span>Shorts &amp; Clips (/shorts)</span>
-                      <input
-                        type="checkbox"
-                        disabled={savingYoutubeSettings}
-                        checked={Boolean(config.youtubeSettings?.enableShortsPage)}
-                        onChange={e => handleSaveYoutubeSettings({ enableShortsPage: e.target.checked })}
-                      />
-                    </label>
+                    {(() => {
+                      const sermonsPg = pages.find(
+                        pg => pg.id === 'sermons' || pg.managedSource?.kind === 'youtube_sermons'
+                      );
+                      const playlistsPg = pages.find(
+                        pg => pg.id === 'playlists' || pg.managedSource?.kind === 'youtube_playlists_hub'
+                      );
+                      const shortsPg = pages.find(
+                        pg => pg.id === 'shorts' || pg.managedSource?.kind === 'youtube_shorts'
+                      );
+                      return (
+                        <>
+                          <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
+                            <span>Sermons Archive ({sermonsPg?.slug || '/sermons'})</span>
+                            <input
+                              type="checkbox"
+                              disabled={savingYoutubeSettings}
+                              checked={config.youtubeSettings?.enableSermonsPage !== false}
+                              onChange={e => handleSaveYoutubeSettings({ enableSermonsPage: e.target.checked })}
+                            />
+                          </label>
+                          <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
+                            <span>Playlists &amp; Series Hub ({playlistsPg?.slug || '/playlists'})</span>
+                            <input
+                              type="checkbox"
+                              disabled={savingYoutubeSettings}
+                              checked={Boolean(config.youtubeSettings?.enablePlaylistsHubPage)}
+                              onChange={e => handleSaveYoutubeSettings({ enablePlaylistsHubPage: e.target.checked })}
+                            />
+                          </label>
+                          <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-0.5">
+                            <span>Shorts &amp; Clips ({shortsPg?.slug || '/shorts'})</span>
+                            <input
+                              type="checkbox"
+                              disabled={savingYoutubeSettings}
+                              checked={Boolean(config.youtubeSettings?.enableShortsPage)}
+                              onChange={e => handleSaveYoutubeSettings({ enableShortsPage: e.target.checked })}
+                            />
+                          </label>
+                        </>
+                      );
+                    })()}
                   </div>
 
                   {/* Nav Grouping Mode */}
@@ -2031,6 +2150,18 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                                 {inNav ? 'In Menu' : '+ Menu'}
                               </button>
                             ))}
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setEditingPageSettingsId(p.id);
+                            }}
+                            title={`Edit "${p.navLabel || p.title}" name & URL slug`}
+                            aria-label={`Edit ${p.navLabel || p.title} name and URL slug`}
+                            className="p-1 text-slate-400 hover:text-indigo-600"
+                          >
+                            <Pencil size={12} />
+                          </button>
                           {!isHome && (
                             <>
                               <button
@@ -3167,7 +3298,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
             themeId={config.themeId}
             block={selectedBlock}
             tools={tools}
-            pages={config.pages}
+            pages={pages}
             sermons={sermons}
             youtubePlaylists={youtubePlaylists}
             onChange={handleUpdateBlock}
@@ -3412,6 +3543,19 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           onNavigateToTarget={(pageId, blockId) => {
             switchToPage(pageId, blockId || null);
           }}
+        />
+      )}
+
+      {/* Edit Page Name & URL Slug Modal */}
+      {editingSettingsPage && (
+        <PageSettingsModal
+          key={editingSettingsPage.id}
+          page={editingSettingsPage}
+          pages={pages}
+          config={config}
+          subdomainBase={platformMeta.subdomainBase}
+          onClose={() => setEditingPageSettingsId(null)}
+          onSave={handleSavePageSettings}
         />
       )}
     </div>

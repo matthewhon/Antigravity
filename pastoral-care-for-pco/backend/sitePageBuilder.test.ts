@@ -9,10 +9,12 @@ import assert from 'node:assert/strict';
 import {
   buildCrawledImageManifest,
   buildDeterministicFallbackPage,
+  buildPageBuilderPromptPayload,
   computeMissingTenantPageSuggestions,
+  extractMainCrawledLinks,
   normalizeAiGeneratedPage,
 } from './sitePageBuilder';
-import { parseHtmlPage } from './siteCrawler';
+import { aggregateCrawlSignals, parseHtmlPage } from './siteCrawler';
 import type { BoundBarnabasToolsInventory } from './siteAssembler';
 import { SITE_BLOCK_CATALOG } from '../constants/siteThemes';
 import type { NativeToolBlockType, SitePage, SiteSermon, SiteYoutubePlaylist } from '../types/siteBuilder';
@@ -277,5 +279,157 @@ assert.equal(imgByName.get('https://vbcrowlett.com/bibles.jpg')?.nearestHeading,
 assert.equal(imgByName.get('https://vbcrowlett.com/responders.jpg')?.nearestHeading, 'First Responders Ministry');
 assert.equal(imgByName.get('https://vbcrowlett.com/events.jpg')?.nearestHeading, 'Other Events');
 assert.equal(imgByName.get('https://vbcrowlett.com/dunes.jpg')?.occurrences, 2);
+
+// 6. Minimal funnel / link-hub page (modeled on churchfunnels.vbcrowlett.com/preview/PoOJgRaRE3GvTIjmO9Ln)
+const linkHubUrl = 'https://churchfunnels.vbcrowlett.com/preview/PoOJgRaRE3GvTIjmO9Ln?notrack=true';
+const linkHubHtml = `<!doctype html><html><head><title>churchfunnels.vbcrowlett.com/preview/PoOJgRaRE3GvTIjmO9Ln?notrack=true</title></head><body>
+  <div id="preview-container">
+    <div class="c-section">
+      <img src="https://images.leadconnectorhq.com/banner-find.jpeg" alt="" />
+      <h4>Find what you need below</h4>
+      <a href="https://vbcrowlett.churchcenter.com/giving" aria-label="https://vbcrowlett.churchcenter.com/giving">
+        <img src="https://images.leadconnectorhq.com/giving-promo.jpeg" alt="" />
+      </a>
+      <a href="https://vbcrowlett.churchcenter.com/giving">Give Here</a>
+      <a href="https://vbcrowlett.churchcenter.com/people/forms/575941">Connect Card</a>
+      <a href="https://vbcrowlett.churchcenter.com/people/forms/582348">Prayer Request</a>
+    </div>
+    <div class="c-section">
+      <h4>Install our church app.</h4>
+      <a href="https://apps.apple.com/us/app/church-center-app/id1357742931?ign-mpt=uo%3D4&amp;ls=1">
+        <img src="https://images.leadconnectorhq.com/appstore.svg" alt="" />
+      </a>
+      <a href="https://play.google.com/store/apps/details?id=com.ministrycentered.churchcenter">
+        <img src="https://images.leadconnectorhq.com/googleplay.svg" alt="" />
+      </a>
+    </div>
+  </div>
+</body></html>`;
+
+const parsedHub = parseHtmlPage(linkHubHtml, linkHubUrl);
+assert.deepEqual(parsedHub.page.headings, ['Find what you need below', 'Install our church app.']);
+assert.equal(parsedHub.page.formCount, 0);
+
+const hubCrawl = aggregateCrawlSignals(
+  [parsedHub.page],
+  'https://churchfunnels.vbcrowlett.com',
+  linkHubUrl,
+  [linkHubUrl]
+);
+const mainHubLinks = extractMainCrawledLinks(hubCrawl);
+assert.deepEqual(
+  mainHubLinks.map(l => ({ text: l.text, href: l.href })),
+  [
+    { text: 'Give Here', href: 'https://vbcrowlett.churchcenter.com/giving' },
+    { text: 'Connect Card', href: 'https://vbcrowlett.churchcenter.com/people/forms/575941' },
+    { text: 'Prayer Request', href: 'https://vbcrowlett.churchcenter.com/people/forms/582348' },
+    {
+      text: 'Download on the App Store',
+      href: 'https://apps.apple.com/us/app/church-center-app/id1357742931?ign-mpt=uo%3D4&ls=1',
+    },
+    {
+      text: 'Get it on Google Play',
+      href: 'https://play.google.com/store/apps/details?id=com.ministrycentered.churchcenter',
+    },
+  ]
+);
+
+const hubImageManifest = buildCrawledImageManifest(hubCrawl);
+assert.equal(hubImageManifest.appBadgeUrls.has('https://images.leadconnectorhq.com/appstore.svg'), true);
+assert.equal(hubImageManifest.appBadgeUrls.has('https://images.leadconnectorhq.com/googleplay.svg'), true);
+assert.equal(hubImageManifest.appBadgeUrls.has('https://images.leadconnectorhq.com/banner-find.jpeg'), false);
+
+// 7. Faithful URL import prompt payload withholds full church-wide TENANT_INVENTORY and passes exact PAGE_LINKS
+const faithfulPayload = buildPageBuilderPromptPayload({
+  churchName: 'Victory Baptist Church',
+  prompt: '',
+  crawled: hubCrawl,
+  hostedMediaMap: new Map(),
+  importMode: 'faithful',
+  preferredWidgets: [],
+  config: null,
+  existingSlugs: ['/'],
+  tools: tenantTools,
+  sermons,
+  playlists,
+});
+assert.equal(faithfulPayload.resolvedImportMode, 'faithful');
+assert.deepEqual(faithfulPayload.tenantInventory, { churchName: 'Victory Baptist Church' });
+assert.ok(faithfulPayload.systemInstruction.includes('button_links'));
+assert.ok(faithfulPayload.systemInstruction.includes('STRICT FIDELITY RULES'));
+assert.ok(faithfulPayload.userPrompt.includes('https://vbcrowlett.churchcenter.com/people/forms/575941'));
+assert.ok(faithfulPayload.userPrompt.includes('Download on the App Store'));
+assert.ok(faithfulPayload.userPrompt.includes('Inline HTML Forms Detected (inlineFormCount): 0'));
+assert.ok(!faithfulPayload.userPrompt.includes('Next Gen Building Fund'), 'Faithful URL import must not leak unrelated church tools');
+
+// 8. Faithful fallback for link-hub page builds ONLY clean button_links sections — zero unrequested widgets or bloat
+const faithfulFallback = buildDeterministicFallbackPage({
+  prompt: '',
+  churchName: 'Victory Baptist Church',
+  tools: tenantTools,
+  sermons,
+  playlists,
+  crawled: hubCrawl,
+  existingSlugs: ['/'],
+  importMode: 'faithful',
+});
+assert.equal(faithfulFallback.toolsBound.length, 0, 'Faithful URL import should not inject unrequested tool_* widgets');
+assert.equal(faithfulFallback.page.draftBlocks.length, 2);
+assert.equal(faithfulFallback.page.draftBlocks[0].type, 'button_links');
+assert.equal(faithfulFallback.page.draftBlocks[0].heading, 'Find what you need below');
+assert.deepEqual(
+  faithfulFallback.page.draftBlocks[0].data.buttons.map((b: any) => ({ label: b.label, href: b.href })),
+  [
+    { label: 'Give Here', href: 'https://vbcrowlett.churchcenter.com/giving' },
+    { label: 'Connect Card', href: 'https://vbcrowlett.churchcenter.com/people/forms/575941' },
+    { label: 'Prayer Request', href: 'https://vbcrowlett.churchcenter.com/people/forms/582348' },
+  ]
+);
+assert.equal(faithfulFallback.page.draftBlocks[1].type, 'button_links');
+assert.equal(faithfulFallback.page.draftBlocks[1].heading, 'Install our church app.');
+assert.deepEqual(
+  faithfulFallback.page.draftBlocks[1].data.buttons.map((b: any) => b.label),
+  ['Download on the App Store', 'Get it on Google Play']
+);
+assert.ok(!faithfulFallback.page.slug.includes('poojgrare'), 'Opaque preview ID must not become the page slug');
+assert.ok(!faithfulFallback.page.title.includes('churchfunnels.vbcrowlett.com'), 'Raw URL must not become the page title');
+
+// 9. Global <nav> and <footer> chrome links are separated from main page links on standard websites
+const chromeHtml = `<!doctype html><html><head><title>Youth Ministry | Oak Creek</title></head><body>
+  <header><nav><a href="https://old.org/">Home</a><a href="https://old.org/sermons">Sermons</a><a href="https://old.org/give">Give</a></nav></header>
+  <main>
+    <h1>Youth Ministry</h1>
+    <p>Middle and high school students meet every Wednesday at 6:30 PM.</p>
+    <a href="https://old.org/youth-camp">Register for Summer Camp</a>
+  </main>
+  <footer><p>123 Main St · Sundays at 10 AM</p><a href="https://old.org/contact">Contact</a></footer>
+</body></html>`;
+const parsedChrome = parseHtmlPage(chromeHtml, 'https://old.org/youth');
+const chromeCrawl = aggregateCrawlSignals([parsedChrome.page], 'https://old.org', 'https://old.org/youth', ['https://old.org/youth']);
+const mainYouthLinks = extractMainCrawledLinks(chromeCrawl);
+assert.deepEqual(
+  mainYouthLinks.map(l => l.text),
+  ['Register for Summer Camp']
+);
+assert.ok(parsedChrome.page.mainText?.includes('Wednesday at 6:30 PM'));
+assert.ok(!parsedChrome.page.mainText?.includes('123 Main St'));
+
+// 10. Modernize mode includes full TENANT_INVENTORY while still passing exact PAGE_LINKS
+const modernizePayload = buildPageBuilderPromptPayload({
+  churchName: 'Victory Baptist Church',
+  prompt: '',
+  crawled: hubCrawl,
+  hostedMediaMap: new Map(),
+  importMode: 'modernize',
+  preferredWidgets: [],
+  config: null,
+  existingSlugs: ['/'],
+  tools: tenantTools,
+  sermons,
+  playlists,
+});
+assert.equal(modernizePayload.resolvedImportMode, 'modernize');
+assert.ok(Array.isArray(modernizePayload.tenantInventory.forms));
+assert.ok(modernizePayload.userPrompt.includes('PAGE_LINKS'));
 
 console.log('✓ All sitePageBuilder tests passed!');
