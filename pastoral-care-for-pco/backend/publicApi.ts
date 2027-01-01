@@ -122,12 +122,197 @@ export async function fetchAllFromPco(churchId: string, initialUrl: string, maxP
   return { data: allData, included: allIncluded };
 }
 
+async function getFirestoreDemoGroups(churchId: string) {
+  const db = getDb();
+  const snap = await db.collection('groups').where('churchId', '==', churchId).limit(50).get();
+  return snap.docs
+    .map(d => ({ id: d.id, ...(d.data() as any) }))
+    .filter(g => g.isPublic !== false && !g.archivedAt)
+    .map(g => ({
+      id: g.id,
+      name: g.name || 'Small Group',
+      groupTypeName: g.groupTypeName || 'Small Group',
+      description: g.description || `Connect and grow together in ${g.name || 'this group'}.`,
+      membersCount: Number(g.membersCount || 0),
+      schedule: g.schedule || 'Meets Weekly',
+      locationTypePreference: g.locationTypePreference || 'Atlanta Campus & Homes',
+      headerImage: g.headerImage || null,
+      publicUrl: g.publicUrl || null,
+      isPublic: true,
+    }));
+}
+
+async function getFirestoreDemoRegistrations(churchId: string) {
+  const db = getDb();
+  const snap = await db.collection('pco_registrations').where('churchId', '==', churchId).limit(50).get();
+  return snap.docs
+    .map(d => ({ id: d.id, ...(d.data() as any) }))
+    .filter(e => e.visibility !== 'private')
+    .sort((a, b) => String(a.startsAt || '').localeCompare(String(b.startsAt || '')))
+    .map(e => ({
+      id: e.id,
+      name: e.name || 'Church Event',
+      description: e.description || '',
+      logoUrl: e.logoUrl || null,
+      signupsCount: Number(e.signupCount || e.totalRegistrations || 0),
+      startsAt: e.startsAt || null,
+      endsAt: e.endsAt || null,
+      location: e.location || e.campusName || 'Grace Baptist Church · Atlanta, GA',
+      publicUrl: e.publicUrl || '/events',
+    }));
+}
+
+async function getFirestoreDemoEvents(churchId: string) {
+  const regs = await getFirestoreDemoRegistrations(churchId);
+  const items = regs.map((r, idx) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    startsAt: r.startsAt,
+    endsAt: r.endsAt || r.startsAt,
+    location: r.location,
+    publicUrl: r.publicUrl,
+    registrationUrl: r.publicUrl,
+    imageUrl: r.logoUrl,
+    featured: idx === 0,
+    recurring: false,
+    tags: [idx === 0 ? 'Featured' : idx % 2 === 0 ? 'Community' : 'Growth'],
+    churchCenterCalendarUrl: 'https://grace.churchcenter.com/calendar',
+  }));
+  // Add upcoming Sunday & Wednesday rhythm instances so Month & Cards views stay vibrant
+  const nowDate = new Date();
+  for (let d = 0; d < 28; d++) {
+    const dt = new Date(nowDate.getTime() + d * 86400_000);
+    const dow = dt.getUTCDay();
+    if (dow === 0) {
+      const isoStart = `${dt.toISOString().slice(0, 10)}T14:00:00.000Z`;
+      const isoEnd = `${dt.toISOString().slice(0, 10)}T17:15:00.000Z`;
+      items.push({
+        id: `c1_cal_sun_${dt.toISOString().slice(0, 10)}`,
+        name: 'Sunday Worship Services (9:00 & 11:00 AM)',
+        description: '<p>Join us for biblical preaching, Christ-centered worship, and safe classes for nursery, kids, and students.</p>',
+        startsAt: isoStart,
+        endsAt: isoEnd,
+        location: 'Main Sanctuary · 1200 Peachtree St NE',
+        publicUrl: '/visit',
+        registrationUrl: '/visit',
+        imageUrl: 'https://images.unsplash.com/photo-1438232992991-995b7058bbb3?auto=format&fit=crop&w=1200&q=80',
+        featured: false,
+        recurring: true,
+        tags: ['Worship', 'Sundays'],
+        churchCenterCalendarUrl: 'https://grace.churchcenter.com/calendar',
+      });
+    } else if (dow === 3) {
+      const isoStart = `${dt.toISOString().slice(0, 10)}T23:59:00.000Z`;
+      items.push({
+        id: `c1_cal_wed_${dt.toISOString().slice(0, 10)}`,
+        name: 'Midweek Bible Study, Prayer & Youth',
+        description: '<p>Midweek verse-by-verse Bible study for adults, Grace Students worship, and Awana clubs for kids.</p>',
+        startsAt: isoStart,
+        endsAt: isoStart,
+        location: 'Fellowship Hall & Student Center',
+        publicUrl: '/groups',
+        registrationUrl: '/groups',
+        imageUrl: 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=1200&q=80',
+        featured: false,
+        recurring: true,
+        tags: ['Bible Study', 'Youth'],
+        churchCenterCalendarUrl: 'https://grace.churchcenter.com/calendar',
+      });
+    }
+  }
+  return items.sort((a, b) => String(a.startsAt || '').localeCompare(String(b.startsAt || '')));
+}
+
+async function getFirestoreDemoPledgeCampaigns(churchId: string) {
+  const db = getDb();
+  const [churchDoc, configsSnap, fundsSnap] = await Promise.all([
+    db.collection('churches').doc(churchId).get(),
+    db.collection('churches').doc(churchId).collection('pledge_campaign_configs').get(),
+    db.collection('funds').where('churchId', '==', churchId).limit(20).get(),
+  ]);
+  const churchData = churchDoc.exists ? churchDoc.data() : null;
+  const subdomain = churchData?.subdomain || 'grace';
+  const availableFunds = fundsSnap.docs.map(f => ({
+    id: f.id,
+    name: String(f.data()?.name || 'General Fund'),
+  }));
+
+  return configsSnap.docs.map(doc => {
+    const cfg = doc.data() || {};
+    const defaultFundId = cfg.defaultFundId || availableFunds[0]?.id || 'c1_fund2';
+    const defaultFundName =
+      availableFunds.find(f => f.id === defaultFundId)?.name || cfg.fundName || 'Building Fund';
+    return {
+      id: doc.id,
+      name: cfg.name || cfg.title || 'Pledge Campaign',
+      description: cfg.description || '',
+      startDate: cfg.startDate || null,
+      endDate: cfg.endDate || null,
+      pcoStartsAt: cfg.startDate || null,
+      pcoEndsAt: cfg.endDate || null,
+      startsAt: cfg.startDate || null,
+      endsAt: cfg.endDate || null,
+      goalCents: Number(cfg.goalCents || 50000000),
+      goalCurrency: 'USD',
+      showGoalInChurchCenter: true,
+      showProgressInChurchCenter: true,
+      fundId: defaultFundId,
+      fundName: defaultFundName,
+      defaultFundId,
+      defaultFundName,
+      availableFunds,
+      churchCenterUrl: `https://${subdomain}.churchcenter.com/giving`,
+      totalPledgedCents: Number(cfg.totalPledgedCents || 0),
+      pledgeCount: Number(cfg.pledgeCount || 0),
+      totalReceivedCents: Number(cfg.totalReceivedCents || 0),
+      donorsCount: Number(cfg.donorsCount || 0),
+      progressBasis: cfg.progressBasis || 'both',
+      imageUrl: cfg.imageUrl || null,
+      bannerUrl: cfg.bannerUrl || null,
+      headline: cfg.headline || '',
+      storyMarkdown: cfg.storyMarkdown || '',
+      graphicStyle: cfg.graphicStyle || 'card_hero',
+      colorTheme: cfg.colorTheme || 'emerald',
+      themeMode: cfg.themeMode || cfg.theme || 'site',
+      theme: cfg.themeMode || cfg.theme || 'site',
+      showMetrics: cfg.showMetrics || {
+        goal: true,
+        pledged: true,
+        received: true,
+        percent: true,
+        pledgers: true,
+        daysLeft: true,
+      },
+      milestones: Array.isArray(cfg.milestones) ? cfg.milestones : [],
+      allowOnlinePledging: cfg.allowOnlinePledging !== false,
+      showGivingButton: cfg.showGivingButton !== false,
+      givingButtonUrl: sanitizePledgeActionHref(cfg.givingButtonUrl) || '',
+      givingEmbedMode: cfg.givingEmbedMode || 'modal',
+      givingButtonText: cfg.givingButtonText || 'Give to Campaign',
+      pledgeButtonText: cfg.pledgeButtonText || 'Pledge Now',
+      customButtons: sanitizePledgeCustomButtons(cfg.customButtons),
+      updatedAt: cfg.updatedAt || null,
+    };
+  });
+}
+
 export async function getPublicGroups(req: any, res: any) {
   const { churchId } = req.params;
   const cacheKey = `${churchId}_groups`;
   
   if (req.query.refresh !== 'true' && cache[cacheKey] && Date.now() - cache[cacheKey].timestamp < CACHE_TTL) {
     return res.json(cache[cacheKey].data);
+  }
+
+  if (churchId === 'c1') {
+    try {
+      const demoGroups = await getFirestoreDemoGroups(churchId);
+      cache[cacheKey] = { data: demoGroups, timestamp: Date.now() };
+      return res.json(demoGroups);
+    } catch (e: any) {
+      return res.status(500).json({ error: e.message });
+    }
   }
 
   try {
@@ -166,6 +351,16 @@ export async function getPublicRegistrations(req: any, res: any) {
   
   if (req.query.refresh !== 'true' && cache[cacheKey] && Date.now() - cache[cacheKey].timestamp < CACHE_TTL) {
     return res.json(cache[cacheKey].data);
+  }
+
+  if (churchId === 'c1') {
+    try {
+      const demoRegs = await getFirestoreDemoRegistrations(churchId);
+      cache[cacheKey] = { data: demoRegs, timestamp: Date.now() };
+      return res.json(demoRegs);
+    } catch (e: any) {
+      return res.status(500).json({ error: e.message });
+    }
   }
 
   try {
@@ -226,6 +421,16 @@ export async function getPublicEvents(req: any, res: any) {
   
   if (req.query.refresh !== 'true' && cache[cacheKey] && Date.now() - cache[cacheKey].timestamp < CACHE_TTL) {
     return res.json(cache[cacheKey].data);
+  }
+
+  if (churchId === 'c1') {
+    try {
+      const demoEvents = await getFirestoreDemoEvents(churchId);
+      cache[cacheKey] = { data: demoEvents, timestamp: Date.now() };
+      return res.json(demoEvents);
+    } catch (e: any) {
+      return res.status(500).json({ error: e.message });
+    }
   }
 
   try {
@@ -351,6 +556,16 @@ export async function getPublicPledgeCampaigns(req: any, res: any) {
 
   if (req.query.refresh !== 'true' && cache[cacheKey] && Date.now() - cache[cacheKey].timestamp < PLEDGE_CACHE_TTL) {
     return res.json(cache[cacheKey].data);
+  }
+
+  if (churchId === 'c1') {
+    try {
+      const demoCampaigns = await getFirestoreDemoPledgeCampaigns(churchId);
+      cache[cacheKey] = { data: demoCampaigns, timestamp: Date.now() };
+      return res.json(demoCampaigns);
+    } catch (e: any) {
+      return res.status(500).json({ error: e.message });
+    }
   }
 
   try {
@@ -563,6 +778,16 @@ export async function getPublicPledgeCampaigns(req: any, res: any) {
 export async function getPublicPledgeCampaign(req: any, res: any) {
   res.set('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
   const { churchId, campaignId } = req.params;
+  if (churchId === 'c1') {
+    try {
+      const demoCampaigns = await getFirestoreDemoPledgeCampaigns(churchId);
+      const found = demoCampaigns.find(c => c.id === campaignId) || demoCampaigns[0];
+      if (!found) return res.status(404).json({ error: 'Pledge Campaign not found' });
+      return res.json(found);
+    } catch (e: any) {
+      return res.status(500).json({ error: e.message });
+    }
+  }
   try {
     const db = getDb();
     const churchDoc = await db.collection('churches').doc(churchId).get();

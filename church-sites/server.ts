@@ -918,7 +918,63 @@ const THEME_TOKENS: Record<string, Record<string, string>> = {
     headerVariant: 'frosted_overlay_pill', heroVariant: 'fullbleed_community', cardVariant: 'community_clean',
     annPos: 'none', fullBleedHero: '1', overlayHeader: '1',
   },
+  meridian: {
+    bg: '#FFFFFF', surface: '#FFFFFF', surfaceAlt: '#F4F6F5', border: '#E4E7E5',
+    text: '#383838', muted: '#6E716E', defaultPrimary: '#F15827', accent: '#41ACAF',
+    annBg: '#383838', annFg: '#FFFFFF', headerMode: 'surface', headerFg: '#383838',
+    footerBg: '#26282A', footerFg: '#F5F6F5',
+    headingFont: '"Barlow Condensed", system-ui, sans-serif', bodyFont: '"Plus Jakarta Sans", system-ui, sans-serif',
+    accentFont: '"Barlow Condensed", system-ui, sans-serif',
+    headingTransform: 'uppercase', radiusCard: '0px', radiusBtn: '0px',
+    fontsQuery: 'family=Barlow+Condensed:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700',
+    headerVariant: 'meridian_sharp', heroVariant: 'framed_social_rail', cardVariant: 'sharp_architectural',
+    annPos: 'none', fullBleedHero: '1', darkSermonBand: '1', verticalSectionRails: '1',
+  },
 };
+
+const SSR_DEFAULT_VERTICAL_RAIL_LABELS: Record<string, string> = {
+  service_times_map: 'SERVICE TIMES',
+  ministries_grid: 'CHURCH LIFE',
+  staff_grid: 'OUR TEAM',
+  history_timeline: 'OUR HISTORY',
+  social_links: 'GET CONNECTED',
+  beliefs_accordion: 'WHAT WE BELIEVE',
+  next_steps: 'OUR PROCESS',
+  split_feature: 'ABOUT US',
+  cta_banner: 'JOIN US',
+  button_links: 'QUICK LINKS',
+  rich_text: 'STORY',
+  tool_events: 'UPCOMING EVENTS',
+  tool_featured_event: 'FEATURED EVENT',
+  tool_registrations: 'REGISTRATIONS',
+  tool_groups: 'SMALL GROUPS',
+  tool_form: 'CONNECT',
+  tool_forms_directory: 'FORMS & SIGNUPS',
+  tool_sermons: 'OUR SERMONS',
+  tool_youtube_live: 'WATCH LIVE',
+  tool_youtube_featured: 'OUR SERMONS',
+  tool_youtube_shorts: 'SHORT CLIPS',
+  tool_youtube_playlists: 'SERMON SERIES',
+  tool_livestream_banner: 'WATCH LIVE',
+  tool_podcast: 'PODCAST',
+  tool_bulletin: 'SUNDAY BULLETIN',
+  tool_poll: 'CHURCH POLL',
+  tool_assessment: 'NEXT STEPS',
+  tool_sermon_notes: 'SERMON NOTES',
+  tool_prayer_request: 'PRAYER WALL',
+  tool_pledge_campaign: 'BUILDING TOGETHER',
+  tool_newsletter: 'STAY UPDATED',
+  tool_photo_gallery: 'CHURCH LIFE',
+  tool_photo_upload: 'SHARE PHOTOS',
+  tool_giving: 'GENEROSITY',
+};
+
+function getSsrVerticalRailLabel(block: any): string {
+  if (!block || block.type === 'hero') return '';
+  const custom = typeof block.eyebrow === 'string' ? block.eyebrow.trim() : '';
+  if (custom) return custom.slice(0, 32).toUpperCase();
+  return SSR_DEFAULT_VERTICAL_RAIL_LABELS[String(block.type || '')] || 'CHURCH LIFE';
+}
 
 function resolveSsrThemeKey(themeId?: string): string {
   const aliases: Record<string, string> = {
@@ -1677,6 +1733,61 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
                 ${pCta}
                 ${block.data?.secondaryCta?.label ? `<a class="s-btn" style="background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.42);color:#fff;backdrop-filter:blur(6px)" href="${escapeHtml(safeUrl(block.data.secondaryCta.href, basePrefix))}">&#9654; ${escapeHtml(block.data.secondaryCta.label)}</a>` : ''}
                 ${watchBtn}
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (hv === 'framed_social_rail') {
+        const heroSocials = resolveSsrChurchSocialLinks(snapshot.churchInfo).slice(0, 5);
+        const merScrim = 'linear-gradient(to bottom,rgba(15,23,42,.28) 0%,rgba(15,23,42,.42) 55%,rgba(15,23,42,.52) 100%)';
+        const merEyebrow =
+          block.eyebrow ||
+          (addr.city ? `WELCOME TO ${String(addr.city).toUpperCase()}` : 'WELCOME TO OUR CHURCH');
+        const merPrimaryCta = block.data?.primaryCta?.label
+          ? `<a class="s-btn" style="background:linear-gradient(220deg,#68BC5A 0%,var(--accent) 100%);color:#fff;border-radius:0;padding:13px 32px;letter-spacing:.12em;text-transform:uppercase;box-shadow:0 8px 22px rgba(0,0,0,.18)" href="${escapeHtml(safeUrl(block.data.primaryCta.href || '/visit', basePrefix))}">${escapeHtml(block.data.primaryCta.label)}</a>`
+          : '';
+        const merSecondaryCta = block.data?.secondaryCta?.label
+          ? `<a class="s-btn" style="border:2px solid rgba(255,255,255,.85);color:#fff;background:transparent;border-radius:0;padding:12px 28px;letter-spacing:.1em;text-transform:uppercase" href="${escapeHtml(safeUrl(block.data.secondaryCta.href || '/sermons', basePrefix))}">${escapeHtml(block.data.secondaryCta.label)}</a>`
+          : '';
+        return `
+          <div class="s-mer-hero">
+            <div class="s-mer-grid">
+              <div class="s-mer-rail" aria-label="Social media links">
+                ${heroSocials
+                  .map(
+                    item =>
+                      `<a class="s-mer-soc-link" href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(item.label)}" aria-label="${escapeHtml(item.label)}">${renderSsrSocialIconSvg(item.platform, 20)}</a>`
+                  )
+                  .join('')}
+              </div>
+
+              <div class="s-mer-frame s-bg-host">
+                ${
+                  heroVideo
+                    ? `${renderSsrAmbientVideo(heroVideo, true)}<div class="s-bg-scrim" aria-hidden="true" style="background:${merScrim}"></div>`
+                    : renderSsrHeroImgBackdrop(heroImg, heroFocus, merScrim)
+                }
+                <div class="s-hero-inner s-bg-inner" style="max-width:860px;padding:72px 24px">
+                  <p style="font-size:clamp(.88rem,1.4vw,1.1rem);font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.95);margin:0 0 10px">${escapeHtml(merEyebrow)}</p>
+                  <h1 class="s-h1" style="font-size:clamp(2.9rem,6.5vw,5.4rem);font-weight:800;line-height:.95;letter-spacing:-.02em;text-transform:uppercase;margin:0 0 14px">${escapeHtml(block.heading || snapshot.brand?.churchName)}</h1>
+                  ${block.subheading ? `<p class="s-hero-sub" style="max-width:600px;margin:0 auto 24px;color:rgba(255,255,255,.92)">${escapeHtml(block.subheading)}</p>` : ''}
+                  <div class="s-cta-row" style="margin-top:16px">
+                    ${merPrimaryCta}
+                    ${merSecondaryCta}
+                    ${watchBtn}
+                  </div>
+                </div>
+              </div>
+
+              <div class="s-mer-rail">
+                <button type="button" class="s-mer-scroll" aria-label="Scroll to next section" onclick="var s=this.closest('section');if(s&&s.nextElementSibling){s.nextElementSibling.scrollIntoView({behavior:'smooth',block:'start'})}else{window.scrollBy({top:560,behavior:'smooth'})}">
+                  <span class="s-mer-scroll-txt">SCROLL</span>
+                  <svg width="14" height="44" viewBox="0 0 14 44" fill="none" aria-hidden="true">
+                    <line x1="7" y1="0" x2="7" y2="41" stroke="currentColor" stroke-width="1.5"/>
+                    <polyline points="2,35 7,41 12,35" stroke="currentColor" stroke-width="1.5" fill="none"/>
+                  </svg>
+                </button>
               </div>
             </div>
           </div>`;
@@ -5120,6 +5231,29 @@ function renderSsrHeaderHtml(
       </header>`;
   }
 
+  // 3b. Meridian: Crisp White Lavon-Style Header with Sharp Warm-Gradient CTA
+  if (hv === 'meridian_sharp') {
+    const merLogo = snapshot.brand?.logoUrl
+      ? `<img src="${escapeHtml(safeUrl(snapshot.brand.logoUrl))}" alt="${escapeHtml(churchName)}" style="height:40px;max-width:190px;object-fit:contain" />`
+      : `<span style="width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;font-family:var(--font-h);font-size:.9rem;font-weight:800;text-transform:uppercase;color:var(--primary-fg);background:linear-gradient(250deg,var(--primary) 0%,color-mix(in srgb,var(--primary) 55%,#C6426C) 100%);flex-shrink:0">${escapeHtml(monogram)}</span><span class="s-logo-name" style="font-family:var(--font-h);font-weight:800;font-size:1.45rem;letter-spacing:.04em;text-transform:uppercase;line-height:1">${escapeHtml(churchName)}</span>`;
+    return `
+      <header class="s-header" style="background:var(--surface);color:var(--header-fg);border-bottom:1px solid color-mix(in srgb,var(--border) 65%,transparent)">
+        <div class="s-header-in" style="width:100%;padding:12px clamp(16px,3vw,40px);min-height:80px">
+          <a class="s-logo" href="${escapeHtml(safeUrl('/', basePrefix))}">${merLogo}</a>
+          <nav class="s-nav" aria-label="Primary">${renderSsrNavLinks(regularLinks, page.slug, basePrefix)}</nav>
+          <div class="s-hdr-actions">
+            ${
+              giveLink
+                ? `<a class="s-hdr-give" style="background:linear-gradient(250deg,var(--primary) 0%,color-mix(in srgb,var(--primary) 55%,#C6426C) 100%);color:#fff;border-radius:0;padding:10px 20px;letter-spacing:.1em;text-transform:uppercase" ${giveBtnAttr}>${escapeHtml(giveLink.label)}</a>`
+                : ''
+            }
+            <button type="button" class="s-menu-btn" aria-expanded="false" aria-controls="s-mobile-drawer" id="s-menu-btn"><span aria-hidden="true">&#9776;</span> Menu</button>
+          </div>
+        </div>
+        ${drawerHtml}
+      </header>`;
+  }
+
   // 4. Cathedral: 3-Tier Split Nav Flanking Center Monogram
   if (hv === 'three_tier_split') {
     const mid = Math.ceil(regularLinks.length / 2);
@@ -5235,6 +5369,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
   );
   const isFullBleedHeroTheme = t.fullBleedHero === '1';
   const isDarkSermonBandTheme = t.darkSermonBand === '1';
+  const hasVerticalSectionRails = t.verticalSectionRails === '1';
 
   const faviconUrl = snapshot.brand?.faviconUrl ? safeUrl(snapshot.brand.faviconUrl) : '';
   const safeCssFont = (raw?: string, fallback?: string) => {
@@ -5607,6 +5742,21 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-footer-soc-btn.is-brand{color:#fff}
     .s-footer-soc-pill{display:inline-flex !important;align-items:center;gap:7px;padding:6px 12px;min-block-size:36px !important;border-radius:999px;background:rgba(255,255,255,.12);color:inherit;font-size:.78rem;font-weight:600;text-decoration:none;opacity:1 !important;transition:background .18s ease}
     .s-footer-soc-pill:hover{background:rgba(255,255,255,.22)}
+    .s-mer-hero{width:100%;padding:0 0 28px;background:var(--bg)}
+    .s-mer-grid{width:100%;display:grid;grid-template-columns:minmax(52px,6%) minmax(0,1fr) minmax(52px,6%);align-items:stretch}
+    .s-mer-rail{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:16px;gap:4px}
+    .s-mer-soc-link{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;color:var(--text);text-decoration:none;transition:color .18s ease,transform .18s ease}
+    .s-mer-soc-link:hover{color:var(--primary);transform:translateY(-1px)}
+    .s-mer-frame{position:relative;width:100%;min-height:560px;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#fff;background:var(--footer-bg);border-radius:0}
+    .s-mer-scroll{display:inline-flex;flex-direction:column;align-items:center;gap:10px;padding:4px;border:0;background:none;color:var(--text);opacity:.85;cursor:pointer;transition:opacity .18s ease}
+    .s-mer-scroll:hover{opacity:1;color:var(--primary)}
+    .s-mer-scroll-txt{writing-mode:vertical-rl;transform:rotate(180deg);font-family:var(--font-h);font-size:11px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;line-height:1;user-select:none}
+    .s-vrail-shell{width:100%;display:grid;grid-template-columns:minmax(52px,6%) minmax(0,1fr) minmax(52px,6%);align-items:stretch}
+    .s-vrail-gutter{display:flex;align-items:center;justify-content:center;padding:8px 0;user-select:none;pointer-events:none}
+    .s-vrail-txt{writing-mode:vertical-rl;transform:rotate(180deg);font-family:var(--font-h);font-size:13px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;line-height:1;white-space:nowrap;color:var(--sec-fg,var(--text));opacity:.75}
+    .s-vrail-main{min-width:0;padding:0 16px}
+    .s-vrail-content{max-width:1160px;margin:0 auto;width:100%}
+    .s-vrail-spacer{display:block}
     .s-pl-theater{display:grid;grid-template-columns:1.8fr 1fr;gap:22px;align-items:start}
     .s-pl-queue{max-height:540px;display:flex;flex-direction:column}
     .s-pl-queue-head{padding:14px 16px;background:var(--surface-alt);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
@@ -5680,7 +5830,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-news-name{flex:1 1 160px;min-width:0}
     .s-news-email{flex:2 1 220px;min-width:0}
     @media (max-width:960px){.s-min-cols-4,.s-cols-4,.s-grid-4,.s-footer-grid,.s-give-ways.is-4{grid-template-columns:repeat(2,minmax(0,1fr))}.s-cols-3,.s-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}.s-split-ed{grid-template-columns:1fr}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
-    @media (max-width:860px){.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-staff-spot,.s-staff-ed-row,.s-tl-grid,.s-tl-ed-row,.s-soc-split,.s-grid-2{grid-template-columns:1fr}.s-soc-banner{justify-content:center;text-align:center}.s-footer-soc-bar{justify-content:center;text-align:center}.s-tl-grid,.s-tl-ed-row{column-gap:0}.s-tl-spacer,.s-tl-ed-dot,.s-tl-spine.is-soft,.s-tl-grid .s-tl-ptr{display:none}.s-tl-year-pos{position:relative;top:auto;left:auto;transform:none;display:flex;justify-content:center;margin-bottom:18px}.s-tl-groups{gap:42px}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body,.s-staff-ed-row.is-flip .s-staff-ed-media,.s-staff-ed-row.is-flip .s-staff-ed-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
+    @media (max-width:860px){.s-mer-grid{grid-template-columns:1fr}.s-mer-rail{display:none}.s-mer-frame{min-height:400px}.s-mer-hero{padding-bottom:16px}.s-vrail-shell{grid-template-columns:30px minmax(0,1fr)}.s-vrail-spacer{display:none}.s-vrail-main{padding:0 16px 0 0}.s-vrail-txt{font-size:10px}.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-staff-spot,.s-staff-ed-row,.s-tl-grid,.s-tl-ed-row,.s-soc-split,.s-grid-2{grid-template-columns:1fr}.s-soc-banner{justify-content:center;text-align:center}.s-footer-soc-bar{justify-content:center;text-align:center}.s-tl-grid,.s-tl-ed-row{column-gap:0}.s-tl-spacer,.s-tl-ed-dot,.s-tl-spine.is-soft,.s-tl-grid .s-tl-ptr{display:none}.s-tl-year-pos{position:relative;top:auto;left:auto;transform:none;display:flex;justify-content:center;margin-bottom:18px}.s-tl-groups{gap:42px}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body,.s-staff-ed-row.is-flip .s-staff-ed-media,.s-staff-ed-row.is-flip .s-staff-ed-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
     @media (max-width:640px){.s-sec-compact{padding:18px 0}.s-wrap,.s-wrap-full{padding:0 16px}.s-sec{padding:44px 0}.s-card{padding:20px}.s-tl-card{padding:20px}.s-tl-inner{flex-direction:column;gap:10px}.s-tl-date{width:auto;flex-direction:row;align-items:baseline;gap:8px}.s-tl-day{font-size:30px}.s-tl-mon{font-size:15px}.s-tl-rail-row{gap:16px}.s-banner{padding:36px 20px}.s-give-dark{padding:28px 20px}.s-give-glass{padding:22px}.s-give-ways.is-4{grid-template-columns:1fr}.s-hero{min-height:360px;padding:32px 18px}.s-hero-pad-stage{min-height:300px;padding:20px 16px}.s-hero-pad-fullbleed{min-height:460px;padding:104px 18px 56px}.s-hero-pad-steeple{min-height:420px;padding:56px 0}.s-hero-pad-bento{min-height:340px;padding:24px 18px}.s-hero-pad-pan{min-height:300px;padding:24px 18px}.s-hero-pad-lg{min-height:360px;padding:28px 18px}.s-hero-bar{padding:12px 16px}.s-header.is-floating,.s-header.is-frosted-overlay{padding:10px 12px 4px}.s-header.is-floating .s-header-in,.s-header.is-frosted-overlay .s-header-in{padding:6px 14px;border-radius:28px;min-height:54px}.s-logo img{height:34px;max-width:136px}.s-ns-stamp,.s-cl-sun{display:none}.s-polaroid-stage{min-height:280px}.s-cl-stage{padding:0 0 24px 12px}.s-cl-pol{width:132px}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;height:auto;flex:none;aspect-ratio:4/3}.s-cols-3,.s-cols-4,.s-grid-3,.s-grid-4,.s-footer-grid{grid-template-columns:1fr}.s-cal-day-rest,.s-cal-pill,.s-cal-more{display:none}.s-cal-dots{display:flex}.s-cal-cell{min-height:48px;align-items:center;justify-content:flex-start;text-align:center;padding:6px 2px}.s-embed-iframe{max-height:70dvh !important}}
     @media (max-width:540px){.s-hdr-give{display:none}.s-form-row-2{grid-template-columns:1fr}.s-news-name,.s-news-email,.s-news-form button{flex:1 1 100%;width:100%;justify-content:center}}
   </style>
@@ -5748,7 +5898,15 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
             effectiveVariant,
             hasSectionBg ? bg : null
           );
-          return `<section class="${secCls}"${autoHideLive ? ' data-live-autohide="1" hidden' : ''}${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}<div class="${wrapCls} s-bg-inner">${inner}${sectionCtaHtml}</div></section>`;
+          const isFullWidthEmbed =
+            b.type === 'tool_custom_html' && b.data?.containerWidth === 'full';
+          const showVerticalRail = hasVerticalSectionRails && !isHero && !isFullWidthEmbed;
+          const railLabel = showVerticalRail ? getSsrVerticalRailLabel(b) : '';
+          const sectionInnerHtml =
+            showVerticalRail && railLabel
+              ? `<div class="s-vrail-shell s-bg-inner"><div class="s-vrail-gutter" aria-hidden="true"><span class="s-vrail-txt">${escapeHtml(railLabel)}</span></div><div class="s-vrail-main"><div class="s-vrail-content">${inner}${sectionCtaHtml}</div></div><div class="s-vrail-spacer" aria-hidden="true"></div></div>`
+              : `<div class="${wrapCls} s-bg-inner">${inner}${sectionCtaHtml}</div>`;
+          return `<section class="${secCls}"${autoHideLive ? ' data-live-autohide="1" hidden' : ''}${secStyle ? ` style="${secStyle}"` : ''}>${hasSectionBg && bg ? renderSsrBgLayers(bg) : ''}${sectionInnerHtml}</section>`;
         })
         .join('')}
     </main>

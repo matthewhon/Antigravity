@@ -262,7 +262,8 @@ export type CanonicalSiteThemeId =
   | 'citylight'
   | 'foothills'
   | 'parish'
-  | 'commons';
+  | 'commons'
+  | 'meridian';
 
 export type HeaderLayoutVariant =
   | 'solid_brand'          // Beacon: solid brand color bar, centered nav, Give + drawer
@@ -279,7 +280,8 @@ export type HeaderLayoutVariant =
   | 'cream_editorial'      // Citylight: warm cream bar, refined wordmark, deep navy-teal pill CTA
   | 'transparent_overlay'  // Foothills: transparent header overlaid over full-bleed hero with sharp outline CTA
   | 'parish_cream'         // Parish: warm cream header, refined 2-line serif church mark, terracotta pill Give
-  | 'frosted_overlay_pill';// Commons: frosted glass pill navbar floating directly over full-bleed daylight hero
+  | 'frosted_overlay_pill' // Commons: frosted glass pill navbar floating directly over full-bleed daylight hero
+  | 'meridian_sharp';      // Meridian: crisp white bar, clean dark nav links, sharp 0px warm-gradient CTA block
 
 export type HeroLayoutVariant =
   | 'framed'               // Beacon: rounded photo card floating inside warm canvas padding
@@ -296,7 +298,8 @@ export type HeroLayoutVariant =
   | 'arched_split_bar'     // Citylight: warm cream split hero (bold sans + italic serif accent & underline | arched photo + polaroid inset) + full-width dark 3-column info bar
   | 'fullbleed_heritage'   // Foothills: edge-to-edge scenic hero under transparent nav, diamond divider, classical serif, bordered Sunday badge, sharp rectangular CTAs
   | 'fullbleed_steeple'    // Parish: edge-to-edge daylight building hero flush beneath cream header, left-aligned bold sans headline & dual pill CTAs
-  | 'fullbleed_community'; // Commons: edge-to-edge congregation photo under frosted pill nav, angled welcome ribbon badge, bold centered display headline & bright pills
+  | 'fullbleed_community'  // Commons: edge-to-edge congregation photo under frosted pill nav, angled welcome ribbon badge, bold centered display headline & bright pills
+  | 'framed_social_rail';  // Meridian: 6%/88%/6% framed sharp hero on white with bottom-left vertical social icons rail & bottom-right vertical SCROLL arrow
 
 export type CardLayoutVariant =
   | 'soft_card'          // Rounded white cards with soft shadows
@@ -332,6 +335,7 @@ export interface SiteThemeDefinition {
     fullBleedHero?: boolean;
     overlayHeader?: boolean;
     darkSermonBand?: boolean;
+    verticalSectionRails?: boolean;
   };
   tokens: {
     bg: string;
@@ -968,6 +972,50 @@ export const SITE_THEMES: Record<CanonicalSiteThemeId, SiteThemeDefinition> = {
       headingLetterSpacing: '-0.025em',
       cardRadius: '18px',
       buttonRadius: '9999px',
+    },
+  },
+
+  meridian: {
+    id: 'meridian',
+    name: 'Meridian',
+    archetype: 'Framed Rail & Vertical Editorial',
+    tagline: 'Framed 88% sharp hero flanked by a vertical social icon rail and animated SCROLL cue, bold condensed display type, dual-tone gradient CTAs & vertical side section labels on every band.',
+    previewSwatches: ['#F15827', '#41ACAF', '#383838'],
+    googleFontsQuery: 'family=Barlow+Condensed:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700',
+    layout: {
+      headerVariant: 'meridian_sharp',
+      heroVariant: 'framed_social_rail',
+      cardVariant: 'sharp_architectural',
+      sermonVariant: 'dark_spotlight',
+      eventsVariant: 'cards',
+      announcementPosition: 'none',
+      fullBleedHero: true,
+      darkSermonBand: true,
+      verticalSectionRails: true,
+    },
+    tokens: {
+      bg: '#FFFFFF',
+      surface: '#FFFFFF',
+      surfaceAlt: '#F4F6F5',
+      border: '#E4E7E5',
+      text: '#383838',
+      muted: '#6E716E',
+      defaultPrimary: '#F15827',
+      primaryFg: '#FFFFFF',
+      accent: '#41ACAF',
+      announcementBg: '#383838',
+      announcementFg: '#FFFFFF',
+      headerBg: 'surface',
+      headerFg: '#383838',
+      footerBg: '#26282A',
+      footerFg: '#F5F6F5',
+      headingFont: '"Barlow Condensed", ui-sans-serif, system-ui, sans-serif',
+      bodyFont: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+      accentFont: '"Barlow Condensed", ui-sans-serif, system-ui, sans-serif',
+      headingTransform: 'uppercase',
+      headingLetterSpacing: '0.02em',
+      cardRadius: '0px',
+      buttonRadius: '0px',
     },
   },
 };

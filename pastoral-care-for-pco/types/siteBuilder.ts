@@ -19,6 +19,7 @@ export type SiteThemeId =
   | 'foothills'
   | 'parish'
   | 'commons'
+  | 'meridian'
   // Legacy aliases preserved for backward compatibility
   | 'sanctuary'
   | 'harbor'

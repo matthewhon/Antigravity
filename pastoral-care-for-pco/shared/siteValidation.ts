@@ -67,6 +67,7 @@ const VALID_THEMES = new Set<SiteThemeId>([
   'foothills',
   'parish',
   'commons',
+  'meridian',
   // Legacy aliases
   'sanctuary',
   'harbor',

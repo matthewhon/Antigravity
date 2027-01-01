@@ -2010,3 +2010,54 @@ export function resolveFooterSocialConfig(
         : 'Follow Us',
   };
 }
+
+const DEFAULT_VERTICAL_RAIL_LABELS: Partial<Record<SiteBlockType, string>> = {
+  service_times_map: 'SERVICE TIMES',
+  ministries_grid: 'CHURCH LIFE',
+  staff_grid: 'OUR TEAM',
+  history_timeline: 'OUR HISTORY',
+  social_links: 'GET CONNECTED',
+  beliefs_accordion: 'WHAT WE BELIEVE',
+  next_steps: 'OUR PROCESS',
+  split_feature: 'ABOUT US',
+  cta_banner: 'JOIN US',
+  button_links: 'QUICK LINKS',
+  rich_text: 'STORY',
+  tool_events: 'UPCOMING EVENTS',
+  tool_featured_event: 'FEATURED EVENT',
+  tool_registrations: 'REGISTRATIONS',
+  tool_groups: 'SMALL GROUPS',
+  tool_form: 'CONNECT',
+  tool_forms_directory: 'FORMS & SIGNUPS',
+  tool_sermons: 'OUR SERMONS',
+  tool_youtube_live: 'WATCH LIVE',
+  tool_youtube_featured: 'OUR SERMONS',
+  tool_youtube_shorts: 'SHORT CLIPS',
+  tool_youtube_playlists: 'SERMON SERIES',
+  tool_livestream_banner: 'WATCH LIVE',
+  tool_podcast: 'PODCAST',
+  tool_bulletin: 'SUNDAY BULLETIN',
+  tool_poll: 'CHURCH POLL',
+  tool_assessment: 'NEXT STEPS',
+  tool_sermon_notes: 'SERMON NOTES',
+  tool_prayer_request: 'PRAYER WALL',
+  tool_pledge_campaign: 'BUILDING TOGETHER',
+  tool_newsletter: 'STAY UPDATED',
+  tool_photo_gallery: 'CHURCH LIFE',
+  tool_photo_upload: 'SHARE PHOTOS',
+  tool_giving: 'GENEROSITY',
+};
+
+/**
+ * Resolves the uppercase vertical side-rail label rendered along the left gutter
+ * of non-hero sections in the Meridian (`verticalSectionRails: true`) template.
+ * Uses the block's custom `eyebrow` when present so pastors can edit any side label.
+ */
+export function getSectionVerticalRailLabel(
+  block?: Pick<SiteBlock, 'type' | 'eyebrow'> | null
+): string {
+  if (!block || block.type === 'hero') return '';
+  const custom = typeof block.eyebrow === 'string' ? block.eyebrow.trim() : '';
+  if (custom) return custom.slice(0, 32).toUpperCase();
+  return DEFAULT_VERTICAL_RAIL_LABELS[block.type] || 'CHURCH LIFE';
+}

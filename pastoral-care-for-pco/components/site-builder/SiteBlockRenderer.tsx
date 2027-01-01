@@ -35,6 +35,7 @@ import {
   groupTimelineItemsByYear,
   normalizeButtonLinksBlockData,
   normalizeWidgetPhotoSize,
+  resolveChurchSocialLinks,
   resolveHeroPills,
   resolveRatioScaledPhotoHeight,
   resolveSocialLinksBlockItems,
@@ -1398,6 +1399,179 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
                   )}
                   {watchHeroVideoBtn}
                 </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // 16. MERIDIAN — Framed 6% / 88% / 6% Hero on Crisp White with Vertical Left Social Rail & Right Vertical SCROLL Cue
+      if (hv === 'framed_social_rail') {
+        const heroSocials = resolveChurchSocialLinks(churchInfo).slice(0, 5);
+        const showDemoSocials = heroSocials.length === 0 && editable;
+        const railSocials = showDemoSocials
+          ? SOCIAL_PLATFORM_CATALOG.slice(0, 3).map(m => ({
+              id: `hero_demo_${m.key}`,
+              platform: m.key,
+              label: `${m.label} (set URL in Info → Social Media Links)`,
+              url: '#',
+            }))
+          : heroSocials;
+
+        return wrapHero(
+          <div
+            className="w-full pb-4 @site-md/site:pb-8"
+            style={{ background: 'var(--site-bg)' }}
+          >
+            <div className="w-full grid grid-cols-1 @site-md/site:grid-cols-[minmax(52px,6%)_1fr_minmax(52px,6%)] items-stretch">
+              {/* Left 6% White Gutter: Bottom-Aligned Vertical Social Icons Rail */}
+              <div
+                className={`hidden @site-md/site:flex flex-col items-center justify-end pb-4 gap-1 ${
+                  showDemoSocials ? 'opacity-45' : ''
+                }`}
+                aria-label="Social media links"
+              >
+                {railSocials.map(item => (
+                  <a
+                    key={item.id}
+                    href={item.url}
+                    target={showDemoSocials ? undefined : '_blank'}
+                    rel={showDemoSocials ? undefined : 'noopener noreferrer'}
+                    title={item.label}
+                    aria-label={item.label}
+                    onClick={e => {
+                      if (editable || showDemoSocials) e.preventDefault();
+                    }}
+                    className="w-11 h-11 inline-flex items-center justify-center transition-colors hover:opacity-100"
+                    style={{ color: 'var(--site-text)' }}
+                    onMouseEnter={e => {
+                      e.currentTarget.style.color = 'var(--site-primary)';
+                    }}
+                    onMouseLeave={e => {
+                      e.currentTarget.style.color = 'var(--site-text)';
+                    }}
+                  >
+                    <SocialBrandIcon platform={item.platform} size={20} />
+                  </a>
+                ))}
+              </div>
+
+              {/* Center 88% Sharp-Cornered Framed Photo / Video Hero */}
+              <div
+                className="relative w-full min-h-[340px] @site-sm/site:min-h-[480px] @site-lg/site:min-h-[580px] flex items-center justify-center overflow-hidden text-white"
+                style={{ background: 'var(--site-footer-bg)', borderRadius: '0px' }}
+              >
+                {renderHeroBackdrop()}
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'linear-gradient(to bottom, rgba(15,23,42,0.28) 0%, rgba(15,23,42,0.42) 55%, rgba(15,23,42,0.52) 100%)',
+                  }}
+                />
+                {swapHeroBtn}
+
+                <div className="relative z-10 max-w-4xl mx-auto px-6 py-16 @site-sm/site:py-24 text-center space-y-4">
+                  <EditableText
+                    editable={editable}
+                    value={block.eyebrow || `WELCOME TO ${churchInfo?.address?.city ? churchInfo.address.city.toUpperCase() : 'OUR CHURCH'}`}
+                    placeholder="WELCOME TO OUR CHURCH"
+                    as="p"
+                    className="text-sm @site-sm/site:text-lg font-bold uppercase tracking-[0.16em] text-white/95 drop-shadow-xs"
+                    onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+                  />
+
+                  <EditableText
+                    editable={editable}
+                    value={block.heading}
+                    placeholder="YOU BELONG HERE."
+                    as="h1"
+                    className="text-5xl @site-sm/site:text-7xl @site-lg/site:text-[88px] font-extrabold uppercase leading-[0.95] tracking-[-0.02em] drop-shadow-sm"
+                    style={headingStyle}
+                    onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+                  />
+
+                  {(editable || block.subheading) && (
+                    <EditableText
+                      editable={editable}
+                      value={block.subheading}
+                      placeholder="A warm, Scripture-centered church family."
+                      as="p"
+                      className="text-sm @site-sm/site:text-lg text-white/90 max-w-xl mx-auto leading-relaxed"
+                      onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+                    />
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-center gap-3.5 pt-3">
+                    {block.data?.primaryCta?.label && (
+                      <a
+                        href={block.data.primaryCta.href || '/visit'}
+                        onClick={e => handleLinkClick(e, block.data.primaryCta.href)}
+                        className="inline-flex items-center gap-2 px-8 py-3 text-sm font-bold uppercase tracking-[0.12em] shadow-md hover:opacity-90 transition"
+                        style={{
+                          background: 'linear-gradient(220deg, #68BC5A 0%, var(--site-accent) 100%)',
+                          color: '#ffffff',
+                          borderRadius: '0px',
+                        }}
+                      >
+                        {block.data.primaryCta.label}
+                      </a>
+                    )}
+                    {block.data?.secondaryCta?.label && (
+                      <a
+                        href={block.data.secondaryCta.href || '/sermons'}
+                        onClick={e => handleLinkClick(e, block.data.secondaryCta.href)}
+                        className="inline-flex items-center gap-2 px-7 py-3 text-sm font-bold uppercase tracking-[0.1em] border-2 border-white/85 text-white hover:bg-white hover:text-slate-900 transition"
+                        style={{ borderRadius: '0px' }}
+                      >
+                        {block.data.secondaryCta.label}
+                      </a>
+                    )}
+                    {watchHeroVideoBtn}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right 6% White Gutter: Bottom-Aligned Vertical SCROLL Cue */}
+              <div className="hidden @site-md/site:flex flex-col items-center justify-end pb-4">
+                <button
+                  type="button"
+                  onClick={e => {
+                    const sec = (e.currentTarget as HTMLElement).closest('section, div[data-block-wrapper]');
+                    const next = sec?.nextElementSibling as HTMLElement | null;
+                    if (next) next.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    else window.scrollBy({ top: 560, behavior: 'smooth' });
+                  }}
+                  aria-label="Scroll to next section"
+                  className="group inline-flex flex-col items-center gap-2.5 py-1 opacity-85 hover:opacity-100 transition cursor-pointer"
+                  style={{ color: 'var(--site-text)' }}
+                >
+                  <span
+                    className="text-[11px] font-bold uppercase tracking-[0.22em] select-none"
+                    style={{
+                      writingMode: 'vertical-rl',
+                      transform: 'rotate(180deg)',
+                      fontFamily: 'var(--site-font-heading)',
+                    }}
+                  >
+                    SCROLL
+                  </span>
+                  <svg
+                    width="14"
+                    height="46"
+                    viewBox="0 0 14 46"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="transition-transform duration-300 group-hover:translate-y-1.5"
+                  >
+                    <line x1="7" y1="0" x2="7" y2="43" />
+                    <polyline points="2 38 7 44 12 38" />
+                  </svg>
+                </button>
               </div>
             </div>
           </div>

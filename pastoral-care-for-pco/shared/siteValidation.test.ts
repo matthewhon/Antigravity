@@ -81,6 +81,7 @@ import {
   getBlockImageFocus,
   getBlockSectionCta,
   getMinistriesAspectRatioCss,
+  getSectionVerticalRailLabel,
   getStaffAspectRatioCss,
   normalizeYoutubeLiveBlockData,
   resolveHeroPills,
@@ -540,8 +541,8 @@ assert.equal(cleanedPledgeBlocks[0].data.givingButtonUrl, '');
 assert.equal(cleanedPledgeBlocks[0].data.customButtons.length, 1);
 assert.equal(cleanedPledgeBlocks[0].data.customButtons[0].href, '/give');
 
-// 10. All 15 Architectural Church Website Templates (including White Oak-inspired designs)
-assert.equal(SITE_THEME_LIST.length, 15);
+// 10. All 16 Architectural Church Website Templates (including Lavon Drive-inspired Meridian)
+assert.equal(SITE_THEME_LIST.length, 16);
 for (const tid of [
   'beacon',
   'cornerstone',
@@ -558,6 +559,7 @@ for (const tid of [
   'foothills',
   'parish',
   'commons',
+  'meridian',
 ]) {
   assert.equal(isValidThemeId(tid), true, `Expected theme ${tid} to be valid`);
   assert.equal(resolveSiteThemeId(tid), tid);
@@ -572,8 +574,15 @@ assert.equal(getSiteTheme('foothills').layout.overlayHeader, true);
 assert.equal(getSiteTheme('parish').layout.fullBleedHero, true);
 assert.equal(getSiteTheme('commons').layout.fullBleedHero, true);
 assert.equal(getSiteTheme('commons').layout.overlayHeader, true);
+assert.equal(getSiteTheme('meridian').layout.headerVariant, 'meridian_sharp');
+assert.equal(getSiteTheme('meridian').layout.heroVariant, 'framed_social_rail');
+assert.equal(getSiteTheme('meridian').layout.fullBleedHero, true);
+assert.equal(getSiteTheme('meridian').layout.darkSermonBand, true);
+assert.equal(getSiteTheme('meridian').layout.verticalSectionRails, true);
+assert.equal(getSiteTheme('meridian').tokens.cardRadius, '0px');
+assert.equal(getSiteTheme('meridian').tokens.buttonRadius, '0px');
 
-// 11. Custom Color Overrides, Hex Sanitization & Automatic WCAG Contrast Across All 15 Themes
+// 11. Custom Color Overrides, Hex Sanitization & Automatic WCAG Contrast Across All 16 Themes
 assert.ok(SITE_COLOR_PRESETS.length >= 8);
 const sanitizedOv = sanitizeSiteColorOverrides({
   primary: '#36c',
@@ -1750,5 +1759,27 @@ const sanitizedSocialBlocks = sanitizeSiteBlocks([
 assert.equal(sanitizedSocialBlocks[0].data.layout, 'compact_banner');
 assert.deepEqual(sanitizedSocialBlocks[0].data.hiddenPlatforms, ['tiktok']);
 assert.equal(sanitizedSocialBlocks[0].data.customItems.length, 1);
+
+// 26. Meridian Vertical Side Section Rail Label Resolution
+assert.equal(getSectionVerticalRailLabel(null), '');
+assert.equal(getSectionVerticalRailLabel({ type: 'hero', eyebrow: 'WELCOME' }), '');
+assert.equal(getSectionVerticalRailLabel({ type: 'tool_events', eyebrow: '' }), 'UPCOMING EVENTS');
+assert.equal(getSectionVerticalRailLabel({ type: 'tool_sermons' }), 'OUR SERMONS');
+assert.equal(getSectionVerticalRailLabel({ type: 'split_feature' }), 'ABOUT US');
+assert.equal(getSectionVerticalRailLabel({ type: 'ministries_grid' }), 'CHURCH LIFE');
+assert.equal(getSectionVerticalRailLabel({ type: 'staff_grid' }), 'OUR TEAM');
+assert.equal(getSectionVerticalRailLabel({ type: 'history_timeline' }), 'OUR HISTORY');
+assert.equal(getSectionVerticalRailLabel({ type: 'tool_giving' }), 'GENEROSITY');
+assert.equal(
+  getSectionVerticalRailLabel({ type: 'tool_events', eyebrow: '  Fall Calendar  ' }),
+  'FALL CALENDAR'
+);
+assert.equal(
+  getSectionVerticalRailLabel({
+    type: 'split_feature',
+    eyebrow: 'A VERY LONG CUSTOM VERTICAL SIDE LABEL EXCEEDING THIRTY TWO CHARS',
+  }).length,
+  32
+);
 
 console.log('✓ All siteValidation tests passed!');

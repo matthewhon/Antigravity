@@ -587,15 +587,26 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
               ? getSiteTheme(themeId || 'beacon').layout.heroVariant === 'centered_pills'
                 ? 'Eyebrow Label (Theme uses Hero Bubbles below)'
                 : 'Eyebrow / Bubble Label'
+              : getSiteTheme(themeId || 'beacon').layout.verticalSectionRails
+              ? 'Eyebrow / Vertical Side Rail Label'
               : 'Eyebrow Label'}
           </label>
           <input
             type="text"
             value={block.eyebrow || ''}
             onChange={e => updateField('eyebrow', e.target.value)}
-            placeholder="e.g. COMING UP"
+            placeholder={
+              block.type !== 'hero' && getSiteTheme(themeId || 'beacon').layout.verticalSectionRails
+                ? 'Auto-filled on vertical side rail (e.g. UPCOMING EVENTS)'
+                : 'e.g. COMING UP'
+            }
             className={inputCls}
           />
+          {block.type !== 'hero' && getSiteTheme(themeId || 'beacon').layout.verticalSectionRails && (
+            <p className="mt-1 text-[10px] text-slate-500 leading-snug">
+              Displays vertically along the left rail in Meridian. Leave blank for the automatic section label.
+            </p>
+          )}
         </div>
 
         <div>

@@ -791,6 +791,89 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     );
   }
 
+  // ── 3e-bis. Meridian: Crisp White Lavon-Style Header with Sharp Warm-Gradient CTA ──
+  if (hv === 'meridian_sharp') {
+    return (
+      <header ref={headerRef} className={previewInEditor ? 'relative z-30' : 'sticky top-0 z-30'}>
+        <div
+          className="relative z-20 border-b"
+          style={{
+            background: 'var(--site-surface)',
+            color: 'var(--site-header-fg)',
+            borderColor: 'color-mix(in srgb, var(--site-border) 65%, transparent)',
+          }}
+        >
+          <div className="w-full px-4 @site-sm/site:px-8 @site-lg/site:px-10 min-h-20 py-3.5 flex items-center justify-between gap-4">
+            <a href="/" onClick={e => handleClick(e, '/')} className="flex items-center gap-3 min-w-0">
+              {brand.logoUrl ? (
+                <img
+                  src={brand.logoUrl}
+                  alt={brand.churchName}
+                  className="h-9 @site-sm/site:h-10 max-w-[165px] @site-sm/site:max-w-[190px] object-contain"
+                />
+              ) : (
+                <span className="inline-flex items-center gap-3 min-w-0">
+                  <span
+                    className="w-9 h-9 flex items-center justify-center text-sm font-extrabold uppercase shrink-0"
+                    style={{
+                      background: 'linear-gradient(250deg, var(--site-primary) 0%, color-mix(in srgb, var(--site-primary) 55%, #C6426C) 100%)',
+                      color: 'var(--site-primary-fg)',
+                      fontFamily: 'var(--site-font-heading)',
+                    }}
+                  >
+                    {getMonogram(brand.churchName)}
+                  </span>
+                  <span
+                    className="font-extrabold text-xl @site-sm/site:text-2xl uppercase tracking-[0.04em] leading-none truncate"
+                    style={{ fontFamily: 'var(--site-font-heading)' }}
+                  >
+                    {brand.churchName}
+                  </span>
+                </span>
+              )}
+            </a>
+
+            <nav className="hidden @site-md/site:flex items-center gap-6 @site-lg/site:gap-7" aria-label="Primary">
+              {regularLinks.map(item => renderNavItem(item, 'text-[14px] font-medium hover:opacity-70 transition'))}
+            </nav>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              {giveLink && (
+                <a
+                  href={giveLink.href}
+                  target={giveLink.isExternal ? '_blank' : undefined}
+                  rel={giveLink.isExternal ? 'noopener noreferrer' : undefined}
+                  onClick={e => handleClick(e, giveLink.href, giveLink.isExternal)}
+                  className="hidden @site-sm/site:inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.1em] hover:opacity-90 transition"
+                  style={{
+                    background: 'linear-gradient(250deg, var(--site-primary) 0%, color-mix(in srgb, var(--site-primary) 55%, #C6426C) 100%)',
+                    color: '#ffffff',
+                    borderRadius: '0px',
+                  }}
+                >
+                  {giveLink.label}
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  setMobileOpen(o => !o);
+                }}
+                aria-label="Toggle menu"
+                aria-expanded={mobileOpen}
+                className="@site-md/site:hidden min-w-11 min-h-11 inline-flex items-center justify-center hover:bg-black/5"
+              >
+                {mobileOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
+              </button>
+            </div>
+          </div>
+        </div>
+        {renderMobileDrawer()}
+      </header>
+    );
+  }
+
   // ── 3e. Northshore & Citylight: Clean Editorial Light-Ground Navbars ──
   if (hv === 'northshore_clean' || hv === 'cream_editorial') {
     const isCitylight = hv === 'cream_editorial';

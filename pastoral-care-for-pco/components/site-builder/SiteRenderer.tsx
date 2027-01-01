@@ -16,6 +16,7 @@ import {
 import {
   getBlockBackgroundConfig,
   getBlockSectionContrastVars,
+  getSectionVerticalRailLabel,
   isAnnouncementBarActive,
   resolveChurchSocialLinks,
   resolveFooterSocialConfig,
@@ -229,7 +230,7 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
 
       {/* ── Header + Page Blocks Shell (supports overlaid transparent/frosted headers over full-bleed heroes) ── */}
       <div className="relative flex-1 flex flex-col">
-        {/* ── Layout-Adaptive Header (15 Distinct Architectures) ────── */}
+        {/* ── Layout-Adaptive Header (16 Distinct Architectures) ────── */}
         <SiteHeader
           themeId={effectiveTheme}
           brand={snapshot.brand}
@@ -247,6 +248,12 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
           {visibleBlocks.map((block, idx) => {
             const isHero = block.type === 'hero';
             const heroFullBleed = isHero && isFullBleedHero;
+            const isFullWidthEmbed =
+              block.type === 'tool_custom_html' && block.data?.containerWidth === 'full';
+            const showVerticalRail = Boolean(
+              themeDef.layout.verticalSectionRails && !isHero && !isFullWidthEmbed
+            );
+            const railLabel = showVerticalRail ? getSectionVerticalRailLabel(block) : '';
             const blockBg = getBlockBackgroundConfig(block);
             const hasSectionBg = Boolean(blockBg && blockBg.placement === 'section');
             const isDarkSermonBand = Boolean(
@@ -282,6 +289,22 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
               hiddenBlockIds[blockKey] !== undefined
                 ? hiddenBlockIds[blockKey]
                 : isAutoHideLive;
+            const blockNode = (
+              <SiteBlockRenderer
+                churchId={snapshot.churchId}
+                block={block}
+                themeId={effectiveTheme}
+                churchInfo={snapshot.churchInfo}
+                sermons={snapshot.sermons || []}
+                youtubePlaylists={snapshot.youtubePlaylists || []}
+                youtubeSettings={snapshot.youtubeSettings}
+                apiBaseUrl={apiBaseUrl}
+                onNavigate={slug => handleNav(slug)}
+                onSectionHiddenChange={hidden =>
+                  setHiddenBlockIds(prev => (prev[blockKey] === hidden ? prev : { ...prev, [blockKey]: hidden }))
+                }
+              />
+            );
             return (
               <section
                 key={blockKey}
@@ -291,6 +314,10 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                     ? 'p-0'
                     : isHero
                     ? 'py-5 @site-sm/site:py-8 px-4 @site-sm/site:px-6'
+                    : showVerticalRail
+                    ? isCompactButtonSection
+                      ? 'py-4 @site-sm/site:py-7 px-0'
+                      : 'py-11 @site-sm/site:py-20 px-0'
                     : isCompactButtonSection
                     ? 'py-4 @site-sm/site:py-7 px-4 @site-sm/site:px-6'
                     : 'py-11 @site-sm/site:py-20 px-4 @site-sm/site:px-6'
@@ -310,28 +337,42 @@ export const SiteRenderer: React.FC<SiteRendererProps> = ({
                 }}
               >
                 {hasSectionBg && blockBg && <BlockBackgroundLayers bg={blockBg} />}
-                <div
-                  className={`${hasSectionBg ? 'relative z-10 ' : ''}${
-                    heroFullBleed || (block.type === 'tool_custom_html' && block.data?.containerWidth === 'full')
-                      ? 'w-full'
-                      : 'max-w-6xl mx-auto'
-                  }`}
-                >
-                  <SiteBlockRenderer
-                    churchId={snapshot.churchId}
-                    block={block}
-                    themeId={effectiveTheme}
-                    churchInfo={snapshot.churchInfo}
-                    sermons={snapshot.sermons || []}
-                    youtubePlaylists={snapshot.youtubePlaylists || []}
-                    youtubeSettings={snapshot.youtubeSettings}
-                    apiBaseUrl={apiBaseUrl}
-                    onNavigate={slug => handleNav(slug)}
-                    onSectionHiddenChange={hidden =>
-                      setHiddenBlockIds(prev => (prev[blockKey] === hidden ? prev : { ...prev, [blockKey]: hidden }))
-                    }
-                  />
-                </div>
+                {showVerticalRail && railLabel ? (
+                  <div
+                    className={`${
+                      hasSectionBg ? 'relative z-10 ' : ''
+                    }w-full grid grid-cols-[30px_minmax(0,1fr)] @site-md/site:grid-cols-[minmax(52px,6%)_1fr_minmax(52px,6%)] items-stretch`}
+                  >
+                    <div
+                      className="flex items-center justify-center py-2 select-none pointer-events-none"
+                      aria-hidden="true"
+                    >
+                      <span
+                        className="text-[10px] @site-md/site:text-[13px] font-bold uppercase tracking-[0.22em] leading-none whitespace-nowrap opacity-75"
+                        style={{
+                          writingMode: 'vertical-rl',
+                          transform: 'rotate(180deg)',
+                          fontFamily: 'var(--site-font-heading)',
+                          color: 'var(--site-section-fg, var(--site-text))',
+                        }}
+                      >
+                        {railLabel}
+                      </span>
+                    </div>
+                    <div className="min-w-0 pr-4 @site-sm/site:pr-6 @site-md/site:px-4">
+                      <div className="max-w-6xl mx-auto w-full">{blockNode}</div>
+                    </div>
+                    <div className="hidden @site-md/site:block" aria-hidden="true" />
+                  </div>
+                ) : (
+                  <div
+                    className={`${hasSectionBg ? 'relative z-10 ' : ''}${
+                      heroFullBleed || isFullWidthEmbed ? 'w-full' : 'max-w-6xl mx-auto'
+                    }`}
+                  >
+                    {blockNode}
+                  </div>
+                )}
               </section>
             );
           })}

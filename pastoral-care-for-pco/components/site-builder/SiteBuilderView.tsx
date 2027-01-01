@@ -82,6 +82,7 @@ import { MAX_SITE_CUSTOM_CODE_LENGTH, resolveHeaderTopBarText } from '../../shar
 import {
   getBlockBackgroundConfig,
   getBlockSectionContrastVars,
+  getSectionVerticalRailLabel,
   isAnnouncementBarActive,
   resolveChurchSocialLinks,
   resolveFooterSocialConfig,
@@ -163,6 +164,7 @@ interface SortableBlockWrapperProps {
   fullBleedHero?: boolean;
   overlayHeaderOffset?: boolean;
   darkSermonBand?: boolean;
+  verticalSectionRails?: boolean;
   onSelect: () => void;
   onMove: (delta: -1 | 1) => void;
   onDuplicate: () => void;
@@ -178,6 +180,7 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
   fullBleedHero = false,
   overlayHeaderOffset = false,
   darkSermonBand = false,
+  verticalSectionRails = false,
   onSelect,
   onMove,
   onDuplicate,
@@ -196,6 +199,9 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
 
   const isHero = block.type === 'hero';
   const heroFullBleed = isHero && fullBleedHero;
+  const isFullWidthEmbed = block.type === 'tool_custom_html' && block.data?.containerWidth === 'full';
+  const showVerticalRail = Boolean(verticalSectionRails && !isHero && !isFullWidthEmbed);
+  const railLabel = showVerticalRail ? getSectionVerticalRailLabel(block) : '';
   const blockBg = getBlockBackgroundConfig(block);
   const hasSectionBg = Boolean(blockBg && blockBg.placement === 'section');
   const isDarkSermonSection = Boolean(
@@ -227,6 +233,7 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
   return (
     <div
       ref={setNodeRef}
+      data-block-wrapper="1"
       style={{
         ...style,
         ...(contrastVars as React.CSSProperties),
@@ -247,6 +254,10 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
           ? 'p-0'
           : isHero
           ? 'py-6 px-4 sm:px-6'
+          : showVerticalRail
+          ? isCompactButtonSection
+            ? 'py-5 sm:py-6 px-0'
+            : 'py-12 px-0'
           : isCompactButtonSection
           ? 'py-5 sm:py-6 px-4 sm:px-6'
           : 'py-12 px-4 sm:px-6'
@@ -322,15 +333,42 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
         </button>
       </div>
 
-      <div
-        className={`${hasSectionBg ? 'relative z-10 ' : ''}${
-          heroFullBleed || (block.type === 'tool_custom_html' && block.data?.containerWidth === 'full')
-            ? 'w-full'
-            : 'max-w-6xl mx-auto'
-        }`}
-      >
-        {children}
-      </div>
+      {showVerticalRail && railLabel ? (
+        <div
+          className={`${
+            hasSectionBg ? 'relative z-10 ' : ''
+          }w-full grid grid-cols-[30px_minmax(0,1fr)] @site-md/site:grid-cols-[minmax(52px,6%)_1fr_minmax(52px,6%)] items-stretch`}
+        >
+          <div
+            className="flex items-center justify-center py-2 select-none pointer-events-none"
+            aria-hidden="true"
+          >
+            <span
+              className="text-[10px] @site-md/site:text-[13px] font-bold uppercase tracking-[0.22em] leading-none whitespace-nowrap opacity-75"
+              style={{
+                writingMode: 'vertical-rl',
+                transform: 'rotate(180deg)',
+                fontFamily: 'var(--site-font-heading)',
+                color: 'var(--site-section-fg, var(--site-text))',
+              }}
+            >
+              {railLabel}
+            </span>
+          </div>
+          <div className="min-w-0 pr-4 @site-sm/site:pr-6 @site-md/site:px-4">
+            <div className="max-w-6xl mx-auto w-full">{children}</div>
+          </div>
+          <div className="hidden @site-md/site:block" aria-hidden="true" />
+        </div>
+      ) : (
+        <div
+          className={`${hasSectionBg ? 'relative z-10 ' : ''}${
+            heroFullBleed || isFullWidthEmbed ? 'w-full' : 'max-w-6xl mx-auto'
+          }`}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 };
@@ -3568,7 +3606,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               </div>
             )}
 
-            {/* Live Layout-Adaptive Header + Blocks Shell (supports full-bleed & overlaid headers across all 15 templates) */}
+            {/* Live Layout-Adaptive Header + Blocks Shell (supports full-bleed, overlaid & framed-rail headers across all 16 templates) */}
             <div className="relative">
               <SiteHeader
                 themeId={config.themeId}
@@ -3603,6 +3641,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                             idx === 0
                         )}
                         darkSermonBand={Boolean(activeThemeDef.layout.darkSermonBand)}
+                        verticalSectionRails={Boolean(activeThemeDef.layout.verticalSectionRails)}
                         onSelect={() => setSelectedBlockId(block.id)}
                         onMove={delta => {
                           const target = idx + delta;
