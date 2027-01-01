@@ -21,6 +21,8 @@ import {
   ChevronRight,
   ArrowUp,
   ArrowDown,
+  ArrowRightLeft,
+  BookmarkPlus,
   Radio,
   Link2,
 } from 'lucide-react';
@@ -116,6 +118,8 @@ interface BlockInspectorPanelProps {
   onChange: (updated: SiteBlock) => void;
   onDelete: () => void;
   onClose: () => void;
+  onSaveSection?: () => void;
+  onMoveOrCopySection?: () => void;
   onOpenMediaPicker: (targetPath: string) => void;
   onUploadVideo?: (file: File) => Promise<string | null>;
   onSyncSermons?: () => Promise<void>;
@@ -209,6 +213,8 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   onChange,
   onDelete,
   onClose,
+  onSaveSection,
+  onMoveOrCopySection,
   onOpenMediaPicker,
   onUploadVideo,
   onSyncSermons,
@@ -578,6 +584,33 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {(onMoveOrCopySection || onSaveSection) && (
+        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center gap-1.5">
+          {onMoveOrCopySection && (
+            <button
+              type="button"
+              onClick={onMoveOrCopySection}
+              title="Move or copy this section to another page"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition"
+            >
+              <ArrowRightLeft size={12} aria-hidden="true" />
+              <span>Move / Copy Page</span>
+            </button>
+          )}
+          {onSaveSection && (
+            <button
+              type="button"
+              onClick={onSaveSection}
+              title="Save this section to your reusable Saved Sections library"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition"
+            >
+              <BookmarkPlus size={12} aria-hidden="true" />
+              <span>Save Section</span>
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {/* Common Section Header & Style Controls */}

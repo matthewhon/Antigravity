@@ -67,7 +67,16 @@ import {
 import {
   applyPageNameAndSlugUpdate,
   sanitizeEditablePageSlug,
+  validateEditablePageSlug,
 } from '../shared/sitePageSettings';
+import {
+  MAX_SAVED_SECTION_DESCRIPTION_LENGTH,
+  MAX_SAVED_SECTION_NAME_LENGTH,
+  MAX_SAVED_SECTIONS_PER_CHURCH,
+  sanitizeSavedSectionDoc,
+  transferSectionBetweenPages,
+  validateSavedSectionInput,
+} from '../shared/siteSections';
 import { parsePodcastRssXml } from '../shared/siteToolHelpers';
 import { fetchFromPco } from './publicApi';
 import type {
@@ -76,8 +85,11 @@ import type {
   SitePage,
   SitePublishedSnapshot,
   SiteReviewReport,
+  SiteSavedSection,
   SiteScanJob,
   SiteScanOptions,
+  SiteSectionInsertPosition,
+  SiteSectionTransferMode,
   SiteSermon,
   SiteYoutubePlaylist,
 } from '../types/siteBuilder';
@@ -421,14 +433,21 @@ export function registerSiteBuilderRoutes(app: Express): void {
       const churchId = String(req.query.churchId || '');
       const db = getDb();
       const siteRef = db.collection('church_sites').doc(churchId);
-      const [siteSnap, pagesSnap, sermonsSnap, playlistsSnap, tools, snapshots] = await Promise.all([
-        siteRef.get(),
-        siteRef.collection('pages').get(),
-        siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(150).get().catch(() => null),
-        siteRef.collection('youtube_playlists').get().catch(() => null),
-        discoverChurchBarnabasTools(churchId),
-        listPublishedSnapshots(churchId).catch(() => []),
-      ]);
+      const [siteSnap, pagesSnap, sermonsSnap, playlistsSnap, savedSectionsSnap, tools, snapshots] =
+        await Promise.all([
+          siteRef.get(),
+          siteRef.collection('pages').get(),
+          siteRef.collection('sermons').orderBy('publishedAt', 'desc').limit(150).get().catch(() => null),
+          siteRef.collection('youtube_playlists').get().catch(() => null),
+          siteRef
+            .collection('saved_sections')
+            .orderBy('updatedAt', 'desc')
+            .limit(MAX_SAVED_SECTIONS_PER_CHURCH)
+            .get()
+            .catch(() => null),
+          discoverChurchBarnabasTools(churchId),
+          listPublishedSnapshots(churchId).catch(() => []),
+        ]);
 
       const pages: SitePage[] = pagesSnap.docs
         .map(d => ({ id: d.id, ...(d.data() as any) }))
@@ -446,6 +465,10 @@ export function registerSiteBuilderRoutes(app: Express): void {
             Number(Boolean(b.featured)) - Number(Boolean(a.featured)) ||
             (b.itemCount || 0) - (a.itemCount || 0)
         );
+
+      const savedSections: SiteSavedSection[] = (savedSectionsSnap?.docs || [])
+        .map(d => sanitizeSavedSectionDoc({ id: d.id, ...(d.data() as any) }))
+        .filter((s): s is SiteSavedSection => Boolean(s));
 
       const rawConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
       const hydratedConfig = rawConfig
@@ -469,6 +492,7 @@ export function registerSiteBuilderRoutes(app: Express): void {
         pages,
         sermons,
         youtubePlaylists,
+        savedSections,
         tools,
         snapshots,
         platformMeta: {
@@ -811,6 +835,356 @@ export function registerSiteBuilderRoutes(app: Express): void {
       return res.json({ success: true, ...(nextNav ? { navigation: nextNav } : {}) });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Failed to delete page' });
+    }
+  });
+
+  // ── 6c. Reusable Saved Sections Library ───────────────────────────
+  app.get('/api/site-builder/saved-sections', requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.query.churchId || '');
+      const db = getDb();
+      const snap = await db
+        .collection('church_sites')
+        .doc(churchId)
+        .collection('saved_sections')
+        .orderBy('updatedAt', 'desc')
+        .limit(MAX_SAVED_SECTIONS_PER_CHURCH)
+        .get();
+
+      const savedSections: SiteSavedSection[] = snap.docs
+        .map(d => sanitizeSavedSectionDoc({ id: d.id, ...(d.data() as any) }))
+        .filter((s): s is SiteSavedSection => Boolean(s));
+
+      return res.json({ savedSections });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to load saved sections' });
+    }
+  });
+
+  app.post('/api/site-builder/saved-sections', json, requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const { churchId, name, description, block, sourcePageId, sourcePageTitle, sourcePageSlug } =
+        req.body || {};
+
+      const validated = validateSavedSectionInput({ name, description, block });
+      if (!validated.ok) {
+        return res.status(400).json({ error: validated.error, field: validated.field });
+      }
+
+      const db = getDb();
+      const colRef = db.collection('church_sites').doc(churchId).collection('saved_sections');
+      const existingSnap = await colRef.select().get();
+      if (existingSnap.size >= MAX_SAVED_SECTIONS_PER_CHURCH) {
+        return res.status(400).json({
+          error: `You can save up to ${MAX_SAVED_SECTIONS_PER_CHURCH} sections. Delete an unused saved section to add a new one.`,
+        });
+      }
+
+      const sectionId = `sec_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const now = new Date().toISOString();
+
+      const savedSection: SiteSavedSection = {
+        id: sectionId,
+        name: validated.name,
+        ...(validated.description ? { description: validated.description } : {}),
+        blockType: validated.block.type,
+        block: validated.block,
+        ...(typeof sourcePageId === 'string' && sourcePageId.trim()
+          ? { sourcePageId: sourcePageId.trim().slice(0, 80) }
+          : {}),
+        ...(typeof sourcePageTitle === 'string' && sourcePageTitle.trim()
+          ? { sourcePageTitle: sourcePageTitle.trim().slice(0, 100) }
+          : {}),
+        ...(typeof sourcePageSlug === 'string' && sourcePageSlug.trim()
+          ? { sourcePageSlug: sourcePageSlug.trim().slice(0, 120) }
+          : {}),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      await colRef.doc(sectionId).set(savedSection);
+      return res.json({ savedSection });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to save section' });
+    }
+  });
+
+  app.patch('/api/site-builder/saved-sections/:sectionId', json, requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const { churchId, name, description } = req.body || {};
+      const sectionId = String(req.params.sectionId || '').trim();
+      if (!sectionId) return res.status(400).json({ error: 'Missing sectionId' });
+
+      const cleanName = String(name ?? '').trim().slice(0, MAX_SAVED_SECTION_NAME_LENGTH);
+      if (!cleanName) {
+        return res.status(400).json({ error: 'Enter a name for this saved section.', field: 'name' });
+      }
+
+      const db = getDb();
+      const docRef = db
+        .collection('church_sites')
+        .doc(churchId)
+        .collection('saved_sections')
+        .doc(sectionId);
+      const snap = await docRef.get();
+      if (!snap.exists) {
+        return res.status(404).json({ error: 'Saved section not found.' });
+      }
+
+      const now = new Date().toISOString();
+      const patch: Record<string, any> = {
+        name: cleanName,
+        updatedAt: now,
+      };
+      if (typeof description === 'string') {
+        const cleanDesc = description.trim().slice(0, MAX_SAVED_SECTION_DESCRIPTION_LENGTH);
+        patch.description = cleanDesc ? cleanDesc : FieldValue.delete();
+      }
+
+      await docRef.update(patch);
+      const updatedSnap = await docRef.get();
+      const savedSection = sanitizeSavedSectionDoc({ id: updatedSnap.id, ...(updatedSnap.data() as any) });
+      return res.json({ savedSection });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to update saved section' });
+    }
+  });
+
+  app.delete('/api/site-builder/saved-sections/:sectionId', requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const churchId = String(req.query.churchId || '');
+      const sectionId = String(req.params.sectionId || '').trim();
+      if (!sectionId) return res.status(400).json({ error: 'Missing sectionId' });
+
+      await getDb()
+        .collection('church_sites')
+        .doc(churchId)
+        .collection('saved_sections')
+        .doc(sectionId)
+        .delete();
+
+      return res.json({ success: true, id: sectionId });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to delete saved section' });
+    }
+  });
+
+  // ── 6d. Atomic Cross-Page Section Transfer (Move or Copy) ─────────
+  app.post('/api/site-builder/sections/transfer', json, requireWebsiteAccess, async (req: Request, res: Response) => {
+    try {
+      const {
+        churchId,
+        sourcePageId,
+        blockId,
+        targetPageId,
+        createNewPage,
+        mode = 'move',
+        position = 'bottom',
+      } = req.body || {};
+
+      const cleanSourcePageId = String(sourcePageId || '').trim();
+      const cleanBlockId = String(blockId || '').trim();
+      if (!cleanSourcePageId || !cleanBlockId) {
+        return res.status(400).json({ error: 'Missing source page or section identifier.' });
+      }
+
+      const transferMode: SiteSectionTransferMode = mode === 'copy' ? 'copy' : 'move';
+      const insertPosition: SiteSectionInsertPosition =
+        position === 'top' || position === 'after_hero' ? position : 'bottom';
+
+      const db = getDb();
+      const siteRef = db.collection('church_sites').doc(churchId);
+      const sourceRef = siteRef.collection('pages').doc(cleanSourcePageId);
+      const sourceSnap = await sourceRef.get();
+      if (!sourceSnap.exists) {
+        return res.status(404).json({ error: 'Source page not found.' });
+      }
+      const sourcePage: SitePage = { id: sourceSnap.id, ...(sourceSnap.data() as any) };
+
+      const now = new Date().toISOString();
+      const blockIdFactory = (type: SiteBlockType) =>
+        `${type.replace(/^tool_/, '').slice(0, 12)}_${Date.now().toString(36)}_${crypto
+          .randomBytes(3)
+          .toString('hex')}`;
+
+      if (createNewPage && typeof createNewPage === 'object') {
+        const cleanTitle = String(createNewPage.title || '').trim().slice(0, 100);
+        if (!cleanTitle) {
+          return res.status(400).json({ error: 'Enter a name for the new page.', field: 'title' });
+        }
+
+        const [siteSnap, pagesSnap] = await Promise.all([
+          siteRef.get(),
+          siteRef.collection('pages').get(),
+        ]);
+        const existingConfig = siteSnap.exists ? (siteSnap.data() as ChurchSiteConfig) : null;
+        const existingPages = pagesSnap.docs.map(d => ({
+          id: d.id,
+          ...(d.data() as any),
+        })) as SitePage[];
+        const usedSlugs = new Set(existingPages.map(p => normalizePageSlug(p.slug)));
+        const usedIds = new Set(existingPages.map(p => p.id));
+
+        let cleanSlug: string;
+        if (typeof createNewPage.slug === 'string' && createNewPage.slug.trim()) {
+          const slugCheck = validateEditablePageSlug(
+            createNewPage.slug,
+            { id: '__new_page__', slug: '' },
+            existingPages
+          );
+          if (!slugCheck.ok) {
+            return res.status(400).json({ error: slugCheck.error, field: 'slug' });
+          }
+          cleanSlug = slugCheck.slug;
+        } else {
+          cleanSlug = sanitizeEditablePageSlug(cleanTitle.replace(/\//g, ' '));
+          if (cleanSlug === '/' || normalizePageSlug(cleanSlug) === '/') cleanSlug = '/new-page';
+          const reservedCheck = validateEditablePageSlug(
+            cleanSlug,
+            { id: '__new_page__', slug: '' },
+            []
+          );
+          if (!reservedCheck.ok) {
+            cleanSlug = `${cleanSlug}-page`;
+          }
+          if (usedSlugs.has(cleanSlug)) {
+            let suffix = 2;
+            while (usedSlugs.has(`${cleanSlug}-${suffix}`)) suffix += 1;
+            cleanSlug = `${cleanSlug}-${suffix}`;
+          }
+        }
+
+        let newPageId =
+          cleanSlug.replace(/^\//, '').replace(/[^a-z0-9_-]/g, '_').slice(0, 48) ||
+          `page_${Date.now()}`;
+        if (usedIds.has(newPageId) || newPageId === 'home') {
+          newPageId = `${newPageId}_${crypto.randomBytes(2).toString('hex')}`;
+        }
+
+        const showInNav = createNewPage.showInNav !== false;
+        const blankNewPage: SitePage = {
+          id: newPageId,
+          slug: cleanSlug,
+          title: cleanTitle,
+          navLabel: cleanTitle.slice(0, 40),
+          metaDescription: '',
+          enabled: true,
+          showInNav,
+          navOrder: 20 + existingPages.length,
+          draftBlocks: [],
+          publishedBlocks: [],
+          updatedAt: now,
+        };
+
+        const transfer = transferSectionBetweenPages({
+          sourcePage,
+          targetPage: blankNewPage,
+          blockId: cleanBlockId,
+          mode: transferMode,
+          position: 'bottom',
+          nowIso: now,
+          idFactory: blockIdFactory,
+        });
+        if (!transfer.ok) {
+          return res.status(400).json({ error: transfer.error });
+        }
+
+        const nextNav =
+          existingConfig && showInNav
+            ? setPageInNavigation(existingConfig.navigation, transfer.targetPage, true, [
+                ...existingPages,
+                transfer.targetPage,
+              ])
+            : undefined;
+        const cleanedRedirects =
+          existingConfig && Array.isArray(existingConfig.redirects)
+            ? existingConfig.redirects.filter(r => normalizePageSlug(r.fromPath) !== cleanSlug)
+            : undefined;
+
+        const batch = db.batch();
+        batch.set(siteRef.collection('pages').doc(transfer.targetPage.id), transfer.targetPage);
+        if (transfer.sourcePageChanged) {
+          batch.set(
+            sourceRef,
+            { draftBlocks: transfer.sourcePage.draftBlocks, updatedAt: now },
+            { merge: true }
+          );
+        }
+        batch.set(
+          siteRef,
+          {
+            ...(nextNav ? { navigation: nextNav } : {}),
+            ...(cleanedRedirects ? { redirects: cleanedRedirects } : {}),
+            updatedAt: now,
+          },
+          { merge: true }
+        );
+        await batch.commit();
+
+        return res.json({
+          sourcePage: transfer.sourcePage,
+          targetPage: transfer.targetPage,
+          transferredBlock: transfer.transferredBlock,
+          sourcePageChanged: transfer.sourcePageChanged,
+          createdPage: true,
+          ...(nextNav ? { navigation: nextNav } : {}),
+          ...(cleanedRedirects ? { redirects: cleanedRedirects } : {}),
+        });
+      }
+
+      const cleanTargetPageId = String(targetPageId || '').trim();
+      if (!cleanTargetPageId) {
+        return res.status(400).json({ error: 'Choose a destination page.' });
+      }
+      if (cleanTargetPageId === cleanSourcePageId) {
+        return res.status(400).json({ error: 'Choose a different destination page.' });
+      }
+
+      const targetRef = siteRef.collection('pages').doc(cleanTargetPageId);
+      const targetSnap = await targetRef.get();
+      if (!targetSnap.exists) {
+        return res.status(404).json({ error: 'Destination page not found.' });
+      }
+      const targetPage: SitePage = { id: targetSnap.id, ...(targetSnap.data() as any) };
+
+      const transfer = transferSectionBetweenPages({
+        sourcePage,
+        targetPage,
+        blockId: cleanBlockId,
+        mode: transferMode,
+        position: insertPosition,
+        nowIso: now,
+        idFactory: blockIdFactory,
+      });
+      if (!transfer.ok) {
+        return res.status(400).json({ error: transfer.error });
+      }
+
+      const batch = db.batch();
+      batch.set(
+        targetRef,
+        { draftBlocks: transfer.targetPage.draftBlocks, updatedAt: now },
+        { merge: true }
+      );
+      if (transfer.sourcePageChanged) {
+        batch.set(
+          sourceRef,
+          { draftBlocks: transfer.sourcePage.draftBlocks, updatedAt: now },
+          { merge: true }
+        );
+      }
+      batch.set(siteRef, { updatedAt: now }, { merge: true });
+      await batch.commit();
+
+      return res.json({
+        sourcePage: transfer.sourcePage,
+        targetPage: transfer.targetPage,
+        transferredBlock: transfer.transferredBlock,
+        sourcePageChanged: transfer.sourcePageChanged,
+        createdPage: false,
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || 'Failed to transfer section' });
     }
   });
 

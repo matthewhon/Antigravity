@@ -73,6 +73,10 @@ import {
   Phone,
   Pencil,
   Clock,
+  Bookmark,
+  BookmarkPlus,
+  ArrowRightLeft,
+  Check,
 } from 'lucide-react';
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
@@ -97,6 +101,11 @@ import {
   setPageInNavigation,
 } from '../../shared/siteNavigation';
 import type { PageSettingsUpdateInput, PageSettingsUpdateSummary } from '../../shared/sitePageSettings';
+import {
+  getBlockContentSummary,
+  instantiateSavedSectionForPage,
+  MAX_SAVED_SECTION_NAME_LENGTH,
+} from '../../shared/siteSections';
 import { SiteDraftSaveQueue } from '../../shared/siteDraftSaveQueue';
 import {
   BARNABAS_TOOL_GROUPS,
@@ -123,6 +132,7 @@ import type {
   SiteImageFocus,
   SiteNavItem,
   SitePage,
+  SiteSavedSection,
   SiteSermon,
   SiteServiceTime,
   SiteSocialLinks,
@@ -137,6 +147,8 @@ import { SiteScannerOnboarding } from './SiteScannerOnboarding';
 import { AiPageBuilderModal } from './AiPageBuilderModal';
 import { AiWebsiteReviewerModal } from './AiWebsiteReviewerModal';
 import { PageSettingsModal } from './PageSettingsModal';
+import { SaveSectionModal, type SaveSectionFormValues } from './SaveSectionModal';
+import { TransferSectionModal, type TransferSectionPayload } from './TransferSectionModal';
 import { SiteDomainsPanel } from './SiteDomainsPanel';
 import { BlockInspectorPanel, type StudioToolsInventory } from './BlockInspectorPanel';
 
@@ -156,6 +168,13 @@ const TOOL_GROUP_ICONS: Record<BarnabasToolGroupId, React.ComponentType<{ size?:
   photos_embeds: Image,
 };
 
+const BLOCK_TYPE_LABELS: Record<string, string> = Object.fromEntries(
+  SITE_BLOCK_CATALOG.map(item => [item.type, item.label])
+);
+
+const getBlockTypeLabel = (type: string): string =>
+  BLOCK_TYPE_LABELS[type] || type.replace(/^tool_/, '').replace(/_/g, ' ');
+
 interface SortableBlockWrapperProps {
   block: SiteBlock;
   selected: boolean;
@@ -168,6 +187,8 @@ interface SortableBlockWrapperProps {
   onSelect: () => void;
   onMove: (delta: -1 | 1) => void;
   onDuplicate: () => void;
+  onSaveSection: () => void;
+  onTransferSection: () => void;
   onDelete: () => void;
   children: React.ReactNode;
 }
@@ -184,6 +205,8 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
   onSelect,
   onMove,
   onDuplicate,
+  onSaveSection,
+  onTransferSection,
   onDelete,
   children,
 }) => {
@@ -317,6 +340,24 @@ const SortableBlockWrapper: React.FC<SortableBlockWrapperProps> = ({
         </button>
         <button
           type="button"
+          onClick={onTransferSection}
+          className="p-1 rounded hover:bg-white/15"
+          title="Move or copy to another page"
+          aria-label="Move or copy section to another page"
+        >
+          <ArrowRightLeft size={12} />
+        </button>
+        <button
+          type="button"
+          onClick={onSaveSection}
+          className="p-1 rounded hover:bg-white/15"
+          title="Save section to library"
+          aria-label="Save section to library"
+        >
+          <BookmarkPlus size={12} />
+        </button>
+        <button
+          type="button"
           onClick={onSelect}
           className="p-1 rounded hover:bg-white/15"
           title="Configure section"
@@ -379,6 +420,14 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const [pages, setPages] = useState<SitePage[]>([]);
   const [sermons, setSermons] = useState<SiteSermon[]>([]);
   const [youtubePlaylists, setYoutubePlaylists] = useState<SiteYoutubePlaylist[]>([]);
+  const [savedSections, setSavedSections] = useState<SiteSavedSection[]>([]);
+  const [savedSectionsOpen, setSavedSectionsOpen] = useState<boolean>(true);
+  const [savingSectionBlockId, setSavingSectionBlockId] = useState<string | null>(null);
+  const [transferringBlockId, setTransferringBlockId] = useState<string | null>(null);
+  const [renamingSavedId, setRenamingSavedId] = useState<string | null>(null);
+  const [renamingSavedValue, setRenamingSavedValue] = useState<string>('');
+  const [confirmDeleteSavedId, setConfirmDeleteSavedId] = useState<string | null>(null);
+  const [busySavedId, setBusySavedId] = useState<string | null>(null);
   const [savingYoutubeSettings, setSavingYoutubeSettings] = useState(false);
   const [playlistUrlInput, setPlaylistUrlInput] = useState('');
   const [importingPlaylist, setImportingPlaylist] = useState(false);
@@ -425,7 +474,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const saving = savingConfig || savingPagesCount > 0;
   const dirty = dirtyPageIds.length > 0;
   const [publishing, setPublishing] = useState(false);
-  const [toast, setToast] = useState<string>('');
+  const [toast, setToast] = useState<{
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [newPageTitle, setNewPageTitle] = useState('');
   const [creatingPage, setCreatingPage] = useState(false);
   const [syncingYoutube, setSyncingYoutube] = useState(false);
@@ -460,9 +514,29 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const pendingMenuPatchRef = useRef<Partial<ChurchSiteConfig> | null>(null);
   const menuSaveSeqRef = useRef<number>(0);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(''), 4000);
+  const showToast = useCallback(
+    (msg: string, action?: { label: string; onClick: () => void }) => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      setToast(
+        action
+          ? { message: msg, actionLabel: action.label, onAction: action.onClick }
+          : { message: msg }
+      );
+      toastTimerRef.current = setTimeout(
+        () => {
+          toastTimerRef.current = null;
+          setToast(null);
+        },
+        action ? 6500 : 4000
+      );
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const loadStudio = useCallback(async () => {
@@ -476,6 +550,7 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       setPages(Array.isArray(data.pages) ? data.pages : []);
       setSermons(Array.isArray(data.sermons) ? data.sermons : []);
       setYoutubePlaylists(Array.isArray(data.youtubePlaylists) ? data.youtubePlaylists : []);
+      setSavedSections(Array.isArray(data.savedSections) ? data.savedSections : []);
       if (data.tools) setTools(data.tools);
       setSnapshots(Array.isArray(data.snapshots) ? data.snapshots : []);
       if (data.platformMeta) setPlatformMeta(data.platformMeta);
@@ -522,6 +597,22 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
   const selectedBlock = useMemo(
     () => activePage?.draftBlocks.find(b => b.id === selectedBlockId) || null,
     [activePage, selectedBlockId]
+  );
+
+  const savingSectionBlock = useMemo(
+    () =>
+      savingSectionBlockId
+        ? activePage?.draftBlocks.find(b => b.id === savingSectionBlockId) || null
+        : null,
+    [activePage, savingSectionBlockId]
+  );
+
+  const transferringBlock = useMemo(
+    () =>
+      transferringBlockId
+        ? activePage?.draftBlocks.find(b => b.id === transferringBlockId) || null
+        : null,
+    [activePage, transferringBlockId]
   );
 
   const sensors = useSensors(
@@ -683,6 +774,190 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
     commitPageBlocks(next);
     setSelectedBlockId(block.id);
     showToast(`Added "${block.heading || block.type.replace(/_/g, ' ')}" section`);
+  };
+
+  const handleSaveSectionToLibrary = async (values: SaveSectionFormValues) => {
+    if (!activePage || !savingSectionBlock) return;
+    const headers = await getAuthJsonHeaders();
+    const resp = await fetch('/api/site-builder/saved-sections', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        churchId,
+        name: values.name,
+        description: values.description,
+        block: savingSectionBlock,
+        sourcePageId: activePage.id,
+        sourcePageTitle: activePage.navLabel || activePage.title,
+        sourcePageSlug: activePage.slug,
+      }),
+    });
+    const json = await resp.json().catch(() => null);
+    if (!resp.ok || !json?.savedSection) {
+      throw new Error(json?.error || 'Could not save section to library');
+    }
+    const created: SiteSavedSection = json.savedSection;
+    setSavedSections(prev => [created, ...prev.filter(s => s.id !== created.id)]);
+    setSavedSectionsOpen(true);
+    showToast(`Saved "${created.name}" to Saved Sections`, {
+      label: 'View Saved',
+      onClick: () => {
+        setLeftTab('sections');
+        setSavedSectionsOpen(true);
+      },
+    });
+  };
+
+  const handleInsertSavedSection = (saved: SiteSavedSection) => {
+    if (!activePage) return;
+    const res = instantiateSavedSectionForPage(saved, activePage.draftBlocks);
+    if (!res.ok) {
+      showToast(res.error);
+      return;
+    }
+    const idx = selectedBlockId
+      ? activePage.draftBlocks.findIndex(b => b.id === selectedBlockId)
+      : activePage.draftBlocks.length - 1;
+    const insertAt = idx >= 0 ? idx + 1 : activePage.draftBlocks.length;
+    const next = [...activePage.draftBlocks];
+    next.splice(insertAt, 0, res.block);
+    commitPageBlocks(next);
+    setSelectedBlockId(res.block.id);
+    showToast(`Added saved section "${saved.name}" to ${activePage.navLabel || activePage.title}`);
+  };
+
+  const handleRenameSavedSection = async (sectionId: string, nextName: string) => {
+    const clean = nextName.trim();
+    if (!clean) return;
+    setBusySavedId(sectionId);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch(`/api/site-builder/saved-sections/${encodeURIComponent(sectionId)}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ churchId, name: clean }),
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json?.savedSection) {
+        throw new Error(json?.error || 'Failed to rename saved section');
+      }
+      setSavedSections(prev => prev.map(s => (s.id === sectionId ? json.savedSection : s)));
+      setRenamingSavedId(null);
+      setRenamingSavedValue('');
+      showToast(`Renamed saved section to "${json.savedSection.name}"`);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not rename saved section');
+    } finally {
+      setBusySavedId(null);
+    }
+  };
+
+  const handleDeleteSavedSection = async (sectionId: string) => {
+    setBusySavedId(sectionId);
+    try {
+      const headers = await getAuthJsonHeaders();
+      const resp = await fetch(
+        `/api/site-builder/saved-sections/${encodeURIComponent(sectionId)}?churchId=${encodeURIComponent(churchId)}`,
+        { method: 'DELETE', headers }
+      );
+      if (!resp.ok) {
+        const json = await resp.json().catch(() => null);
+        throw new Error(json?.error || 'Failed to delete saved section');
+      }
+      setSavedSections(prev => prev.filter(s => s.id !== sectionId));
+      setConfirmDeleteSavedId(null);
+      showToast('Removed section from Saved Sections');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not delete saved section');
+    } finally {
+      setBusySavedId(null);
+    }
+  };
+
+  const handleTransferSection = async (payload: TransferSectionPayload) => {
+    if (!activePage || !transferringBlock) return;
+    await Promise.all([flushPendingMenuPatch(), draftSaveQueue.flushAll()]);
+    if (draftSaveQueue.getDirtyPageIds().length > 0) {
+      throw new Error('Could not save pending draft edits before moving. Please try again.');
+    }
+
+    const headers = await getAuthJsonHeaders();
+    const resp = await fetch('/api/site-builder/sections/transfer', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        churchId,
+        sourcePageId: activePage.id,
+        blockId: transferringBlock.id,
+        mode: payload.mode,
+        position: payload.position,
+        ...(payload.destinationType === 'new'
+          ? {
+              createNewPage: {
+                title: payload.newPageTitle,
+                ...(payload.newPageSlug ? { slug: payload.newPageSlug } : {}),
+                showInNav: payload.newPageShowInNav !== false,
+              },
+            }
+          : { targetPageId: payload.targetPageId }),
+      }),
+    });
+    const json = await resp.json().catch(() => null);
+    if (!resp.ok || !json?.targetPage || !json?.sourcePage) {
+      throw new Error(json?.error || 'Failed to transfer section');
+    }
+
+    const updatedSource: SitePage = json.sourcePage;
+    const updatedTarget: SitePage = json.targetPage;
+    const transferredId: string | null = json.transferredBlock?.id || null;
+
+    draftSaveQueue.cancelPage(updatedSource.id);
+    draftSaveQueue.cancelPage(updatedTarget.id);
+
+    setPages(prev => {
+      let next = prev.map(p => {
+        if (p.id === updatedSource.id) return updatedSource;
+        if (p.id === updatedTarget.id) return updatedTarget;
+        return p;
+      });
+      if (!next.some(p => p.id === updatedTarget.id)) {
+        next = [...next, updatedTarget];
+      }
+      return next;
+    });
+
+    if (Array.isArray(json.navigation) || Array.isArray(json.redirects)) {
+      setConfig(prev =>
+        prev
+          ? {
+              ...prev,
+              ...(Array.isArray(json.navigation) ? { navigation: json.navigation } : {}),
+              ...(Array.isArray(json.redirects) ? { redirects: json.redirects } : {}),
+            }
+          : prev
+      );
+    }
+
+    setHistoryPast([]);
+    setHistoryFuture([]);
+
+    const sectionLabel = transferringBlock.heading?.trim() || getBlockTypeLabel(transferringBlock.type);
+    const targetName = updatedTarget.navLabel || updatedTarget.title;
+    const verb = payload.mode === 'move' ? 'Moved' : 'Copied';
+    const createdSuffix = json.createdPage ? ' (new page)' : '';
+
+    if (payload.openDestinationAfter) {
+      switchToPage(updatedTarget.id, transferredId);
+      showToast(`${verb} "${sectionLabel}" to ${targetName} (${updatedTarget.slug})${createdSuffix}`);
+    } else {
+      if (payload.mode === 'move' && selectedBlockId === transferringBlock.id) {
+        setSelectedBlockId(null);
+      }
+      showToast(`${verb} "${sectionLabel}" to ${targetName} (${updatedTarget.slug})${createdSuffix}`, {
+        label: `Open ${targetName}`,
+        onClick: () => switchToPage(updatedTarget.id, transferredId),
+      });
+    }
   };
 
   const handleUpdateBlock = (updated: SiteBlock) => {
@@ -1626,11 +1901,35 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
       </header>
 
       {toast && (
-        <div className="shrink-0 px-4 py-2 bg-indigo-600 text-white text-xs font-semibold flex items-center justify-between">
-          <span>{toast}</span>
-          <button type="button" onClick={() => setToast('')}>
-            <X size={14} />
-          </button>
+        <div
+          role="status"
+          aria-live="polite"
+          className="shrink-0 px-4 py-2 bg-indigo-600 text-white text-xs font-semibold flex items-center justify-between gap-3"
+        >
+          <span className="truncate">{toast.message}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = toast.onAction;
+                  setToast(null);
+                  fn?.();
+                }}
+                className="px-2.5 py-1 rounded-md bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold transition"
+              >
+                {toast.actionLabel}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setToast(null)}
+              className="p-0.5 rounded hover:bg-white/15"
+            >
+              <X size={14} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1693,21 +1992,223 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     `${b.label} ${b.description}`.toLowerCase().includes(queryText))
               );
 
+              const filteredSavedSections = savedSections.filter(sec => {
+                if (!isSearching) return true;
+                const haystack = [
+                  sec.name,
+                  sec.description,
+                  getBlockTypeLabel(sec.blockType),
+                  sec.block?.heading,
+                  sec.sourcePageTitle,
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+                  .toLowerCase();
+                return haystack.includes(queryText);
+              });
+
               const allGroupsExpanded =
                 groupedTools.length > 0 && groupedTools.every(entry => Boolean(openToolGroups[entry.group.id]));
 
               return (
                 <>
-                  <div className="relative">
-                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="search"
-                      value={blockSearch}
-                      onChange={e => setBlockSearch(e.target.value)}
-                      placeholder="Filter tools & sections..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
+                  <search>
+                    <div className="relative">
+                      <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="search"
+                        value={blockSearch}
+                        onChange={e => setBlockSearch(e.target.value)}
+                        placeholder="Filter saved, tools & sections..."
+                        aria-label="Filter saved sections, tools, and layout sections"
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </search>
+
+                  {/* ── Saved Sections Library ── */}
+                  {(!isSearching || filteredSavedSections.length > 0) && (
+                    <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/35 dark:bg-indigo-950/15 overflow-hidden">
+                      <button
+                        type="button"
+                        aria-expanded={isSearching || savedSectionsOpen}
+                        aria-controls="saved-sections-library-panel"
+                        onClick={() => setSavedSectionsOpen(prev => !prev)}
+                        className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-indigo-100/50 dark:hover:bg-indigo-950/40 transition"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Bookmark
+                            size={13}
+                            className="text-indigo-600 dark:text-indigo-400 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 truncate">
+                            Saved Sections
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300">
+                            {isSearching ? filteredSavedSections.length : savedSections.length}
+                          </span>
+                          {isSearching || savedSectionsOpen ? (
+                            <ChevronDown size={13} className="text-slate-500" />
+                          ) : (
+                            <ChevronRight size={13} className="text-slate-500" />
+                          )}
+                        </div>
+                      </button>
+
+                      {(isSearching || savedSectionsOpen) && (
+                        <div
+                          id="saved-sections-library-panel"
+                          className="p-2 space-y-1.5 border-t border-indigo-200/60 dark:border-indigo-900/40 bg-white/80 dark:bg-slate-900/40"
+                        >
+                          {filteredSavedSections.length === 0 ? (
+                            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug p-1">
+                              No saved sections yet. Hover any section on the canvas (or open its inspector) and click{' '}
+                              <strong>Save Section</strong> to reuse it on any page.
+                            </p>
+                          ) : (
+                            filteredSavedSections.map(sec => {
+                              const typeLabel = getBlockTypeLabel(sec.blockType);
+                              const summary = getBlockContentSummary(sec.block);
+                              const isRenaming = renamingSavedId === sec.id;
+                              const isConfirmingDelete = confirmDeleteSavedId === sec.id;
+                              const isBusy = busySavedId === sec.id;
+
+                              return (
+                                <div
+                                  key={sec.id}
+                                  className="rounded-lg border border-indigo-200/70 dark:border-indigo-900/50 bg-white dark:bg-slate-900/70 p-2 space-y-1.5"
+                                >
+                                  {isRenaming ? (
+                                    <form
+                                      onSubmit={e => {
+                                        e.preventDefault();
+                                        void handleRenameSavedSection(sec.id, renamingSavedValue);
+                                      }}
+                                      className="flex items-center gap-1"
+                                    >
+                                      <input
+                                        type="text"
+                                        autoFocus
+                                        maxLength={MAX_SAVED_SECTION_NAME_LENGTH}
+                                        value={renamingSavedValue}
+                                        onChange={e => setRenamingSavedValue(e.target.value)}
+                                        aria-label="Saved section name"
+                                        className="flex-1 min-w-0 px-2 py-1 text-xs rounded-md border border-indigo-400 bg-white dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                                      />
+                                      <button
+                                        type="submit"
+                                        disabled={isBusy || !renamingSavedValue.trim()}
+                                        aria-label="Save name"
+                                        className="p-1 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40"
+                                      >
+                                        {isBusy ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setRenamingSavedId(null);
+                                          setRenamingSavedValue('');
+                                        }}
+                                        aria-label="Cancel rename"
+                                        className="p-1 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    </form>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInsertSavedSection(sec)}
+                                      className="w-full text-left group"
+                                    >
+                                      <div className="flex items-start justify-between gap-1.5">
+                                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition leading-snug">
+                                          {sec.name}
+                                        </span>
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold shrink-0">
+                                          <Plus size={10} aria-hidden="true" /> Add
+                                        </span>
+                                      </div>
+                                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[9.5px] text-slate-500 dark:text-slate-400">
+                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-semibold text-slate-600 dark:text-slate-300">
+                                          {typeLabel}
+                                        </span>
+                                        {summary && <span>· {summary}</span>}
+                                      </div>
+                                      {sec.description && (
+                                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 leading-snug">
+                                          {sec.description}
+                                        </p>
+                                      )}
+                                    </button>
+                                  )}
+
+                                  {!isRenaming && (
+                                    <div className="pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[10px]">
+                                      <span className="text-slate-400 truncate">
+                                        {sec.sourcePageTitle ? `From ${sec.sourcePageTitle}` : 'Reusable section'}
+                                      </span>
+                                      {isConfirmingDelete ? (
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => void handleDeleteSavedSection(sec.id)}
+                                            className="px-1.5 py-0.5 rounded bg-red-600 hover:bg-red-700 text-white font-bold disabled:opacity-40"
+                                          >
+                                            {isBusy ? '...' : 'Delete'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => setConfirmDeleteSavedId(null)}
+                                            className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold"
+                                          >
+                                            Cancel
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <div className="flex items-center gap-0.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setConfirmDeleteSavedId(null);
+                                              setRenamingSavedId(sec.id);
+                                              setRenamingSavedValue(sec.name);
+                                            }}
+                                            title={`Rename "${sec.name}"`}
+                                            aria-label={`Rename ${sec.name}`}
+                                            className="p-1 rounded text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                          >
+                                            <Pencil size={11} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setRenamingSavedId(null);
+                                              setConfirmDeleteSavedId(sec.id);
+                                            }}
+                                            title={`Remove "${sec.name}" from Saved Sections`}
+                                            aria-label={`Remove ${sec.name} from Saved Sections`}
+                                            className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
+                                          >
+                                            <Trash2 size={11} />
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {groupedTools.length > 0 && (
                     <div>
@@ -1832,9 +2333,11 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                     </div>
                   )}
 
-                  {groupedTools.length === 0 && contentItems.length === 0 && (
+                  {groupedTools.length === 0 &&
+                    contentItems.length === 0 &&
+                    filteredSavedSections.length === 0 && (
                     <p className="text-xs text-slate-500 text-center py-6">
-                      No tools or sections match &ldquo;{blockSearch.trim()}&rdquo;.
+                      No saved sections, tools, or sections match &ldquo;{blockSearch.trim()}&rdquo;.
                     </p>
                   )}
                 </>
@@ -3658,6 +4161,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
                           commitPageBlocks(next);
                           setSelectedBlockId(clone.id);
                         }}
+                        onSaveSection={() => setSavingSectionBlockId(block.id)}
+                        onTransferSection={() => setTransferringBlockId(block.id)}
                         onDelete={() => {
                           commitPageBlocks(activePage.draftBlocks.filter(b => b.id !== block.id));
                           if (selectedBlockId === block.id) setSelectedBlockId(null);
@@ -3844,6 +4349,8 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
               setSelectedBlockId(null);
             }}
             onClose={() => setSelectedBlockId(null)}
+            onSaveSection={() => setSavingSectionBlockId(selectedBlock.id)}
+            onMoveOrCopySection={() => setTransferringBlockId(selectedBlock.id)}
             onOpenMediaPicker={targetPath => handleOpenMediaPicker(selectedBlock.id, targetPath)}
             onUploadVideo={handleVideoUpload}
             onSyncSermons={handleSyncSermons}
@@ -4092,6 +4599,31 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           subdomainBase={platformMeta.subdomainBase}
           onClose={() => setEditingPageSettingsId(null)}
           onSave={handleSavePageSettings}
+        />
+      )}
+
+      {/* Save Section to Reusable Library Modal */}
+      {savingSectionBlock && activePage && (
+        <SaveSectionModal
+          key={savingSectionBlock.id}
+          block={savingSectionBlock}
+          blockTypeLabel={getBlockTypeLabel(savingSectionBlock.type)}
+          sourcePage={activePage}
+          onClose={() => setSavingSectionBlockId(null)}
+          onSave={handleSaveSectionToLibrary}
+        />
+      )}
+
+      {/* Move or Copy Section to Another Page Modal */}
+      {transferringBlock && activePage && (
+        <TransferSectionModal
+          key={transferringBlock.id}
+          block={transferringBlock}
+          blockTypeLabel={getBlockTypeLabel(transferringBlock.type)}
+          sourcePage={activePage}
+          pages={pages}
+          onClose={() => setTransferringBlockId(null)}
+          onTransfer={handleTransferSection}
         />
       )}
     </div>

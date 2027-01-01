@@ -331,6 +331,22 @@ export interface SiteBlock {
   data: Record<string, any>;
 }
 
+export type SiteSectionTransferMode = 'move' | 'copy';
+export type SiteSectionInsertPosition = 'bottom' | 'top' | 'after_hero';
+
+export interface SiteSavedSection {
+  id: string;
+  name: string;
+  description?: string;
+  blockType: SiteBlockType;
+  block: SiteBlock;
+  sourcePageId?: string;
+  sourcePageTitle?: string;
+  sourcePageSlug?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SitePageManagedSource {
   kind: 'youtube_sermons' | 'youtube_playlists_hub' | 'youtube_shorts' | 'youtube_playlist';
   playlistId?: string;

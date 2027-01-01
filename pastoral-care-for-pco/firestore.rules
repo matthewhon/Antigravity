@@ -58,6 +58,8 @@ rules_version = '2';
 //   - youtube_playlists/{playlistId}: id, playlistId, title, slug, description, thumbnailUrl,
 //     itemCount, publishedAt, youtubeUrl, videoIds, hidden, featured, pageEnabled, showInNav
 //     (server-only via Admin SDK)
+//   - saved_sections/{sectionId}: id, name, description, blockType, block, sourcePageId,
+//     sourcePageTitle, sourcePageSlug, createdAt, updatedAt (server-only via Admin SDK)
 //   - snapshots/{snapshotId}: immutable versioned published snapshots v{N} (server-only via Admin SDK)
 // - published_sites/{churchId}: immutable compiled published site snapshot served exclusively
 //   via Express / church-sites Admin SDK + Cloudflare edge cache (server-only)
@@ -1092,6 +1094,10 @@ service cloud.firestore {
       }
 
       match /youtube_playlists/{playlistId} {
+        allow read, write: if false;
+      }
+
+      match /saved_sections/{sectionId} {
         allow read, write: if false;
       }
 
