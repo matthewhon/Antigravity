@@ -62,22 +62,23 @@ const WIDGET_LABELS: Record<NativeToolBlockType, string> = {
 
 export type AiPageImportMode = 'faithful' | 'modernize';
 
-const CONTENT_BLOCKS_SPEC = `AVAILABLE CONTENT BLOCKS (12):
+const CONTENT_BLOCKS_SPEC = `AVAILABLE CONTENT BLOCKS (13):
 - "hero": data { images: string[], primaryCta?: { label, href, style }, secondaryCta?: { label, href, style } }
 - "split_feature": data { body: string, images: string[], cta?: { label, href, style } }
 - "service_times_map": data { showMap: boolean, primaryCta?: { label, href, style } }
-- "ministries_grid": data { layout: "theme_auto"|"alternating_rows"|"cards_grid"|"spotlight_grid"|"horizontal_cards"|"editorial_list"|"tabbed_showcase", columns?: "auto"|"2"|"3"|"4", showImages?: boolean, imageRatio?: "16:9"|"4:3"|"1:1", alternateSides?: boolean, items: [{ id, name, ageGroup?, schedule?, description, imageUrl?, ctaLabel?, ctaHref? }], viewAllHref? }
+- "ministries_grid": data { layout: "theme_auto"|"alternating_rows"|"cards_grid"|"spotlight_grid"|"horizontal_cards"|"editorial_list"|"tabbed_showcase"|"accent_cards"|"portrait_tiles"|"flip_carousel", columns?: "auto"|"2"|"3"|"4", showImages?: boolean, imageRatio?: "16:9"|"4:3"|"1:1", alternateSides?: boolean, showFilterChips?: boolean, filterPrompt?: string, showBannerTile?: boolean, bannerTitle?: string, bannerSubtitle?: string, bannerHref?: string, bannerImageUrl?: string, items: [{ id, name, ageGroup?, schedule?, category?, icon?, accentColor?, description, imageUrl?, ctaLabel?, ctaHref? }], viewAllHref? }
+- "photo_cards": data { layout: "bento_mosaic"|"portrait_overlay"|"flip_rail"|"numbered_split"|"photo_strip", columns?: "2"|"3"|"4", featureImageUrl?: string, reverseColumns?: boolean, primaryCta?: { label, href }, showBannerTile?: boolean, bannerTitle?: string, bannerSubtitle?: string, bannerHref?: string, bannerImageUrl?: string, items: [{ id, title, eyebrow?, subtitle?, description?, imageUrl?, ctaLabel?, ctaHref?, accentColor?, icon?, cardStyle?: "auto"|"tall_photo"|"short_photo"|"tinted_card"|"clean_card" }] }
 - "staff_grid": data { layout?: "avatar_cards"|"portrait_cards"|"pastor_spotlight"|"centered_circles"|"magazine_overlay"|"editorial_rows", columns?: "auto"|"2"|"3"|"4", imageRatio?: "3:4"|"1:1"|"4:3", showImages?: boolean, showBio?: boolean, showEmail?: boolean, alternateSides?: boolean, items: [{ id, name, role, bio?, email?, imageUrl? }] }
 - "history_timeline": data { layout?: "center_spine"|"alternating_editorial"|"left_rail", sortOrder?: "manual"|"chronological"|"reverse", showMedia?: boolean, showYearNav?: boolean, alternateSingleYears?: boolean, items: [{ id, year, day?, month?, title, subtitle?, description?, imageUrl?, videoUrl?, ctaLabel?, ctaHref? }] }
 - "social_links": data { layout?: "icon_cards"|"pill_bar"|"icon_circles"|"split_spotlight"|"brand_tiles"|"compact_banner", useChurchInfo?: boolean, columns?: "auto"|"2"|"3"|"4", align?: "left"|"center"|"right", size?: "sm"|"md"|"lg", useBrandColors?: boolean, showLabels?: boolean, showHandles?: boolean, hiddenPlatforms?: string[], customItems?: [{ id, platform, label, url, handle? }] }
 - "beliefs_accordion": data { items: [{ id, title, body, scripture? }] }
-- "next_steps": data { steps: [{ id, stepNumber, title, description, ctaLabel, ctaHref }] }
+- "next_steps": data { layout?: "cards"|"bento_mosaic"|"numbered_split", featureImageUrl?: string, reverseColumns?: boolean, primaryCta?: { label, href }, steps: [{ id, stepNumber, title, description, ctaLabel, ctaHref, imageUrl?, cardStyle?, accentColor? }] }
 - "cta_banner": data { primaryCta: { label, href, style } }
 - "button_links": data { body?: string, textPosition?: "above"|"below", layout: "stack"|"grid_2"|"inline", buttonSize?: "compact"|"comfortable"|"large", align?: "left"|"center"|"right", containerWidth?: "mobile"|"medium"|"wide", padding?: "compact"|"standard", showArrows?: boolean, buttons: [{ id, label, subtitle?, href, icon?, style?: "primary"|"secondary"|"outline"|"card"|"link", openInNewTab?: boolean }] }
 - "rich_text": data { html: "<p>...</p>" }`;
 
 const TOOL_BLOCKS_SPEC = `AVAILABLE LIVE BARNABAS WEBSITE TOOL WIDGETS (24):
-- "tool_events": data { source: "calendar"|"registrations", layout: "cards"|"poster"|"list"|"table"|"month", gridCols: "2"|"3"|"4", maxItems: number, showLocation: boolean, showTime: boolean, showSearch: boolean, showTagFilters: boolean, allowViewSwitch: boolean, showWeeklyRhythm: boolean, tagFilter?: string, ctaText: string, viewAllHref?: string }
+- "tool_events": data { source: "calendar"|"registrations", layout: "featured_strip"|"cards"|"poster"|"list"|"table"|"month", gridCols: "2"|"3"|"4", maxItems: number, showLocation: boolean, showTime: boolean, showSearch: boolean, showTagFilters: boolean, allowViewSwitch: boolean, showWeeklyRhythm: boolean, tagFilter?: string, ctaText: string, viewAllHref?: string }
 - "tool_featured_event": data { source: "auto"|"calendar"|"registrations", eventId?: string, eventStyle: "hero"|"card"|"compact", showCountdown: boolean, showLocation: boolean, ctaText: string }
 - "tool_registrations": data { layout: "cards"|"list"|"simplified_list", gridCols: "2"|"3", dateFilter: "future"|"month"|"all", tagFilter?: string, maxItems: number, showSearch: boolean, ctaText: string }
 - "tool_groups": data { layout: "grid"|"list", gridCols: "2"|"3", groupType?: string, maxItems: number, showTags: boolean, showSearch: boolean, showSchedule: boolean }

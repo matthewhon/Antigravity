@@ -46,6 +46,15 @@ import { SocialBrandIcon } from './SocialBrandIcons';
 import { BlockBackgroundLayers } from './BlockBackgroundLayers';
 import { BlockAmbientVideoLayer, BlockPlayableVideoPlayer, BlockVideoModal } from './BlockVideoMedia';
 import { CanvasPhotoDragOverlay } from './ImagePositionEditor';
+import {
+  AccentMinistryCardsView,
+  BentoMosaicView,
+  CommunityPhotoStripView,
+  FlipCarouselView,
+  NumberedPhotoStepsView,
+  PortraitTilesView,
+  type UnifiedCardItem,
+} from './VictoryCardWidgets';
 import type {
   SiteBlock,
   SiteChurchInfo,
@@ -3882,6 +3891,170 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         );
       };
 
+      // 0a. ACCENT MINISTRY CARDS — Colored top border, matching age pill & optional audience filter chips
+      if (layout === 'accent_cards') {
+        const mapped: UnifiedCardItem[] = items.map((item, idx) => ({
+          id: item.id || `min_${idx}`,
+          title: item.name || '',
+          ageGroup: item.ageGroup,
+          schedule: item.schedule,
+          category: item.category,
+          description: item.description,
+          imageUrl: item.imageUrl,
+          imageFocus: item.imageFocus,
+          ctaLabel: item.ctaLabel,
+          ctaHref: item.ctaHref,
+          accentColor: item.accentColor,
+          icon: item.icon,
+        }));
+        return (
+          <div>
+            {header}
+            <AccentMinistryCardsView
+              items={mapped}
+              columnsPref={columnsPref}
+              showImages={showImages}
+              ratioCss={ratioCss}
+              scaledPhotoHeight={scaledPhotoHeight}
+              showFilterChips={Boolean(block.data?.showFilterChips)}
+              filterPrompt={block.data?.filterPrompt}
+              editable={editable}
+              headingStyle={headingStyle}
+              cardStyle={cardStyle}
+              cardMutedColor={cardMutedColor}
+              repositioningKey={repositioningKey}
+              setRepositioningKey={setRepositioningKey}
+              onNavigate={handleLinkClick}
+              onRequestItemPhoto={
+                onRequestImagePicker
+                  ? idx => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)
+                  : undefined
+              }
+              onUpdateItemFocus={
+                onUpdateImageFocus
+                  ? (idx, next) =>
+                      onUpdateImageFocus(
+                        block.id,
+                        { kind: 'item', key: items[idx]?.imageUrl || String(idx), index: idx },
+                        next
+                      )
+                  : undefined
+              }
+            />
+          </div>
+        );
+      }
+
+      // 0b. PORTRAIT PHOTO TILES — 3:4 overlay tiles with circular icon badges + optional wide bottom banner
+      if (layout === 'portrait_tiles') {
+        const mapped: UnifiedCardItem[] = items.map((item, idx) => ({
+          id: item.id || `min_${idx}`,
+          title: item.name || '',
+          eyebrow: item.category,
+          ageGroup: item.ageGroup,
+          schedule: item.schedule,
+          description: item.description,
+          imageUrl: item.imageUrl,
+          imageFocus: item.imageFocus,
+          ctaLabel: item.ctaLabel,
+          ctaHref: item.ctaHref,
+          accentColor: item.accentColor,
+          icon: item.icon,
+        }));
+        return (
+          <div>
+            {header}
+            <PortraitTilesView
+              items={mapped}
+              columnsPref={columnsPref === 'auto' ? '3' : columnsPref}
+              showBannerTile={Boolean(block.data?.showBannerTile)}
+              bannerTitle={block.data?.bannerTitle}
+              bannerSubtitle={block.data?.bannerSubtitle}
+              bannerHref={block.data?.bannerHref || block.data?.viewAllHref}
+              bannerImageUrl={block.data?.bannerImageUrl}
+              bannerImageFocus={block.data?.bannerImageFocus}
+              editable={editable}
+              headingStyle={headingStyle}
+              repositioningKey={repositioningKey}
+              setRepositioningKey={setRepositioningKey}
+              onNavigate={handleLinkClick}
+              onRequestItemPhoto={
+                onRequestImagePicker
+                  ? idx => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)
+                  : undefined
+              }
+              onUpdateItemFocus={
+                onUpdateImageFocus
+                  ? (idx, next) =>
+                      onUpdateImageFocus(
+                        block.id,
+                        { kind: 'item', key: items[idx]?.imageUrl || String(idx), index: idx },
+                        next
+                      )
+                  : undefined
+              }
+              onRequestBannerPhoto={
+                onRequestImagePicker
+                  ? () => onRequestImagePicker(block.id, 'bannerImageUrl')
+                  : undefined
+              }
+              onUpdateBannerFocus={
+                onUpdateBlockData
+                  ? next => onUpdateBlockData(block.id, { bannerImageFocus: next })
+                  : undefined
+              }
+            />
+          </div>
+        );
+      }
+
+      // 0c. FLIP-TILE CAROUSEL — Horizontal snap-scrolling 2:3 portrait flip cards
+      if (layout === 'flip_carousel') {
+        const mapped: UnifiedCardItem[] = items.map((item, idx) => ({
+          id: item.id || `min_${idx}`,
+          title: item.name || '',
+          eyebrow: item.category || item.ageGroup,
+          ageGroup: item.ageGroup,
+          schedule: item.schedule,
+          description: item.description,
+          imageUrl: item.imageUrl,
+          imageFocus: item.imageFocus,
+          ctaLabel: item.ctaLabel || 'Learn More',
+          ctaHref: item.ctaHref,
+          accentColor: item.accentColor,
+          icon: item.icon,
+        }));
+        return (
+          <div>
+            {header}
+            <FlipCarouselView
+              items={mapped}
+              carouselLabel={block.heading || 'Ministries'}
+              editable={editable}
+              headingStyle={headingStyle}
+              repositioningKey={repositioningKey}
+              setRepositioningKey={setRepositioningKey}
+              onNavigate={handleLinkClick}
+              onRequestItemPhoto={
+                onRequestImagePicker
+                  ? idx => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)
+                  : undefined
+              }
+              onUpdateItemFocus={
+                onUpdateImageFocus
+                  ? (idx, next) =>
+                      onUpdateImageFocus(
+                        block.id,
+                        { kind: 'item', key: items[idx]?.imageUrl || String(idx), index: idx },
+                        next
+                      )
+                  : undefined
+              }
+            />
+          </div>
+        );
+      }
+
       // 1. ALTERNATING FEATURE ROWS — Editorial photo + full story rows (zigzag or aligned)
       if (layout === 'alternating_rows') {
         return (
@@ -5929,8 +6102,286 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
       );
     }
 
+    case 'photo_cards': {
+      const layout = String(block.data?.layout || 'bento_mosaic');
+      const columnsPref = String(block.data?.columns || '3');
+      const rawItems: any[] = Array.isArray(block.data?.items) ? block.data.items : [];
+      const mappedItems: UnifiedCardItem[] = rawItems.map((it, idx) => ({
+        id: it.id || `pc_${idx}`,
+        title: it.title || '',
+        eyebrow: it.eyebrow,
+        subtitle: it.subtitle,
+        description: it.description,
+        imageUrl: it.imageUrl,
+        imageFocus: it.imageFocus,
+        ctaLabel: it.ctaLabel,
+        ctaHref: it.ctaHref,
+        openInNewTab: Boolean(it.openInNewTab),
+        accentColor: it.accentColor,
+        icon: it.icon,
+        cardStyle: it.cardStyle,
+      }));
+
+      const sectionHeader = (
+        <div
+          className={`flex flex-col @site-sm/site:flex-row @site-sm/site:items-end justify-between gap-4 ${
+            layout === 'numbered_split' ? 'mb-2' : 'mb-8'
+          }`}
+        >
+          <div className="max-w-2xl">
+            <EditableText
+              editable={editable}
+              value={block.eyebrow}
+              placeholder="EXPLORE"
+              as="p"
+              className="text-xs font-bold uppercase tracking-[0.16em] mb-2"
+              style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)}
+            />
+            <EditableText
+              editable={editable}
+              value={block.heading}
+              placeholder="Take Your Next Step"
+              as="h2"
+              className="text-3xl @site-sm/site:text-4xl font-bold leading-tight"
+              style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'heading', v)}
+            />
+            {(block.subheading || editable) && (
+              <EditableText
+                editable={editable}
+                value={block.subheading}
+                placeholder="Add a short description..."
+                as="p"
+                className="text-base mt-2 leading-relaxed"
+                style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+              />
+            )}
+          </div>
+          {block.data?.viewAllHref && layout !== 'numbered_split' && (
+            <a
+              href={block.data.viewAllHref}
+              onClick={e => handleLinkClick(e, block.data.viewAllHref)}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold shrink-0"
+              style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }}
+            >
+              {block.data.viewAllLabel || 'View all'} <ArrowRight size={15} />
+            </a>
+          )}
+        </div>
+      );
+
+      if (mappedItems.length === 0) {
+        return (
+          <div>
+            {sectionHeader}
+            {editable && (
+              <div
+                className="p-8 rounded-2xl border-2 border-dashed text-center text-sm"
+                style={{
+                  borderColor: 'var(--site-border)',
+                  color: 'var(--site-section-muted, var(--site-muted))',
+                }}
+              >
+                No cards yet. Select this section and click <strong>Add Card</strong> in the right-hand inspector.
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (layout === 'numbered_split') {
+        return (
+          <NumberedPhotoStepsView
+            header={sectionHeader}
+            items={mappedItems}
+            featureImageUrl={block.data?.featureImageUrl}
+            featureImageFocus={block.data?.featureImageFocus}
+            reverseColumns={Boolean(block.data?.reverseColumns)}
+            primaryCta={block.data?.primaryCta}
+            editable={editable}
+            headingStyle={headingStyle}
+            primaryBtnStyle={primaryBtn}
+            mutedColor={cardMutedColor}
+            repositioningKey={repositioningKey}
+            setRepositioningKey={setRepositioningKey}
+            onNavigate={handleLinkClick}
+            onRequestItemPhoto={
+              onRequestImagePicker
+                ? idx => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)
+                : undefined
+            }
+            onUpdateItemFocus={
+              onUpdateImageFocus
+                ? (idx, next) =>
+                    onUpdateImageFocus(
+                      block.id,
+                      { kind: 'item', key: rawItems[idx]?.imageUrl || String(idx), index: idx },
+                      next
+                    )
+                : undefined
+            }
+            onRequestFeaturePhoto={
+              onRequestImagePicker
+                ? () => onRequestImagePicker(block.id, 'featureImageUrl')
+                : undefined
+            }
+            onUpdateFeatureFocus={
+              onUpdateBlockData
+                ? next => onUpdateBlockData(block.id, { featureImageFocus: next })
+                : undefined
+            }
+          />
+        );
+      }
+
+      if (layout === 'portrait_overlay') {
+        return (
+          <div>
+            {sectionHeader}
+            <PortraitTilesView
+              items={mappedItems}
+              columnsPref={columnsPref}
+              showBannerTile={Boolean(block.data?.showBannerTile)}
+              bannerTitle={block.data?.bannerTitle}
+              bannerSubtitle={block.data?.bannerSubtitle}
+              bannerHref={block.data?.bannerHref || block.data?.viewAllHref}
+              bannerImageUrl={block.data?.bannerImageUrl}
+              bannerImageFocus={block.data?.bannerImageFocus}
+              editable={editable}
+              headingStyle={headingStyle}
+              repositioningKey={repositioningKey}
+              setRepositioningKey={setRepositioningKey}
+              onNavigate={handleLinkClick}
+              onRequestItemPhoto={
+                onRequestImagePicker
+                  ? idx => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)
+                  : undefined
+              }
+              onUpdateItemFocus={
+                onUpdateImageFocus
+                  ? (idx, next) =>
+                      onUpdateImageFocus(
+                        block.id,
+                        { kind: 'item', key: rawItems[idx]?.imageUrl || String(idx), index: idx },
+                        next
+                      )
+                  : undefined
+              }
+              onRequestBannerPhoto={
+                onRequestImagePicker
+                  ? () => onRequestImagePicker(block.id, 'bannerImageUrl')
+                  : undefined
+              }
+              onUpdateBannerFocus={
+                onUpdateBlockData
+                  ? next => onUpdateBlockData(block.id, { bannerImageFocus: next })
+                  : undefined
+              }
+            />
+          </div>
+        );
+      }
+
+      if (layout === 'flip_rail') {
+        return (
+          <div>
+            {sectionHeader}
+            <FlipCarouselView
+              items={mappedItems}
+              carouselLabel={block.heading || 'Featured cards'}
+              editable={editable}
+              headingStyle={headingStyle}
+              repositioningKey={repositioningKey}
+              setRepositioningKey={setRepositioningKey}
+              onNavigate={handleLinkClick}
+              onRequestItemPhoto={
+                onRequestImagePicker
+                  ? idx => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)
+                  : undefined
+              }
+              onUpdateItemFocus={
+                onUpdateImageFocus
+                  ? (idx, next) =>
+                      onUpdateImageFocus(
+                        block.id,
+                        { kind: 'item', key: rawItems[idx]?.imageUrl || String(idx), index: idx },
+                        next
+                      )
+                  : undefined
+              }
+            />
+          </div>
+        );
+      }
+
+      if (layout === 'photo_strip') {
+        return (
+          <div>
+            {sectionHeader}
+            <CommunityPhotoStripView
+              items={mappedItems}
+              stripLabel={block.heading || 'Community photos'}
+              editable={editable}
+              repositioningKey={repositioningKey}
+              setRepositioningKey={setRepositioningKey}
+              onNavigate={handleLinkClick}
+              onRequestItemPhoto={
+                onRequestImagePicker
+                  ? idx => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)
+                  : undefined
+              }
+              onUpdateItemFocus={
+                onUpdateImageFocus
+                  ? (idx, next) =>
+                      onUpdateImageFocus(
+                        block.id,
+                        { kind: 'item', key: rawItems[idx]?.imageUrl || String(idx), index: idx },
+                        next
+                      )
+                  : undefined
+              }
+            />
+          </div>
+        );
+      }
+
+      return (
+        <div>
+          {sectionHeader}
+          <BentoMosaicView
+            items={mappedItems}
+            editable={editable}
+            headingStyle={headingStyle}
+            cardStyle={cardStyle}
+            cardMutedColor={cardMutedColor}
+            repositioningKey={repositioningKey}
+            setRepositioningKey={setRepositioningKey}
+            onNavigate={handleLinkClick}
+            onRequestItemPhoto={
+              onRequestImagePicker
+                ? idx => onRequestImagePicker(block.id, `items.${idx}.imageUrl`)
+                : undefined
+            }
+            onUpdateItemFocus={
+              onUpdateImageFocus
+                ? (idx, next) =>
+                    onUpdateImageFocus(
+                      block.id,
+                      { kind: 'item', key: rawItems[idx]?.imageUrl || String(idx), index: idx },
+                      next
+                    )
+                : undefined
+            }
+          />
+        </div>
+      );
+    }
+
     case 'next_steps': {
       const steps: any[] = Array.isArray(block.data?.steps) ? block.data.steps : [];
+      const stepsLayout = String(block.data?.layout || 'cards');
       const isRowStyle = cv === 'hairline_editorial' || cv === 'swiss_rules';
       const canInlineEditStep = Boolean(editable && onUpdateBlockData);
       const commitStepField = (idx: number, field: 'title' | 'description', value: string) => {
@@ -5938,6 +6389,108 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
         const nextSteps = steps.map((item, i) => (i === idx ? { ...item, [field]: value } : item));
         onUpdateBlockData(block.id, { steps: nextSteps });
       };
+
+      const stepsHeader = (
+        <div className={stepsLayout === 'numbered_split' ? 'mb-2' : 'mb-8'}>
+          <EditableText editable={editable} value={block.eyebrow} placeholder="GET INVOLVED" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
+          <EditableText editable={editable} value={block.heading} placeholder="Find Your Next Step" as="h2" className="text-3xl @site-sm/site:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
+          {block.subheading && (
+            <EditableText
+              editable={editable}
+              value={block.subheading}
+              placeholder="Subheading..."
+              as="p"
+              className="mt-2 max-w-2xl text-sm @site-sm/site:text-base"
+              style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
+              onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
+            />
+          )}
+        </div>
+      );
+
+      if (steps.length > 0 && (stepsLayout === 'bento_mosaic' || stepsLayout === 'numbered_split')) {
+        const mappedSteps: UnifiedCardItem[] = steps.map((st, idx) => ({
+          id: st.id || `st_${idx}`,
+          title: st.title || '',
+          subtitle: st.description || '',
+          description: st.description || '',
+          imageUrl: st.imageUrl,
+          imageFocus: st.imageFocus,
+          ctaLabel: st.ctaLabel,
+          ctaHref: st.ctaHref,
+          openInNewTab: Boolean(st.openInNewTab),
+          accentColor: st.accentColor,
+          cardStyle: st.cardStyle,
+        }));
+
+        const updateStepFocus = onUpdateBlockData
+          ? (idx: number, nextFocus: SiteImageFocus) => {
+              const nextSteps = steps.map((item, i) =>
+                i === idx ? { ...item, imageFocus: nextFocus } : item
+              );
+              onUpdateBlockData(block.id, { steps: nextSteps });
+            }
+          : undefined;
+
+        if (stepsLayout === 'numbered_split') {
+          return (
+            <NumberedPhotoStepsView
+              header={stepsHeader}
+              items={mappedSteps}
+              featureImageUrl={block.data?.featureImageUrl}
+              featureImageFocus={block.data?.featureImageFocus}
+              reverseColumns={Boolean(block.data?.reverseColumns)}
+              primaryCta={block.data?.primaryCta}
+              editable={editable}
+              headingStyle={headingStyle}
+              primaryBtnStyle={primaryBtn}
+              mutedColor={cardMutedColor}
+              repositioningKey={repositioningKey}
+              setRepositioningKey={setRepositioningKey}
+              onNavigate={handleLinkClick}
+              onRequestItemPhoto={
+                onRequestImagePicker
+                  ? idx => onRequestImagePicker(block.id, `steps.${idx}.imageUrl`)
+                  : undefined
+              }
+              onUpdateItemFocus={updateStepFocus}
+              onRequestFeaturePhoto={
+                onRequestImagePicker
+                  ? () => onRequestImagePicker(block.id, 'featureImageUrl')
+                  : undefined
+              }
+              onUpdateFeatureFocus={
+                onUpdateBlockData
+                  ? next => onUpdateBlockData(block.id, { featureImageFocus: next })
+                  : undefined
+              }
+            />
+          );
+        }
+
+        return (
+          <div>
+            {stepsHeader}
+            <BentoMosaicView
+              items={mappedSteps}
+              editable={editable}
+              headingStyle={headingStyle}
+              cardStyle={cardStyle}
+              cardMutedColor={cardMutedColor}
+              repositioningKey={repositioningKey}
+              setRepositioningKey={setRepositioningKey}
+              onNavigate={handleLinkClick}
+              onRequestItemPhoto={
+                onRequestImagePicker
+                  ? idx => onRequestImagePicker(block.id, `steps.${idx}.imageUrl`)
+                  : undefined
+              }
+              onUpdateItemFocus={updateStepFocus}
+            />
+          </div>
+        );
+      }
+
       const gridColsClass =
         steps.length === 1
           ? 'max-w-md'
@@ -5948,21 +6501,7 @@ export const SiteBlockRenderer: React.FC<SiteBlockRendererProps> = ({
           : 'grid @site-md/site:grid-cols-3 gap-6';
       return (
         <div>
-          <div className="mb-8">
-            <EditableText editable={editable} value={block.eyebrow} placeholder="GET INVOLVED" as="p" className="text-xs font-bold uppercase tracking-[0.16em] mb-2" style={{ color: 'var(--site-section-eyebrow, var(--site-primary))' }} onCommit={v => onInlineTextChange?.(block.id, 'eyebrow', v)} />
-            <EditableText editable={editable} value={block.heading} placeholder="Find Your Next Step" as="h2" className="text-3xl @site-sm/site:text-4xl font-bold" style={{ ...headingStyle, color: 'var(--site-section-fg, inherit)' }} onCommit={v => onInlineTextChange?.(block.id, 'heading', v)} />
-            {block.subheading && (
-              <EditableText
-                editable={editable}
-                value={block.subheading}
-                placeholder="Subheading..."
-                as="p"
-                className="mt-2 max-w-2xl text-sm @site-sm/site:text-base"
-                style={{ color: 'var(--site-section-muted, var(--site-muted))' }}
-                onCommit={v => onInlineTextChange?.(block.id, 'subheading', v)}
-              />
-            )}
-          </div>
+          {stepsHeader}
           {steps.length === 0 ? (
             editable ? (
               <div

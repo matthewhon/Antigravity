@@ -22,6 +22,7 @@ import {
   normalizeHistoryTimelineData,
   normalizeMinistriesGridData,
   normalizeNextStepsBlockData,
+  normalizePhotoCardsBlockData,
   normalizeServiceTimesMapData,
   normalizeSiteCustomCode,
   normalizeSocialLinksBlockData,
@@ -34,6 +35,9 @@ import {
   sanitizeSocialLinks,
   slugifyYoutubePlaylist,
   VALID_HISTORY_TIMELINE_LAYOUTS,
+  VALID_MINISTRIES_LIST_LAYOUTS,
+  VALID_NEXT_STEPS_LAYOUTS,
+  VALID_PHOTO_CARDS_LAYOUTS,
   VALID_SOCIAL_LINKS_LAYOUTS,
   VALID_STAFF_GRID_LAYOUTS,
   validateExternalCrawlUrl,
@@ -748,7 +752,7 @@ assert.deepEqual(framedBlocks[1].data.backgroundFocus, { x: 0, y: 100, zoom: 1 }
 assert.deepEqual(framedBlocks[1].data.items[0].imageFocus, { x: 48, y: 12, zoom: 1.5 });
 
 // 14. Ministries / Item Showcase Multi-Layout Normalization & Sanitization
-assert.equal(MINISTRIES_LIST_LAYOUTS.length, 7);
+assert.equal(MINISTRIES_LIST_LAYOUTS.length, 10);
 for (const layoutId of [
   'theme_auto',
   'alternating_rows',
@@ -757,6 +761,9 @@ for (const layoutId of [
   'horizontal_cards',
   'editorial_list',
   'tabbed_showcase',
+  'accent_cards',
+  'portrait_tiles',
+  'flip_carousel',
 ]) {
   const norm = normalizeMinistriesGridData({
     layout: layoutId,
@@ -1800,5 +1807,155 @@ assert.equal(
   }).length,
   32
 );
+
+// 27. Victory-Inspired Ministries Layouts (accent_cards, portrait_tiles, flip_carousel) & Metadata
+assert.equal(VALID_MINISTRIES_LIST_LAYOUTS.has('accent_cards'), true);
+assert.equal(VALID_MINISTRIES_LIST_LAYOUTS.has('portrait_tiles'), true);
+assert.equal(VALID_MINISTRIES_LIST_LAYOUTS.has('flip_carousel'), true);
+
+const normalizedAccentMin = normalizeMinistriesGridData({
+  layout: 'accent_cards',
+  columns: '2',
+  showFilterChips: true,
+  filterPrompt: 'Who are you looking for a place for?',
+  showBannerTile: true,
+  bannerTitle: 'All Ministries',
+  bannerSubtitle: 'Every age and stage',
+  bannerHref: '/ministries',
+  bannerImageUrl: 'https://example.com/banner.jpg',
+  bannerImageFocus: { x: 40, y: 20, zoom: 1.2 },
+  items: [
+    {
+      id: 'm1',
+      name: 'Victory Kids',
+      ageGroup: '6 weeks – 5th Grade',
+      category: 'Kids',
+      icon: 'crown',
+      accentColor: '#f97316',
+      description: 'Safe, fun Bible classes every Sunday.',
+      imageUrl: 'https://example.com/kids.jpg',
+      ctaLabel: 'Learn More',
+      ctaHref: '/ministries/kids',
+    },
+    {
+      id: 'm2',
+      name: 'Invalid Styling Guard',
+      icon: 'not_an_icon',
+      accentColor: 'javascript:alert(1)',
+      description: 'Sanitizes invalid icon and accent.',
+      imageUrl: 'javascript:alert(1)',
+      ctaHref: 'javascript:alert(1)',
+    },
+  ],
+});
+assert.equal(normalizedAccentMin.layout, 'accent_cards');
+assert.equal(normalizedAccentMin.showFilterChips, true);
+assert.equal(normalizedAccentMin.filterPrompt, 'Who are you looking for a place for?');
+assert.equal(normalizedAccentMin.showBannerTile, true);
+assert.equal(normalizedAccentMin.bannerImageUrl, 'https://example.com/banner.jpg');
+assert.deepEqual(normalizedAccentMin.bannerImageFocus, { x: 40, y: 20, zoom: 1.2 });
+assert.equal(normalizedAccentMin.items[0].accentColor, '#F97316');
+assert.equal(normalizedAccentMin.items[0].icon, 'crown');
+assert.equal(normalizedAccentMin.items[0].category, 'Kids');
+assert.equal(normalizedAccentMin.items[1].accentColor, undefined);
+assert.equal(normalizedAccentMin.items[1].icon, undefined);
+assert.equal(normalizedAccentMin.items[1].imageUrl, undefined);
+assert.equal(normalizedAccentMin.items[1].ctaHref, undefined);
+
+// 28. Standalone Image Cards & Bento (`photo_cards`) Block Sanitization
+assert.equal(isValidBlockType('photo_cards'), true);
+assert.equal(VALID_PHOTO_CARDS_LAYOUTS.has('bento_mosaic'), true);
+assert.equal(VALID_PHOTO_CARDS_LAYOUTS.has('portrait_overlay'), true);
+assert.equal(VALID_PHOTO_CARDS_LAYOUTS.has('flip_rail'), true);
+assert.equal(VALID_PHOTO_CARDS_LAYOUTS.has('numbered_split'), true);
+assert.equal(VALID_PHOTO_CARDS_LAYOUTS.has('photo_strip'), true);
+
+const normalizedPhotoCards = normalizePhotoCardsBlockData({
+  layout: 'bento_mosaic',
+  columns: '3',
+  featureImageUrl: 'https://example.com/sunday.jpg',
+  featureImageFocus: { x: 60, y: 30, zoom: 1.15 },
+  primaryCta: { label: 'Plan Your Visit', href: '/visit' },
+  items: [
+    {
+      id: 'pc1',
+      title: 'Get Baptized',
+      subtitle: 'Take your next step of faith.',
+      imageUrl: 'https://example.com/baptism.jpg',
+      imageFocus: { x: 50, y: 40, zoom: 1.1 },
+      ctaLabel: 'I’m Ready',
+      ctaHref: '/baptism',
+      cardStyle: 'tall_photo',
+      accentColor: '#dc2626',
+      icon: 'sparkles',
+    },
+    {
+      id: 'pc2',
+      title: 'Bad Style Fallback',
+      cardStyle: 'invalid_style',
+      accentColor: 'red',
+      ctaHref: 'javascript:evil()',
+    },
+  ],
+});
+assert.equal(normalizedPhotoCards.layout, 'bento_mosaic');
+assert.equal(normalizedPhotoCards.featureImageUrl, 'https://example.com/sunday.jpg');
+assert.equal(normalizedPhotoCards.items[0].cardStyle, 'tall_photo');
+assert.equal(normalizedPhotoCards.items[0].accentColor, '#DC2626');
+assert.equal(normalizedPhotoCards.items[0].icon, 'sparkles');
+assert.equal(normalizedPhotoCards.items[1].cardStyle, 'auto');
+assert.equal(normalizedPhotoCards.items[1].accentColor, undefined);
+assert.equal(normalizedPhotoCards.items[1].ctaHref, undefined);
+
+const sanitizedPhotoCardsBlocks = sanitizeSiteBlocks([
+  {
+    id: 'cards_1',
+    type: 'photo_cards',
+    visible: true,
+    heading: 'Take Your Next Step',
+    data: {
+      layout: 'numbered_split',
+      reverseColumns: true,
+      featureImageUrl: 'https://example.com/family.jpg',
+      items: [{ id: 'c1', title: 'Pull in and park', description: 'Friendly greeters await.' }],
+    },
+  },
+]);
+assert.equal(sanitizedPhotoCardsBlocks.length, 1);
+assert.equal(sanitizedPhotoCardsBlocks[0].type, 'photo_cards');
+assert.equal(sanitizedPhotoCardsBlocks[0].data.layout, 'numbered_split');
+assert.equal(sanitizedPhotoCardsBlocks[0].data.reverseColumns, true);
+
+// 29. Next Steps Upgraded Layouts (`bento_mosaic`, `numbered_split`) & Per-Step Photos
+assert.equal(VALID_NEXT_STEPS_LAYOUTS.has('cards'), true);
+assert.equal(VALID_NEXT_STEPS_LAYOUTS.has('bento_mosaic'), true);
+assert.equal(VALID_NEXT_STEPS_LAYOUTS.has('numbered_split'), true);
+
+const normalizedNextStepsBento = normalizeNextStepsBlockData({
+  layout: 'numbered_split',
+  reverseColumns: true,
+  featureImageUrl: 'https://example.com/sidewalk.jpg',
+  primaryCta: { label: 'Plan Your Visit', href: '/visit' },
+  steps: [
+    {
+      id: 's1',
+      stepNumber: '01',
+      title: 'Pull in and park',
+      description: 'Guest parking right near the main entrance.',
+      ctaLabel: 'Directions',
+      ctaHref: '/visit',
+      imageUrl: 'https://example.com/parking.jpg',
+      imageFocus: { x: 50, y: 35 },
+      cardStyle: 'tall_photo',
+      accentColor: '#0d9488',
+    },
+  ],
+});
+assert.equal(normalizedNextStepsBento.layout, 'numbered_split');
+assert.equal(normalizedNextStepsBento.featureImageUrl, 'https://example.com/sidewalk.jpg');
+assert.equal(normalizedNextStepsBento.steps[0].imageUrl, 'https://example.com/parking.jpg');
+assert.equal(normalizedNextStepsBento.steps[0].accentColor, '#0D9488');
+assert.equal(normalizedNextStepsBento.steps[0].cardStyle, 'tall_photo');
+assert.equal(getSectionVerticalRailLabel({ type: 'photo_cards' }), 'EXPLORE');
 
 console.log('✓ All siteValidation tests passed!');

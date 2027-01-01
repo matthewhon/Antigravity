@@ -14,12 +14,14 @@ import type {
   FooterSocialPlacement,
   FooterSocialStyle,
   GivingImpactItem,
+  PhotoCardStyle,
   PledgeCampaignCustomButton,
   PledgeCampaignGraphicStyle,
   PledgeCampaignProgressBasis,
   PledgeCampaignViewMode,
   SiteAddress,
   SiteAnnouncementBar,
+  SiteBadgeIconKey,
   SiteBlock,
   SiteBlockType,
   SiteButtonLinkItem,
@@ -2014,6 +2016,7 @@ export function resolveFooterSocialConfig(
 const DEFAULT_VERTICAL_RAIL_LABELS: Partial<Record<SiteBlockType, string>> = {
   service_times_map: 'SERVICE TIMES',
   ministries_grid: 'CHURCH LIFE',
+  photo_cards: 'EXPLORE',
   staff_grid: 'OUR TEAM',
   history_timeline: 'OUR HISTORY',
   social_links: 'GET CONNECTED',
@@ -2060,4 +2063,153 @@ export function getSectionVerticalRailLabel(
   const custom = typeof block.eyebrow === 'string' ? block.eyebrow.trim() : '';
   if (custom) return custom.slice(0, 32).toUpperCase();
   return DEFAULT_VERTICAL_RAIL_LABELS[block.type] || 'CHURCH LIFE';
+}
+
+export interface SiteBadgeIconDef {
+  key: SiteBadgeIconKey;
+  label: string;
+  svgInner: string;
+}
+
+/**
+ * Curated minimal 24x24 stroke icons for Ministry / Photo Card circular icon badges.
+ * Shared verbatim between Website Studio React components and `church-sites` SSR HTML.
+ */
+export const SITE_BADGE_ICONS: SiteBadgeIconDef[] = [
+  {
+    key: 'baby',
+    label: 'Nursery',
+    svgInner:
+      '<circle cx="12" cy="12" r="9"/><path d="M9 12h.01M15 12h.01"/><path d="M9.5 15.5a3.5 3.5 0 0 0 5 0"/><path d="M12 3c1 1.5 1 3-1 3.5"/>',
+  },
+  {
+    key: 'crown',
+    label: 'Kids / Crown',
+    svgInner:
+      '<path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4z"/><path d="M4 21h16"/>',
+  },
+  {
+    key: 'zap',
+    label: 'Teens / Energy',
+    svgInner: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  },
+  {
+    key: 'send',
+    label: 'Young Adults',
+    svgInner: '<path d="M22 2 11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+  },
+  {
+    key: 'users',
+    label: 'Community',
+    svgInner:
+      '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  },
+  {
+    key: 'heart',
+    label: 'Care / Serve',
+    svgInner:
+      '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  },
+  {
+    key: 'music',
+    label: 'Worship',
+    svgInner:
+      '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  },
+  {
+    key: 'book',
+    label: 'Bible / Study',
+    svgInner:
+      '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  },
+  {
+    key: 'compass',
+    label: 'Next Steps',
+    svgInner:
+      '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+  },
+  {
+    key: 'sparkles',
+    label: 'Seniors / Legacy',
+    svgInner:
+      '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+  },
+  {
+    key: 'star',
+    label: 'Highlight',
+    svgInner:
+      '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  },
+  {
+    key: 'globe',
+    label: 'Outreach',
+    svgInner:
+      '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  },
+];
+
+export const SITE_BADGE_ICON_MAP: Record<SiteBadgeIconKey, SiteBadgeIconDef> = Object.fromEntries(
+  SITE_BADGE_ICONS.map(def => [def.key, def])
+) as Record<SiteBadgeIconKey, SiteBadgeIconDef>;
+
+export const VALID_SITE_BADGE_ICONS = new Set<SiteBadgeIconKey>(
+  SITE_BADGE_ICONS.map(def => def.key)
+);
+
+export const DEFAULT_MINISTRY_ACCENT_PALETTE = [
+  '#38BDF8', // Sky (Nursery)
+  '#F97316', // Warm Orange (Kids)
+  '#DC2626', // Crimson (Teens)
+  '#0D9488', // Teal (Young Adults)
+  '#4F46E5', // Indigo (Adults)
+  '#CA8A04', // Gold (Seniors)
+  '#EC4899', // Rose (Women/Care)
+  '#059669', // Emerald (Outreach)
+] as const;
+
+export function sanitizeHexAccentColor(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const [, r, g, b] = trimmed;
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return undefined;
+}
+
+export function resolveItemAccentColor(accentColor: unknown, index: number): string {
+  const clean = sanitizeHexAccentColor(accentColor);
+  if (clean) return clean;
+  return DEFAULT_MINISTRY_ACCENT_PALETTE[index % DEFAULT_MINISTRY_ACCENT_PALETTE.length];
+}
+
+/**
+ * Resolves the Victory-style asymmetric 2-column Bento Mosaic card treatment.
+ * Auto-pattern creates balanced 4-row blocks for 6 items (and balanced 2-row blocks for 3 items):
+ *   0: tall_photo (Col 1, span 2)
+ *   1: tinted_card (Col 2, row 1 — warm brand lead card)
+ *   2: short_photo (Col 2, row 2)
+ *   3: clean_card  (Col 1, row 3)
+ *   4: tall_photo  (Col 2, span 2)
+ *   5: clean_card  (Col 1, row 4)
+ */
+export function resolvePhotoCardBentoStyle(
+  cardStyle: PhotoCardStyle | string | undefined,
+  index: number,
+  hasImage: boolean
+): 'tall_photo' | 'short_photo' | 'tinted_card' | 'clean_card' {
+  if (
+    cardStyle === 'tall_photo' ||
+    cardStyle === 'short_photo' ||
+    cardStyle === 'tinted_card' ||
+    cardStyle === 'clean_card'
+  ) {
+    return cardStyle;
+  }
+  const slot = index % 6;
+  if (slot === 0 || slot === 4) return hasImage ? 'tall_photo' : slot === 0 ? 'tinted_card' : 'clean_card';
+  if (slot === 1) return 'tinted_card';
+  if (slot === 2) return hasImage ? 'short_photo' : 'clean_card';
+  return 'clean_card';
 }

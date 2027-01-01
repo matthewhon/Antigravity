@@ -8,11 +8,13 @@ import {
   normalizeImageFocus,
   resolveFooterSocialConfig,
   sanitizeHeroPills,
+  sanitizeHexAccentColor,
   sanitizePledgeActionHref,
   sanitizePledgeCustomButtons,
   sanitizeSectionCtaDraft,
   sanitizeSectionCtaHref,
   SOCIAL_PLATFORM_CATALOG,
+  VALID_SITE_BADGE_ICONS,
 } from './siteToolHelpers';
 import type {
   ExtractedCustomEmbed,
@@ -26,9 +28,13 @@ import type {
   MinistriesGridColumns,
   MinistriesImageRatio,
   MinistriesListLayout,
+  NextStepsLayout,
+  PhotoCardsLayout,
+  PhotoCardStyle,
   ServiceTimesMapLayout,
   SiteAddress,
   SiteAnnouncementBar,
+  SiteBadgeIconKey,
   SiteBlock,
   SiteBlockType,
   SiteChurchInfo,
@@ -37,6 +43,7 @@ import type {
   SiteFooterSocialConfig,
   SiteHeaderTopBar,
   SiteImageFocus,
+  SitePhotoCardItem,
   SiteServiceTime,
   SiteSocialLinks,
   SiteThemeId,
@@ -80,6 +87,7 @@ const VALID_BLOCK_TYPES = new Set<SiteBlockType>([
   'split_feature',
   'service_times_map',
   'ministries_grid',
+  'photo_cards',
   'staff_grid',
   'history_timeline',
   'social_links',
@@ -1078,6 +1086,31 @@ export const VALID_MINISTRIES_LIST_LAYOUTS = new Set<MinistriesListLayout>([
   'horizontal_cards',
   'editorial_list',
   'tabbed_showcase',
+  'accent_cards',
+  'portrait_tiles',
+  'flip_carousel',
+]);
+
+export const VALID_PHOTO_CARDS_LAYOUTS = new Set<PhotoCardsLayout>([
+  'bento_mosaic',
+  'portrait_overlay',
+  'flip_rail',
+  'numbered_split',
+  'photo_strip',
+]);
+
+export const VALID_PHOTO_CARD_STYLES = new Set<PhotoCardStyle>([
+  'auto',
+  'tall_photo',
+  'short_photo',
+  'tinted_card',
+  'clean_card',
+]);
+
+export const VALID_NEXT_STEPS_LAYOUTS = new Set<NextStepsLayout>([
+  'cards',
+  'bento_mosaic',
+  'numbered_split',
 ]);
 
 function sanitizeSafeActionHref(raw: any): string | undefined {
@@ -1086,6 +1119,18 @@ function sanitizeSafeActionHref(raw: any): string | undefined {
   if (!trimmed) return undefined;
   if (/^(https?:\/\/|\/|#|mailto:|tel:)/i.test(trimmed)) return trimmed;
   return undefined;
+}
+
+function sanitizeSafeImageUrl(raw: any): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed.slice(0, 1000) : undefined;
+}
+
+function sanitizeBadgeIconKey(raw: any): SiteBadgeIconKey | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const key = raw.trim() as SiteBadgeIconKey;
+  return VALID_SITE_BADGE_ICONS.has(key) ? key : undefined;
 }
 
 export function normalizeMinistriesGridData(raw: any): Record<string, any> {
@@ -1108,14 +1153,17 @@ export function normalizeMinistriesGridData(raw: any): Record<string, any> {
     .filter((it: any) => it && typeof it === 'object')
     .slice(0, 30)
     .map((it: any, idx: number) => {
-      const cleanImg =
-        typeof it.imageUrl === 'string' && /^https?:\/\//i.test(it.imageUrl.trim())
-          ? it.imageUrl.trim().slice(0, 1000)
-          : undefined;
+      const cleanImg = sanitizeSafeImageUrl(it.imageUrl);
       const cleanCtaHref = sanitizeSafeActionHref(it.ctaHref);
       const cleanCtaLabel =
         typeof it.ctaLabel === 'string' && it.ctaLabel.trim()
           ? it.ctaLabel.trim().slice(0, 60)
+          : undefined;
+      const cleanAccent = sanitizeHexAccentColor(it.accentColor);
+      const cleanIcon = sanitizeBadgeIconKey(it.icon);
+      const cleanCategory =
+        typeof it.category === 'string' && it.category.trim()
+          ? it.category.trim().slice(0, 40)
           : undefined;
       return {
         id: typeof it.id === 'string' && it.id.trim() ? it.id.trim().slice(0, 64) : `item_${idx + 1}`,
@@ -1133,8 +1181,14 @@ export function normalizeMinistriesGridData(raw: any): Record<string, any> {
           : {}),
         ...(cleanCtaLabel ? { ctaLabel: cleanCtaLabel } : {}),
         ...(cleanCtaHref ? { ctaHref: cleanCtaHref } : {}),
+        ...(cleanAccent ? { accentColor: cleanAccent } : {}),
+        ...(cleanIcon ? { icon: cleanIcon } : {}),
+        ...(cleanCategory ? { category: cleanCategory } : {}),
       };
     });
+
+  const cleanBannerImg = sanitizeSafeImageUrl(obj.bannerImageUrl);
+  const cleanBannerHref = sanitizeSafeActionHref(obj.bannerHref);
 
   const next: Record<string, any> = {
     ...obj,
@@ -1143,10 +1197,134 @@ export function normalizeMinistriesGridData(raw: any): Record<string, any> {
     showImages: obj.showImages !== false,
     imageRatio,
     alternateSides: obj.alternateSides !== false,
+    showFilterChips: Boolean(obj.showFilterChips),
+    ...(typeof obj.filterPrompt === 'string' && obj.filterPrompt.trim()
+      ? { filterPrompt: obj.filterPrompt.trim().slice(0, 120) }
+      : {}),
+    showBannerTile: Boolean(obj.showBannerTile),
+    ...(typeof obj.bannerTitle === 'string' && obj.bannerTitle.trim()
+      ? { bannerTitle: obj.bannerTitle.trim().slice(0, 120) }
+      : {}),
+    ...(typeof obj.bannerSubtitle === 'string' && obj.bannerSubtitle.trim()
+      ? { bannerSubtitle: obj.bannerSubtitle.trim().slice(0, 200) }
+      : {}),
+    ...(cleanBannerHref ? { bannerHref: cleanBannerHref } : {}),
+    ...(cleanBannerImg ? { bannerImageUrl: cleanBannerImg } : {}),
+    ...(obj.bannerImageFocus && typeof obj.bannerImageFocus === 'object'
+      ? { bannerImageFocus: normalizeImageFocus(obj.bannerImageFocus) }
+      : {}),
     items,
   };
   if (viewAllHref) next.viewAllHref = viewAllHref;
   else delete next.viewAllHref;
+  if (!cleanBannerHref) delete next.bannerHref;
+  if (!cleanBannerImg) delete next.bannerImageUrl;
+  return next;
+}
+
+export function normalizePhotoCardsBlockData(raw: any): Record<string, any> {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const layout: PhotoCardsLayout = VALID_PHOTO_CARDS_LAYOUTS.has(obj.layout)
+    ? obj.layout
+    : 'bento_mosaic';
+  const columns: MinistriesGridColumns =
+    obj.columns === '2' || obj.columns === '3' || obj.columns === '4' || obj.columns === 'auto'
+      ? obj.columns
+      : '3';
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  const items: SitePhotoCardItem[] = rawItems
+    .filter((it: any) => it && typeof it === 'object')
+    .slice(0, 24)
+    .map((it: any, idx: number): SitePhotoCardItem => {
+      const cleanImg = sanitizeSafeImageUrl(it.imageUrl);
+      const cleanCtaHref = sanitizeSectionCtaHref(it.ctaHref);
+      const cleanCtaLabel =
+        typeof it.ctaLabel === 'string' && it.ctaLabel.trim()
+          ? it.ctaLabel.trim().slice(0, 60)
+          : undefined;
+      const cleanAccent = sanitizeHexAccentColor(it.accentColor);
+      const cleanIcon = sanitizeBadgeIconKey(it.icon);
+      const cardStyle: PhotoCardStyle = VALID_PHOTO_CARD_STYLES.has(it.cardStyle)
+        ? it.cardStyle
+        : 'auto';
+      const openInNewTab =
+        typeof it.openInNewTab === 'boolean'
+          ? it.openInNewTab
+          : Boolean(cleanCtaHref && /^https?:\/\//i.test(cleanCtaHref));
+      return {
+        id:
+          typeof it.id === 'string' && it.id.trim()
+            ? it.id.trim().slice(0, 64)
+            : `card_${idx + 1}`,
+        title: typeof it.title === 'string' ? it.title.slice(0, 140) : '',
+        ...(typeof it.eyebrow === 'string' && it.eyebrow.trim()
+          ? { eyebrow: it.eyebrow.trim().slice(0, 60) }
+          : {}),
+        ...(typeof it.subtitle === 'string' && it.subtitle.trim()
+          ? { subtitle: it.subtitle.trim().slice(0, 220) }
+          : {}),
+        ...(typeof it.description === 'string' && it.description.trim()
+          ? { description: it.description.trim().slice(0, 800) }
+          : {}),
+        ...(cleanImg ? { imageUrl: cleanImg } : {}),
+        ...(it.imageFocus && typeof it.imageFocus === 'object'
+          ? { imageFocus: normalizeImageFocus(it.imageFocus) }
+          : {}),
+        ...(cleanCtaLabel ? { ctaLabel: cleanCtaLabel } : {}),
+        ...(cleanCtaHref ? { ctaHref: cleanCtaHref } : {}),
+        ...(openInNewTab ? { openInNewTab: true } : {}),
+        ...(cleanAccent ? { accentColor: cleanAccent } : {}),
+        ...(cleanIcon ? { icon: cleanIcon } : {}),
+        cardStyle,
+      };
+    });
+
+  const cleanFeatureImg = sanitizeSafeImageUrl(obj.featureImageUrl);
+  const cleanBannerImg = sanitizeSafeImageUrl(obj.bannerImageUrl);
+  const cleanBannerHref = sanitizeSafeActionHref(obj.bannerHref);
+  const cleanViewAllHref = sanitizeSafeActionHref(obj.viewAllHref);
+  const primaryCta =
+    obj.primaryCta && typeof obj.primaryCta === 'object'
+      ? {
+          label: typeof obj.primaryCta.label === 'string' ? obj.primaryCta.label.trim().slice(0, 60) : '',
+          href: sanitizeSectionCtaHref(obj.primaryCta.href),
+          openInNewTab: Boolean(obj.primaryCta.openInNewTab),
+        }
+      : undefined;
+
+  const next: Record<string, any> = {
+    ...obj,
+    layout,
+    columns,
+    reverseColumns: Boolean(obj.reverseColumns),
+    showBannerTile: Boolean(obj.showBannerTile),
+    ...(typeof obj.bannerTitle === 'string' && obj.bannerTitle.trim()
+      ? { bannerTitle: obj.bannerTitle.trim().slice(0, 120) }
+      : {}),
+    ...(typeof obj.bannerSubtitle === 'string' && obj.bannerSubtitle.trim()
+      ? { bannerSubtitle: obj.bannerSubtitle.trim().slice(0, 200) }
+      : {}),
+    ...(cleanBannerHref ? { bannerHref: cleanBannerHref } : {}),
+    ...(cleanBannerImg ? { bannerImageUrl: cleanBannerImg } : {}),
+    ...(obj.bannerImageFocus && typeof obj.bannerImageFocus === 'object'
+      ? { bannerImageFocus: normalizeImageFocus(obj.bannerImageFocus) }
+      : {}),
+    ...(cleanFeatureImg ? { featureImageUrl: cleanFeatureImg } : {}),
+    ...(obj.featureImageFocus && typeof obj.featureImageFocus === 'object'
+      ? { featureImageFocus: normalizeImageFocus(obj.featureImageFocus) }
+      : {}),
+    ...(primaryCta && (primaryCta.label || primaryCta.href) ? { primaryCta } : {}),
+    ...(cleanViewAllHref ? { viewAllHref: cleanViewAllHref } : {}),
+    ...(typeof obj.viewAllLabel === 'string' && obj.viewAllLabel.trim()
+      ? { viewAllLabel: obj.viewAllLabel.trim().slice(0, 60) }
+      : {}),
+    items,
+  };
+  if (!cleanFeatureImg) delete next.featureImageUrl;
+  if (!cleanBannerImg) delete next.bannerImageUrl;
+  if (!cleanBannerHref) delete next.bannerHref;
+  if (!cleanViewAllHref) delete next.viewAllHref;
+  if (!primaryCta || (!primaryCta.label && !primaryCta.href)) delete next.primaryCta;
   return next;
 }
 
@@ -1394,6 +1572,7 @@ export function normalizeSocialLinksBlockData(raw: any): Record<string, any> {
 
 export function normalizeNextStepsBlockData(raw: any): Record<string, any> {
   const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const layout: NextStepsLayout = VALID_NEXT_STEPS_LAYOUTS.has(obj.layout) ? obj.layout : 'cards';
   const rawSteps = Array.isArray(obj.steps) ? obj.steps : [];
   const steps = rawSteps
     .filter((st: any) => st && typeof st === 'object')
@@ -1413,6 +1592,11 @@ export function normalizeNextStepsBlockData(raw: any): Record<string, any> {
       const ctaHref = sanitizeSectionCtaHref(st.ctaHref);
       const openInNewTab =
         typeof st.openInNewTab === 'boolean' ? st.openInNewTab : /^https?:\/\//i.test(ctaHref);
+      const cleanImg = sanitizeSafeImageUrl(st.imageUrl);
+      const cleanAccent = sanitizeHexAccentColor(st.accentColor);
+      const cardStyle: PhotoCardStyle | undefined = VALID_PHOTO_CARD_STYLES.has(st.cardStyle)
+        ? st.cardStyle
+        : undefined;
       return {
         id,
         stepNumber,
@@ -1421,13 +1605,39 @@ export function normalizeNextStepsBlockData(raw: any): Record<string, any> {
         ctaLabel,
         ctaHref,
         ...(openInNewTab ? { openInNewTab: true } : {}),
+        ...(cleanImg ? { imageUrl: cleanImg } : {}),
+        ...(st.imageFocus && typeof st.imageFocus === 'object'
+          ? { imageFocus: normalizeImageFocus(st.imageFocus) }
+          : {}),
+        ...(cardStyle ? { cardStyle } : {}),
+        ...(cleanAccent ? { accentColor: cleanAccent } : {}),
       };
     });
 
-  return {
+  const cleanFeatureImg = sanitizeSafeImageUrl(obj.featureImageUrl);
+  const primaryCta =
+    obj.primaryCta && typeof obj.primaryCta === 'object'
+      ? {
+          label: typeof obj.primaryCta.label === 'string' ? obj.primaryCta.label.trim().slice(0, 60) : '',
+          href: sanitizeSectionCtaHref(obj.primaryCta.href),
+          openInNewTab: Boolean(obj.primaryCta.openInNewTab),
+        }
+      : undefined;
+
+  const next: Record<string, any> = {
     ...obj,
+    layout,
+    reverseColumns: Boolean(obj.reverseColumns),
+    ...(cleanFeatureImg ? { featureImageUrl: cleanFeatureImg } : {}),
+    ...(obj.featureImageFocus && typeof obj.featureImageFocus === 'object'
+      ? { featureImageFocus: normalizeImageFocus(obj.featureImageFocus) }
+      : {}),
+    ...(primaryCta && (primaryCta.label || primaryCta.href) ? { primaryCta } : {}),
     steps,
   };
+  if (!cleanFeatureImg) delete next.featureImageUrl;
+  if (!primaryCta || (!primaryCta.label && !primaryCta.href)) delete next.primaryCta;
+  return next;
 }
 
 export function sanitizeImageFocusMap(raw: any): Record<string, SiteImageFocus> | undefined {
@@ -1448,6 +1658,12 @@ function sanitizeBlockImageFraming(data: Record<string, any>): Record<string, an
   if (next.backgroundFocus && typeof next.backgroundFocus === 'object') {
     next.backgroundFocus = normalizeImageFocus(next.backgroundFocus);
   }
+  if (next.featureImageFocus && typeof next.featureImageFocus === 'object') {
+    next.featureImageFocus = normalizeImageFocus(next.featureImageFocus);
+  }
+  if (next.bannerImageFocus && typeof next.bannerImageFocus === 'object') {
+    next.bannerImageFocus = normalizeImageFocus(next.bannerImageFocus);
+  }
   if (next.imageFocuses) {
     const cleanMap = sanitizeImageFocusMap(next.imageFocuses);
     if (cleanMap) next.imageFocuses = cleanMap;
@@ -1458,6 +1674,13 @@ function sanitizeBlockImageFraming(data: Record<string, any>): Record<string, an
       item && typeof item === 'object' && item.imageFocus
         ? { ...item, imageFocus: normalizeImageFocus(item.imageFocus) }
         : item
+    );
+  }
+  if (Array.isArray(next.steps)) {
+    next.steps = next.steps.map((step: any) =>
+      step && typeof step === 'object' && step.imageFocus
+        ? { ...step, imageFocus: normalizeImageFocus(step.imageFocus) }
+        : step
     );
   }
   if ('sectionCta' in next) {
@@ -1501,6 +1724,8 @@ export function sanitizeSiteBlocks(blocks: any[]): SiteBlock[] {
           ? sanitizeBlockImageFraming(normalizeServiceTimesMapData(b.data))
           : b.type === 'ministries_grid'
           ? sanitizeBlockImageFraming(normalizeMinistriesGridData(b.data))
+          : b.type === 'photo_cards'
+          ? sanitizeBlockImageFraming(normalizePhotoCardsBlockData(b.data))
           : b.type === 'staff_grid'
           ? sanitizeBlockImageFraming(normalizeStaffGridData(b.data))
           : b.type === 'history_timeline'

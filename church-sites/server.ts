@@ -935,6 +935,7 @@ const THEME_TOKENS: Record<string, Record<string, string>> = {
 const SSR_DEFAULT_VERTICAL_RAIL_LABELS: Record<string, string> = {
   service_times_map: 'SERVICE TIMES',
   ministries_grid: 'CHURCH LIFE',
+  photo_cards: 'EXPLORE',
   staff_grid: 'OUR TEAM',
   history_timeline: 'OUR HISTORY',
   social_links: 'GET CONNECTED',
@@ -968,6 +969,485 @@ const SSR_DEFAULT_VERTICAL_RAIL_LABELS: Record<string, string> = {
   tool_photo_upload: 'SHARE PHOTOS',
   tool_giving: 'GENEROSITY',
 };
+
+const SSR_BADGE_ICONS: Record<string, string> = {
+  baby: '<circle cx="12" cy="12" r="9"/><path d="M9 12h.01M15 12h.01"/><path d="M9.5 15.5a3.5 3.5 0 0 0 5 0"/><path d="M12 3c1 1.5 1 3-1 3.5"/>',
+  crown: '<path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4z"/><path d="M4 21h16"/>',
+  zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  send: '<path d="M22 2 11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+  sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+};
+
+const SSR_ACCENT_PALETTE = [
+  '#38BDF8', '#F97316', '#DC2626', '#0D9488', '#4F46E5', '#CA8A04', '#EC4899', '#059669',
+];
+
+function ssrResolveAccent(raw: unknown, idx: number): string {
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(t)) return t.toUpperCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(t)) return `#${t[1]}${t[1]}${t[2]}${t[2]}${t[3]}${t[3]}`.toUpperCase();
+  }
+  return SSR_ACCENT_PALETTE[idx % SSR_ACCENT_PALETTE.length];
+}
+
+function ssrBadgeFg(hex: string): string {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex);
+  if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16);
+  const yiq = (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000;
+  return yiq >= 175 ? '#0f172a' : '#ffffff';
+}
+
+function ssrBadgeSvg(iconKey: unknown, size = 18): string {
+  const inner = typeof iconKey === 'string' ? SSR_BADGE_ICONS[iconKey.trim()] : '';
+  if (!inner) return '';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+}
+
+function ssrResolveBentoStyle(
+  cardStyle: unknown,
+  idx: number,
+  hasImg: boolean
+): 'tall_photo' | 'short_photo' | 'tinted_card' | 'clean_card' {
+  if (
+    cardStyle === 'tall_photo' ||
+    cardStyle === 'short_photo' ||
+    cardStyle === 'tinted_card' ||
+    cardStyle === 'clean_card'
+  ) {
+    return cardStyle;
+  }
+  const slot = idx % 6;
+  if (slot === 0 || slot === 4) return hasImg ? 'tall_photo' : slot === 0 ? 'tinted_card' : 'clean_card';
+  if (slot === 1) return 'tinted_card';
+  if (slot === 2) return hasImg ? 'short_photo' : 'clean_card';
+  return 'clean_card';
+}
+
+function renderSsrAccentCards(
+  items: any[],
+  opts: {
+    colsPref: string;
+    showImages: boolean;
+    ratioCss: string;
+    scaledMinHeight: number;
+    showFilterChips: boolean;
+    filterPrompt?: string;
+    basePrefix: string;
+  }
+): string {
+  const categories: string[] = [];
+  const seen = new Set<string>();
+  for (const it of items) {
+    const label = String(it.category || it.ageGroup || '').trim();
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      categories.push(label);
+    }
+  }
+
+  const filterHtml =
+    opts.showFilterChips && categories.length > 1
+      ? `<div class="s-vbc-filter-box" data-vbc-filter-bar="1">
+          <p class="s-vbc-filter-prompt">${escapeHtml(opts.filterPrompt || 'Who are you looking for a place for?')}</p>
+          <div class="s-vbc-filter-pills">
+            <button type="button" class="s-vbc-pill is-active" data-vbc-filter="all" aria-pressed="true"><span class="s-vbc-pill-chk" aria-hidden="true">&#10003;</span> All</button>
+            ${categories
+              .map(
+                cat =>
+                  `<button type="button" class="s-vbc-pill" data-vbc-filter="${escapeHtml(cat.toLowerCase())}" aria-pressed="false">${escapeHtml(cat)}</button>`
+              )
+              .join('')}
+          </div>
+          <p class="s-vbc-filter-status" role="status" aria-live="polite" data-vbc-filter-status="1">Showing ${items.length} of ${items.length} ${items.length === 1 ? 'ministry' : 'ministries'}</p>
+        </div>`
+      : '';
+
+  const colsCls =
+    opts.colsPref === '4'
+      ? 's-min-cols-4'
+      : opts.colsPref === '3'
+      ? 's-min-cols-3'
+      : 's-min-cols-2';
+
+  const mediaAspect = opts.ratioCss === '1/1' ? '1/1' : opts.ratioCss === '16/9' ? '16/9' : '16/10';
+  const mediaStyle = opts.scaledMinHeight
+    ? `position:relative;width:100%;height:${opts.scaledMinHeight}px;overflow:hidden;flex-shrink:0`
+    : `position:relative;width:100%;aspect-ratio:${mediaAspect};overflow:hidden;flex-shrink:0`;
+
+  const cardsHtml = items
+    .map((m, idx) => {
+      const accent = ssrResolveAccent(m.accentColor, idx);
+      const badgeFg = ssrBadgeFg(accent);
+      const badgeLabel = String(m.ageGroup || m.category || '').trim();
+      const filterKey = String(m.category || m.ageGroup || '').trim().toLowerCase();
+      const hasPhoto = opts.showImages && Boolean(m.imageUrl);
+      const rawHref = typeof m.ctaHref === 'string' ? m.ctaHref.trim() : '';
+      const href = rawHref ? safeUrl(rawHref, opts.basePrefix) : '';
+      const isExt = /^https?:\/\//i.test(rawHref);
+      const iconHtml = m.icon ? ssrBadgeSvg(m.icon, 12) : '';
+
+      return `<article class="s-card s-vbc-acard" data-vbc-cat="${escapeHtml(filterKey)}" style="padding:0;overflow:hidden;display:flex;flex-direction:column;border-top:4px solid ${accent}">
+        ${
+          hasPhoto
+            ? `<div style="${mediaStyle};background:linear-gradient(135deg,${accent},#0f172a)"><img loading="lazy" class="s-vbc-zoom" src="${escapeHtml(safeUrl(m.imageUrl))}" alt="${escapeHtml(m.name || '')}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(m.imageFocus)}" /></div>`
+            : ''
+        }
+        <div style="padding:24px;display:flex;flex-direction:column;flex:1">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px">
+            ${
+              badgeLabel
+                ? `<span class="s-vbc-age-pill" style="background:${accent};color:${badgeFg}">${iconHtml}${escapeHtml(badgeLabel)}</span>`
+                : ''
+            }
+            ${
+              m.schedule
+                ? `<span class="s-muted" style="font-size:.78rem;font-weight:600">${escapeHtml(m.schedule)}</span>`
+                : ''
+            }
+          </div>
+          <h3 class="s-h3" style="font-family:var(--font-h);font-size:1.3rem;margin:0 0 8px">${escapeHtml(m.name || m.title || '')}</h3>
+          ${
+            m.description
+              ? `<p class="s-muted" style="margin:0;white-space:pre-line;flex:1;line-height:1.6">${escapeHtml(m.description)}</p>`
+              : ''
+          }
+          ${
+            href
+              ? `<div style="margin-top:16px"><a class="s-link-more" style="color:${accent}" href="${escapeHtml(href)}"${isExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(m.ctaLabel || 'Learn More')} &rarr;</a></div>`
+              : ''
+          }
+        </div>
+      </article>`;
+    })
+    .join('');
+
+  return `<div data-vbc-filter-wrap="1" data-total="${items.length}">${filterHtml}<div class="${colsCls}">${cardsHtml}</div></div>`;
+}
+
+function renderSsrPortraitTiles(
+  items: any[],
+  opts: {
+    colsPref: string;
+    showBannerTile?: boolean;
+    bannerTitle?: string;
+    bannerSubtitle?: string;
+    bannerHref?: string;
+    bannerImageUrl?: string;
+    bannerImageFocus?: any;
+    basePrefix: string;
+  }
+): string {
+  const colsCls =
+    opts.colsPref === '2'
+      ? 's-min-cols-2'
+      : opts.colsPref === '4'
+      ? 's-min-cols-4'
+      : 's-min-cols-3';
+
+  const tilesHtml = items
+    .map((it, idx) => {
+      const accent = ssrResolveAccent(it.accentColor, idx);
+      const iconFg = ssrBadgeFg(accent);
+      const iconHtml = it.icon ? ssrBadgeSvg(it.icon, 18) : '';
+      const rawHref = typeof it.ctaHref === 'string' ? it.ctaHref.trim() : '';
+      const href = rawHref ? safeUrl(rawHref, opts.basePrefix) : '';
+      const isExt = /^https?:\/\//i.test(rawHref) || Boolean(it.openInNewTab);
+      const title = it.title || it.name || '';
+      const meta = [it.ageGroup, it.schedule].filter(Boolean).join(' · ') || it.subtitle || it.description || '';
+      const eyebrowTxt = it.eyebrow || it.category || '';
+      const inner = `
+        ${
+          it.imageUrl
+            ? `<img loading="lazy" class="s-vbc-zoom" src="${escapeHtml(safeUrl(it.imageUrl))}" alt="${escapeHtml(title)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(it.imageFocus)}" />`
+            : `<div style="position:absolute;inset:0;background:linear-gradient(155deg,${accent} 0%,#1e293b 85%)"></div>`
+        }
+        <div class="s-vbc-scrim"></div>
+        <div class="s-vbc-ptile-body">
+          ${iconHtml ? `<span class="s-vbc-icon-dot" style="background:${accent};color:${iconFg}">${iconHtml}</span>` : ''}
+          ${eyebrowTxt ? `<div class="s-vbc-ptile-eyebrow">${escapeHtml(eyebrowTxt)}</div>` : ''}
+          <h3 class="s-vbc-ptile-title">${escapeHtml(title)}</h3>
+          ${meta ? `<p class="s-vbc-ptile-sub">${escapeHtml(meta)}</p>` : ''}
+          <span class="s-vbc-ptile-arrow">${it.ctaLabel ? `${escapeHtml(it.ctaLabel)} ` : ''}&rarr;</span>
+        </div>`;
+
+      if (href) {
+        return `<a class="s-vbc-ptile" href="${escapeHtml(href)}"${isExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>${inner}</a>`;
+      }
+      return `<article class="s-vbc-ptile">${inner}</article>`;
+    })
+    .join('');
+
+  let bannerHtml = '';
+  if (opts.showBannerTile) {
+    const bHref = safeUrl(opts.bannerHref || '/ministries', opts.basePrefix);
+    const bExt = /^https?:\/\//i.test(String(opts.bannerHref || ''));
+    bannerHtml = `<a class="s-vbc-wide-banner" href="${escapeHtml(bHref)}"${bExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>
+      ${
+        opts.bannerImageUrl
+          ? `<img loading="lazy" class="s-vbc-zoom" src="${escapeHtml(safeUrl(opts.bannerImageUrl))}" alt="${escapeHtml(opts.bannerTitle || 'All Ministries')}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(opts.bannerImageFocus)}" />`
+          : `<div style="position:absolute;inset:0;background:linear-gradient(125deg,var(--primary) 0%,#0f172a 100%)"></div>`
+      }
+      <div class="s-vbc-wide-scrim"></div>
+      <div class="s-vbc-wide-body">
+        <h3 class="s-vbc-ptile-title" style="font-size:1.75rem">${escapeHtml(opts.bannerTitle || 'All Ministries')}</h3>
+        <p class="s-vbc-ptile-sub" style="font-size:.95rem">${escapeHtml(opts.bannerSubtitle || 'Every age and stage — find where you belong.')}</p>
+        <span class="s-vbc-ptile-arrow" style="margin-top:8px">Explore &rarr;</span>
+      </div>
+    </a>`;
+  }
+
+  return `<div style="display:grid;gap:24px"><div class="${colsCls}">${tilesHtml}</div>${bannerHtml}</div>`;
+}
+
+function renderSsrFlipCarousel(
+  items: any[],
+  opts: { label: string; basePrefix: string }
+): string {
+  const count = items.length;
+  const slidesHtml = items
+    .map((it, idx) => {
+      const accent = ssrResolveAccent(it.accentColor, idx);
+      const iconFg = ssrBadgeFg(accent);
+      const iconHtml = it.icon ? ssrBadgeSvg(it.icon, 18) : '';
+      const title = it.title || it.name || '';
+      const eyebrowTxt = it.eyebrow || it.category || it.ageGroup || '';
+      const frontSub = it.subtitle || it.schedule || '';
+      const backBody = it.description || it.subtitle || [it.ageGroup, it.schedule].filter(Boolean).join(' · ');
+      const rawHref = typeof it.ctaHref === 'string' ? it.ctaHref.trim() : '';
+      const href = rawHref ? safeUrl(rawHref, opts.basePrefix) : '';
+      const isExt = /^https?:\/\//i.test(rawHref) || Boolean(it.openInNewTab);
+
+      return `<div class="s-vbc-fliptile" role="group" aria-roledescription="slide" aria-label="${idx + 1} of ${count}">
+        <div class="s-vbc-fliptile-in">
+          <div class="s-vbc-fliptile-face s-vbc-fliptile-front" style="background:linear-gradient(155deg,${accent} 0%,#0f172a 95%)">
+            ${
+              it.imageUrl
+                ? `<img loading="lazy" src="${escapeHtml(safeUrl(it.imageUrl))}" alt="${escapeHtml(title)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(it.imageFocus)}" />`
+                : ''
+            }
+            <div class="s-vbc-scrim" style="${it.imageUrl ? '' : 'background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(15,23,42,.45))'}"></div>
+            <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+              ${iconHtml ? `<span class="s-vbc-icon-dot" style="background:${accent};color:${iconFg}">${iconHtml}</span>` : '<span></span>'}
+              ${eyebrowTxt ? `<span class="s-vbc-chip-dark">${escapeHtml(eyebrowTxt)}</span>` : ''}
+            </div>
+            <div style="position:relative;z-index:2;display:grid;gap:8px">
+              <h3 class="s-vbc-ptile-title" style="font-size:1.55rem">${escapeHtml(title)}</h3>
+              ${frontSub ? `<p class="s-vbc-ptile-sub">${escapeHtml(frontSub)}</p>` : ''}
+              <button type="button" class="s-vbc-flip-trigger" data-vbc-flip-btn="1" aria-expanded="false">Details &#8635;</button>
+            </div>
+          </div>
+          <div class="s-vbc-fliptile-face s-vbc-fliptile-back" style="background:linear-gradient(160deg,color-mix(in srgb,${accent} 86%,#0f172a) 0%,#0f172a 100%)">
+            <div style="display:grid;gap:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <span class="s-vbc-ptile-eyebrow">${escapeHtml(eyebrowTxt || 'Explore')}</span>
+                <button type="button" class="s-vbc-flip-close" data-vbc-flip-btn="1" aria-label="Flip ${escapeHtml(title)} back">&#8635;</button>
+              </div>
+              <h3 class="s-vbc-ptile-title">${escapeHtml(title)}</h3>
+              ${it.schedule ? `<div style="font-size:.78rem;font-weight:700;opacity:.88">${escapeHtml(it.schedule)}</div>` : ''}
+              ${backBody ? `<p style="margin:0;font-size:.9rem;line-height:1.55;opacity:.92">${escapeHtml(backBody)}</p>` : ''}
+            </div>
+            ${
+              href
+                ? `<a class="s-vbc-back-cta" href="${escapeHtml(href)}"${isExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(it.ctaLabel || 'Learn More')} &rarr;</a>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  return `<section class="s-vbc-carousel" data-vbc-carousel="1" aria-roledescription="carousel" aria-label="${escapeHtml(opts.label)}">
+    <div class="s-vbc-track" tabindex="0" role="group" aria-label="Cards">${slidesHtml}</div>
+    ${
+      count > 1
+        ? `<div class="s-vbc-car-nav">
+            <button type="button" class="s-vbc-car-btn" data-vbc-dir="-1" aria-label="Previous tile">&larr;</button>
+            <button type="button" class="s-vbc-car-btn" data-vbc-dir="1" aria-label="Next tile">&rarr;</button>
+          </div>`
+        : ''
+    }
+    <p class="s-sr-only" role="status" aria-live="polite" data-vbc-carousel-status="1"></p>
+  </section>`;
+}
+
+function renderSsrBentoMosaic(items: any[], basePrefix: string): string {
+  const cardsHtml = items
+    .map((it, idx) => {
+      const styleMode = ssrResolveBentoStyle(it.cardStyle, idx, Boolean(it.imageUrl));
+      const isPhoto = styleMode === 'tall_photo' || styleMode === 'short_photo';
+      const isTall = styleMode === 'tall_photo';
+      const isTinted = styleMode === 'tinted_card';
+      const accent = typeof it.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(it.accentColor) ? it.accentColor : 'var(--primary)';
+      const title = it.title || '';
+      const subTxt = it.subtitle || it.description || '';
+      const rawHref = typeof it.ctaHref === 'string' ? it.ctaHref.trim() : '';
+      const href = rawHref ? safeUrl(rawHref, basePrefix) : '';
+      const isExt = /^https?:\/\//i.test(rawHref) || Boolean(it.openInNewTab);
+
+      if (isPhoto) {
+        const inner = `
+          ${
+            it.imageUrl
+              ? `<img loading="lazy" class="s-vbc-zoom" src="${escapeHtml(safeUrl(it.imageUrl))}" alt="${escapeHtml(title)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(it.imageFocus)}" />`
+              : `<div style="position:absolute;inset:0;background:linear-gradient(155deg,${accent} 0%,#0f172a 100%)"></div>`
+          }
+          <div class="s-vbc-scrim"></div>
+          <div class="s-vbc-bento-pbody">
+            <div style="min-width:0">
+              ${it.eyebrow ? `<div class="s-vbc-ptile-eyebrow">${escapeHtml(it.eyebrow)}</div>` : ''}
+              <h3 class="s-vbc-ptile-title" style="font-size:1.55rem">${escapeHtml(title)}</h3>
+              ${subTxt ? `<p class="s-vbc-ptile-sub">${escapeHtml(subTxt)}</p>` : ''}
+            </div>
+            <span class="s-vbc-bento-circle" style="color:${accent}" aria-hidden="true">&rarr;</span>
+          </div>`;
+        const cls = `s-vbc-bento-photo${isTall ? ' is-tall' : ''}`;
+        return href
+          ? `<a class="${cls}" href="${escapeHtml(href)}"${isExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>${inner}</a>`
+          : `<article class="${cls}">${inner}</article>`;
+      }
+
+      const bgCss = isTinted
+        ? `background:color-mix(in srgb,${accent} 10%,var(--surface));border-color:color-mix(in srgb,${accent} 22%,var(--border))`
+        : '';
+      const inner = `
+        <div class="s-vbc-bento-tbody">
+          <div>
+            <div class="s-vbc-dash" style="background:${accent}"></div>
+            ${it.eyebrow ? `<div class="s-eyebrow" style="color:${accent};margin-bottom:4px">${escapeHtml(it.eyebrow)}</div>` : ''}
+            <h3 class="s-h3" style="font-family:var(--font-h);font-size:1.5rem;margin:0 0 6px">${escapeHtml(title)}</h3>
+            ${subTxt ? `<p style="margin:0;font-size:.92rem;line-height:1.5;color:${isTinted ? accent : 'var(--muted)'}">${escapeHtml(subTxt)}</p>` : ''}
+          </div>
+          <span class="s-link-more" style="color:${accent}">${it.ctaLabel ? `${escapeHtml(it.ctaLabel)} ` : ''}&rarr;</span>
+        </div>`;
+
+      return href
+        ? `<a class="s-card s-vbc-bento-text" style="padding:0;text-decoration:none;color:inherit;${bgCss}" href="${escapeHtml(href)}"${isExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>${inner}</a>`
+        : `<article class="s-card s-vbc-bento-text" style="padding:0;${bgCss}">${inner}</article>`;
+    })
+    .join('');
+
+  return `<div class="s-vbc-bento">${cardsHtml}</div>`;
+}
+
+function renderSsrNumberedStepsSplit(
+  headerHtml: string,
+  items: any[],
+  opts: {
+    featureImageUrl?: string;
+    featureImageFocus?: any;
+    reverseColumns?: boolean;
+    primaryCta?: { label?: string; href?: string; openInNewTab?: boolean };
+    basePrefix: string;
+  }
+): string {
+  const rowsHtml = items
+    .map((it, idx) => {
+      const num = String(idx + 1);
+      const title = it.title || '';
+      const body = it.description || it.subtitle || '';
+      const rawHref = typeof it.ctaHref === 'string' ? it.ctaHref.trim() : '';
+      const href = rawHref ? safeUrl(rawHref, opts.basePrefix) : '';
+      const isExt = /^https?:\/\//i.test(rawHref) || Boolean(it.openInNewTab);
+      return `<li class="s-vbc-nstep">
+        <div class="s-vbc-nchip-wrap">
+          <span class="s-vbc-nchip-num" aria-hidden="true">${num}</span>
+          <div class="s-vbc-nchip-img">
+            ${
+              it.imageUrl
+                ? `<img loading="lazy" src="${escapeHtml(safeUrl(it.imageUrl))}" alt="${escapeHtml(title)}" style="width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(it.imageFocus)}" />`
+                : `<span class="s-vbc-nchip-fallback">${num}</span>`
+            }
+          </div>
+        </div>
+        <div style="min-width:0;padding-top:6px">
+          <h3 class="s-h3" style="font-family:var(--font-h);font-size:1.18rem;margin:0 0 4px">${escapeHtml(title)}</h3>
+          ${body ? `<p class="s-muted" style="margin:0;font-size:.92rem;line-height:1.55">${escapeHtml(body)}</p>` : ''}
+          ${
+            href && it.ctaLabel
+              ? `<div style="margin-top:6px"><a class="s-link-more" style="font-size:.82rem" href="${escapeHtml(href)}"${isExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(it.ctaLabel)} &rarr;</a></div>`
+              : ''
+          }
+        </div>
+      </li>`;
+    })
+    .join('');
+
+  const ctaLabel = opts.primaryCta?.label ? String(opts.primaryCta.label).trim() : '';
+  const ctaRawHref = opts.primaryCta?.href ? String(opts.primaryCta.href).trim() : '';
+  const ctaHtml =
+    ctaLabel && ctaRawHref
+      ? `<div style="margin-top:24px"><a class="s-btn s-btn-primary" href="${escapeHtml(safeUrl(ctaRawHref, opts.basePrefix))}"${opts.primaryCta?.openInNewTab || /^https?:\/\//i.test(ctaRawHref) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(ctaLabel)} &rarr;</a></div>`
+      : '';
+
+  const stepsCol = `<div class="s-vbc-nsplit-steps">${headerHtml}<ol class="s-vbc-nlist">${rowsHtml}</ol>${ctaHtml}</div>`;
+  const mediaCol = `<div class="s-vbc-nsplit-media">
+    ${
+      opts.featureImageUrl
+        ? `<img loading="lazy" src="${escapeHtml(safeUrl(opts.featureImageUrl))}" alt="Welcome" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(opts.featureImageFocus)}" />`
+        : `<div style="position:absolute;inset:0;background:linear-gradient(145deg,var(--primary),#0f172a)"></div>`
+    }
+  </div>`;
+
+  return `<div class="s-vbc-nsplit${opts.reverseColumns ? ' is-rev' : ''}">${stepsCol}${mediaCol}</div>`;
+}
+
+function renderSsrCommunityPhotoStrip(
+  items: any[],
+  opts: { label: string; basePrefix: string }
+): string {
+  const count = items.length;
+  const slidesHtml = items
+    .map((it, idx) => {
+      const isWide = idx % 2 === 0;
+      const accent = ssrResolveAccent(it.accentColor, idx);
+      const title = it.title || '';
+      const subTxt = it.subtitle || '';
+      const rawHref = typeof it.ctaHref === 'string' ? it.ctaHref.trim() : '';
+      const href = rawHref ? safeUrl(rawHref, opts.basePrefix) : '';
+      const isExt = /^https?:\/\//i.test(rawHref) || Boolean(it.openInNewTab);
+      const inner = `
+        ${
+          it.imageUrl
+            ? `<img loading="lazy" class="s-vbc-zoom" src="${escapeHtml(safeUrl(it.imageUrl))}" alt="${escapeHtml(title || `Photo ${idx + 1}`)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;${getSsrImageFocusCss(it.imageFocus)}" />`
+            : `<div style="position:absolute;inset:0;background:linear-gradient(145deg,${accent},#0f172a)"></div>`
+        }
+        ${
+          title || subTxt
+            ? `<div class="s-vbc-strip-cap">${title ? `<div style="font-size:.88rem;font-weight:700">${escapeHtml(title)}</div>` : ''}${subTxt ? `<div style="font-size:.76rem;opacity:.82">${escapeHtml(subTxt)}</div>` : ''}</div>`
+            : ''
+        }`;
+      const cls = `s-vbc-strip-card${isWide ? ' is-wide' : ''}`;
+      return href
+        ? `<a class="${cls}" role="group" aria-roledescription="slide" aria-label="${idx + 1} of ${count}" href="${escapeHtml(href)}"${isExt ? ' target="_blank" rel="noopener noreferrer"' : ''}>${inner}</a>`
+        : `<figure class="${cls}" role="group" aria-roledescription="slide" aria-label="${idx + 1} of ${count}">${inner}</figure>`;
+    })
+    .join('');
+
+  return `<section class="s-vbc-carousel" data-vbc-carousel="1" aria-roledescription="carousel" aria-label="${escapeHtml(opts.label)}">
+    <div class="s-vbc-track" tabindex="0" role="group" aria-label="Community photos">${slidesHtml}</div>
+    ${
+      count > 1
+        ? `<div class="s-vbc-car-nav">
+            <button type="button" class="s-vbc-car-btn" data-vbc-dir="-1" aria-label="Previous photo">&larr;</button>
+            <button type="button" class="s-vbc-car-btn" data-vbc-dir="1" aria-label="Next photo">&rarr;</button>
+          </div>`
+        : ''
+    }
+    <p class="s-sr-only" role="status" aria-live="polite" data-vbc-carousel-status="1"></p>
+  </section>`;
+}
 
 function getSsrVerticalRailLabel(block: any): string {
   if (!block || block.type === 'hero') return '';
@@ -2450,6 +2930,41 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
           </div>
         </article>`;
       };
+
+      // 0a. Accent Ministry Cards + Interactive Audience Filter Chips
+      if (layout === 'accent_cards') {
+        return `${headerHtml}<div style="margin-top:24px">${renderSsrAccentCards(items, {
+          colsPref,
+          showImages,
+          ratioCss,
+          scaledMinHeight,
+          showFilterChips: Boolean(block.data?.showFilterChips),
+          filterPrompt: block.data?.filterPrompt,
+          basePrefix,
+        })}</div>`;
+      }
+
+      // 0b. Portrait Photo Tiles (3:4) + Optional Wide Banner Tile
+      if (layout === 'portrait_tiles') {
+        return `${headerHtml}<div style="margin-top:24px">${renderSsrPortraitTiles(items, {
+          colsPref: colsPref === 'auto' ? '3' : colsPref,
+          showBannerTile: Boolean(block.data?.showBannerTile),
+          bannerTitle: block.data?.bannerTitle,
+          bannerSubtitle: block.data?.bannerSubtitle,
+          bannerHref: block.data?.bannerHref || viewAllHref,
+          bannerImageUrl: block.data?.bannerImageUrl,
+          bannerImageFocus: block.data?.bannerImageFocus,
+          basePrefix,
+        })}</div>`;
+      }
+
+      // 0c. Horizontal Flip-Tile Carousel (2:3)
+      if (layout === 'flip_carousel') {
+        return `${headerHtml}<div style="margin-top:24px">${renderSsrFlipCarousel(items, {
+          label: block.heading || 'Ministries',
+          basePrefix,
+        })}</div>`;
+      }
 
       // 1. Alternating Feature Rows
       if (layout === 'alternating_rows') {
@@ -4594,8 +5109,70 @@ function renderBlockHtml(block: any, snapshot: any, basePrefix = '', host = ''):
         </div>`;
     }
 
+    case 'photo_cards': {
+      const items: any[] = Array.isArray(block.data?.items) ? block.data.items : [];
+      const layout = String(block.data?.layout || 'bento_mosaic');
+      const colsPref = String(block.data?.columns || '3');
+      const viewAllHref = typeof block.data?.viewAllHref === 'string' ? block.data.viewAllHref.trim() : '';
+      const viewAllLabel = typeof block.data?.viewAllLabel === 'string' && block.data.viewAllLabel.trim() ? block.data.viewAllLabel.trim() : 'View all';
+      const headerHtml =
+        viewAllHref && layout !== 'numbered_split'
+          ? `<div class="s-head-row"><div>${eyebrow}${heading}${sub}</div><a class="s-link-more" href="${escapeHtml(safeUrl(viewAllHref, basePrefix))}">${escapeHtml(viewAllLabel)} &rarr;</a></div>`
+          : `${eyebrow}${heading}${sub}`;
+
+      if (!items.length) return headerHtml;
+
+      if (layout === 'numbered_split') {
+        return renderSsrNumberedStepsSplit(headerHtml, items, {
+          featureImageUrl: block.data?.featureImageUrl,
+          featureImageFocus: block.data?.featureImageFocus,
+          reverseColumns: Boolean(block.data?.reverseColumns),
+          primaryCta: block.data?.primaryCta,
+          basePrefix,
+        });
+      }
+      if (layout === 'portrait_overlay') {
+        return `${headerHtml}<div style="margin-top:24px">${renderSsrPortraitTiles(items, {
+          colsPref,
+          showBannerTile: Boolean(block.data?.showBannerTile),
+          bannerTitle: block.data?.bannerTitle,
+          bannerSubtitle: block.data?.bannerSubtitle,
+          bannerHref: block.data?.bannerHref || viewAllHref,
+          bannerImageUrl: block.data?.bannerImageUrl,
+          bannerImageFocus: block.data?.bannerImageFocus,
+          basePrefix,
+        })}</div>`;
+      }
+      if (layout === 'flip_rail') {
+        return `${headerHtml}<div style="margin-top:24px">${renderSsrFlipCarousel(items, {
+          label: block.heading || 'Featured cards',
+          basePrefix,
+        })}</div>`;
+      }
+      if (layout === 'photo_strip') {
+        return `${headerHtml}<div style="margin-top:24px">${renderSsrCommunityPhotoStrip(items, {
+          label: block.heading || 'Community photos',
+          basePrefix,
+        })}</div>`;
+      }
+      return `${headerHtml}<div style="margin-top:24px">${renderSsrBentoMosaic(items, basePrefix)}</div>`;
+    }
+
     case 'next_steps': {
       const steps: any[] = Array.isArray(block.data?.steps) ? block.data.steps : [];
+      const stepsLayout = String(block.data?.layout || 'cards');
+      if (steps.length && stepsLayout === 'numbered_split') {
+        return renderSsrNumberedStepsSplit(`${eyebrow}${heading}${sub}`, steps, {
+          featureImageUrl: block.data?.featureImageUrl,
+          featureImageFocus: block.data?.featureImageFocus,
+          reverseColumns: Boolean(block.data?.reverseColumns),
+          primaryCta: block.data?.primaryCta,
+          basePrefix,
+        });
+      }
+      if (steps.length && stepsLayout === 'bento_mosaic') {
+        return `${eyebrow}${heading}${sub}<div style="margin-top:24px">${renderSsrBentoMosaic(steps, basePrefix)}</div>`;
+      }
       const isRowStyle = cv === 'hairline_editorial' || cv === 'swiss_rules';
       const isDarkCard = cv === 'contrast_dark';
       const renderStepCta = (st: any): string => {
@@ -5829,6 +6406,75 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
     .s-news-form{display:flex;gap:10px;flex-wrap:wrap;max-width:560px;margin:0 auto}
     .s-news-name{flex:1 1 160px;min-width:0}
     .s-news-email{flex:2 1 220px;min-width:0}
+    /* Victory-Inspired Card Widgets, Ministries Layouts & Featured Events Strip */
+    .s-vbc-filter-box{padding:22px 24px;border-radius:var(--r-card,16px);background:var(--surface-alt);border:1px solid var(--border);text-align:center;margin-bottom:28px;display:grid;gap:14px}
+    .s-vbc-filter-prompt{margin:0;font-family:var(--font-h);font-size:1.12rem;font-weight:700}
+    .s-vbc-filter-pills{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+    .s-vbc-pill{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:.84rem;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.04);transition:transform 140ms ease,background 140ms ease,color 140ms ease}
+    .s-vbc-pill.is-active{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
+    .s-vbc-pill:focus-visible,.s-vbc-car-btn:focus-visible,.s-vbc-flip-trigger:focus-visible,.s-vbc-flip-close:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+    .s-vbc-filter-status{margin:0;font-size:.78rem;font-weight:600;color:var(--muted)}
+    .s-vbc-age-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:.72rem;font-weight:800;letter-spacing:.03em}
+    .s-vbc-acard[hidden]{display:none !important}
+    .s-vbc-ptile{position:relative;display:flex;flex-direction:column;justify-content:flex-end;aspect-ratio:3/4;border-radius:var(--r-card,16px);overflow:hidden;text-decoration:none;color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.12)}
+    .s-vbc-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(15,23,42,.06) 18%,rgba(15,23,42,.42) 58%,rgba(15,23,42,.88) 100%)}
+    .s-vbc-ptile-body{position:relative;z-index:2;padding:24px;display:grid;gap:6px;color:#fff}
+    .s-vbc-icon-dot{width:40px;height:40px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.22);margin-bottom:4px}
+    .s-vbc-ptile-eyebrow{font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.16em;color:rgba(255,255,255,.8)}
+    .s-vbc-ptile-title{margin:0;font-family:var(--font-h);font-size:1.4rem;font-weight:700;line-height:1.18;color:#fff}
+    .s-vbc-ptile-sub{margin:0;font-size:.88rem;line-height:1.45;color:rgba(255,255,255,.86)}
+    .s-vbc-ptile-arrow{display:inline-flex;align-items:center;gap:6px;font-size:.88rem;font-weight:700;color:#fff;margin-top:4px}
+    .s-vbc-wide-banner{position:relative;display:flex;flex-direction:column;justify-content:flex-end;min-height:220px;aspect-ratio:3/1;border-radius:var(--r-card,16px);overflow:hidden;text-decoration:none;color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.12)}
+    .s-vbc-wide-scrim{position:absolute;inset:0;background:linear-gradient(90deg,rgba(15,23,42,.84) 0%,rgba(15,23,42,.46) 55%,rgba(15,23,42,.18) 100%)}
+    .s-vbc-wide-body{position:relative;z-index:2;padding:32px 36px;max-width:560px;display:grid;gap:6px}
+    .s-vbc-carousel{display:grid;gap:16px}
+    .s-vbc-track{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;touch-action:manipulation;padding-bottom:6px;scrollbar-width:none}
+    .s-vbc-track::-webkit-scrollbar{display:none}
+    .s-vbc-car-nav{display:flex;justify-content:flex-end;gap:8px}
+    .s-vbc-car-btn{width:44px;height:44px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:1.05rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:opacity 150ms ease,transform 150ms ease}
+    .s-vbc-car-btn:hover{opacity:.82}
+    .s-vbc-car-btn:active{transform:scale(.95)}
+    .s-vbc-fliptile{flex:0 0 296px;aspect-ratio:2/3;scroll-snap-align:start;perspective:1200px}
+    .s-vbc-fliptile-in{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform 520ms cubic-bezier(.22,1,.36,1)}
+    .s-vbc-fliptile.is-flipped .s-vbc-fliptile-in{transform:rotateY(180deg)}
+    .s-vbc-fliptile-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:var(--r-card,18px);overflow:hidden;padding:24px;display:flex;flex-direction:column;justify-content:space-between;color:#fff;box-shadow:0 12px 30px rgba(0,0,0,.14)}
+    .s-vbc-fliptile-back{transform:rotateY(180deg)}
+    .s-vbc-chip-dark{padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.42);color:#fff;font-size:.66rem;font-weight:800;text-transform:uppercase;letter-spacing:.1em}
+    .s-vbc-flip-trigger{align-self:flex-start;padding:6px 12px;border-radius:999px;border:0;background:rgba(255,255,255,.22);color:#fff;font-family:inherit;font-size:.74rem;font-weight:700;cursor:pointer}
+    .s-vbc-flip-close{width:32px;height:32px;border-radius:999px;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:.9rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+    .s-vbc-back-cta{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:11px 16px;border-radius:999px;background:#fff;color:#0f172a;font-size:.82rem;font-weight:800;text-decoration:none}
+    .s-vbc-bento{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:215px;grid-auto-flow:dense;gap:20px}
+    .s-vbc-bento-photo{position:relative;display:flex;flex-direction:column;justify-content:flex-end;border-radius:var(--r-card,16px);overflow:hidden;text-decoration:none;color:#fff;box-shadow:0 10px 26px rgba(0,0,0,.12)}
+    .s-vbc-bento-photo.is-tall{grid-row:span 2}
+    .s-vbc-bento-pbody{position:relative;z-index:2;padding:24px 26px;display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
+    .s-vbc-bento-circle{width:40px;height:40px;border-radius:999px;background:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+    .s-vbc-bento-text{display:flex;flex-direction:column;transition:box-shadow 180ms ease}
+    .s-vbc-bento-tbody{padding:24px 26px;height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+    .s-vbc-dash{width:32px;height:3px;border-radius:999px;margin-bottom:12px}
+    .s-vbc-nsplit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:44px;align-items:center}
+    .s-vbc-nsplit.is-rev .s-vbc-nsplit-media{order:-1}
+    .s-vbc-nlist{list-style:none;margin:24px 0 0;padding:0;display:grid;gap:22px}
+    .s-vbc-nstep{display:flex;align-items:flex-start;gap:18px}
+    .s-vbc-nchip-wrap{position:relative;padding:12px 0 0 16px;flex-shrink:0}
+    .s-vbc-nchip-num{position:absolute;top:0;left:0;font-family:var(--font-h);font-size:3.6rem;font-weight:900;line-height:1;color:color-mix(in srgb,var(--primary) 18%,transparent);user-select:none;pointer-events:none}
+    .s-vbc-nchip-img{position:relative;z-index:2;width:80px;height:80px;border-radius:12px;overflow:hidden;border:1px solid var(--border);background:color-mix(in srgb,var(--primary) 12%,var(--surface));box-shadow:0 6px 18px rgba(0,0,0,.1)}
+    .s-vbc-nchip-fallback{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-family:var(--font-h);font-weight:800;font-size:1.25rem;color:var(--primary)}
+    .s-vbc-nsplit-media{position:relative;width:100%;aspect-ratio:4/5;min-height:460px;border-radius:var(--r-card,20px);overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.14)}
+    .s-vbc-strip-card{position:relative;flex:0 0 245px;height:290px;margin:0;border-radius:var(--r-card,16px);overflow:hidden;scroll-snap-align:start;text-decoration:none;color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.1)}
+    .s-vbc-strip-card.is-wide{flex:0 0 380px}
+    .s-vbc-strip-cap{position:absolute;left:0;right:0;bottom:0;padding:16px;background:linear-gradient(180deg,rgba(15,23,42,0) 0%,rgba(15,23,42,.8) 100%);color:#fff}
+    .s-ev-feat-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0;overflow:hidden;align-items:stretch}
+    .s-ev-feat-media{position:relative;min-height:300px;background:var(--surface-alt);display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .s-ev-feat-body{padding:32px 36px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+    .s-ev-strip-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0;overflow:hidden;margin-top:16px}
+    .s-ev-strip-item{padding:20px 22px;text-decoration:none;color:inherit;display:grid;gap:6px;border-right:1px solid var(--border);transition:background 150ms ease}
+    .s-ev-strip-item:last-child{border-right:0}
+    .s-ev-strip-item:hover{background:color-mix(in srgb,var(--primary) 4%,transparent)}
+    @media (hover:hover){.s-vbc-fliptile:hover .s-vbc-fliptile-in,.s-vbc-fliptile:focus-within .s-vbc-fliptile-in{transform:rotateY(180deg)}}
+    @media (prefers-reduced-motion:no-preference){.s-vbc-track{scroll-behavior:smooth}.s-vbc-zoom{transition:transform 500ms cubic-bezier(.22,1,.36,1)}.s-vbc-acard:hover .s-vbc-zoom,.s-vbc-ptile:hover .s-vbc-zoom,.s-vbc-wide-banner:hover .s-vbc-zoom,.s-vbc-bento-photo:hover .s-vbc-zoom,.s-vbc-strip-card:hover .s-vbc-zoom{transform:scale(1.045)}}
+    @media (prefers-reduced-motion:reduce){.s-vbc-fliptile-in{transition:none;transform-style:flat}.s-vbc-fliptile.is-flipped .s-vbc-fliptile-in,.s-vbc-fliptile:hover .s-vbc-fliptile-in,.s-vbc-fliptile:focus-within .s-vbc-fliptile-in{transform:none}.s-vbc-fliptile-back{transform:none;opacity:0;pointer-events:none;transition:opacity 180ms ease}.s-vbc-fliptile.is-flipped .s-vbc-fliptile-back,.s-vbc-fliptile:hover .s-vbc-fliptile-back,.s-vbc-fliptile:focus-within .s-vbc-fliptile-back{opacity:1;pointer-events:auto}}
+    @media (max-width:860px){.s-vbc-bento{grid-template-columns:1fr;grid-auto-rows:auto}.s-vbc-bento-photo{min-height:230px}.s-vbc-bento-photo.is-tall{grid-row:auto;min-height:320px}.s-vbc-nsplit{grid-template-columns:1fr;gap:28px}.s-vbc-nsplit.is-rev .s-vbc-nsplit-media{order:initial}.s-vbc-nsplit-media{min-height:320px}.s-vbc-wide-banner{aspect-ratio:auto;min-height:220px}.s-ev-feat-split,.s-ev-strip-3{grid-template-columns:1fr}.s-ev-strip-item{border-right:0;border-bottom:1px solid var(--border)}.s-ev-strip-item:last-child{border-bottom:0}.s-ev-feat-body{padding:24px}}
+    @media (max-width:640px){.s-vbc-fliptile{flex:0 0 264px}.s-vbc-strip-card{flex:0 0 215px;height:245px}.s-vbc-strip-card.is-wide{flex:0 0 305px}}
     @media (max-width:960px){.s-min-cols-4,.s-cols-4,.s-grid-4,.s-footer-grid,.s-give-ways.is-4{grid-template-columns:repeat(2,minmax(0,1fr))}.s-cols-3,.s-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}.s-split-ed{grid-template-columns:1fr}.s-ytlive-chat-grid,.s-ytlive-split{grid-template-columns:1fr}.s-ytlive-chat-col{border-left:0;border-top:1px solid var(--border);min-height:0}.s-ytlive-chat-toggle{display:inline}.s-ytlive-chat-body.is-collapsed{display:none}}
     @media (max-width:860px){.s-mer-grid{grid-template-columns:1fr}.s-mer-rail{display:none}.s-mer-frame{min-height:400px}.s-mer-hero{padding-bottom:16px}.s-vrail-shell{grid-template-columns:30px minmax(0,1fr)}.s-vrail-spacer{display:none}.s-vrail-main{padding:0 16px 0 0}.s-vrail-txt{font-size:10px}.s-yt-split,.s-pl-theater,.s-min-alt-row,.s-min-spot,.s-min-ed-row,.s-staff-spot,.s-staff-ed-row,.s-tl-grid,.s-tl-ed-row,.s-soc-split,.s-grid-2{grid-template-columns:1fr}.s-soc-banner{justify-content:center;text-align:center}.s-footer-soc-bar{justify-content:center;text-align:center}.s-tl-grid,.s-tl-ed-row{column-gap:0}.s-tl-spacer,.s-tl-ed-dot,.s-tl-spine.is-soft,.s-tl-grid .s-tl-ptr{display:none}.s-tl-year-pos{position:relative;top:auto;left:auto;transform:none;display:flex;justify-content:center;margin-bottom:18px}.s-tl-groups{gap:42px}.s-min-alt-row.is-flip .s-min-alt-media,.s-min-alt-row.is-flip .s-min-alt-body,.s-staff-ed-row.is-flip .s-staff-ed-media,.s-staff-ed-row.is-flip .s-staff-ed-body{order:initial}.s-min-ed-meta{text-align:left}.s-min-cols-3,.s-min-cols-2,.s-cols-2{grid-template-columns:1fr}}
     @media (max-width:640px){.s-sec-compact{padding:18px 0}.s-wrap,.s-wrap-full{padding:0 16px}.s-sec{padding:44px 0}.s-card{padding:20px}.s-tl-card{padding:20px}.s-tl-inner{flex-direction:column;gap:10px}.s-tl-date{width:auto;flex-direction:row;align-items:baseline;gap:8px}.s-tl-day{font-size:30px}.s-tl-mon{font-size:15px}.s-tl-rail-row{gap:16px}.s-banner{padding:36px 20px}.s-give-dark{padding:28px 20px}.s-give-glass{padding:22px}.s-give-ways.is-4{grid-template-columns:1fr}.s-hero{min-height:360px;padding:32px 18px}.s-hero-pad-stage{min-height:300px;padding:20px 16px}.s-hero-pad-fullbleed{min-height:460px;padding:104px 18px 56px}.s-hero-pad-steeple{min-height:420px;padding:56px 0}.s-hero-pad-bento{min-height:340px;padding:24px 18px}.s-hero-pad-pan{min-height:300px;padding:24px 18px}.s-hero-pad-lg{min-height:360px;padding:28px 18px}.s-hero-bar{padding:12px 16px}.s-header.is-floating,.s-header.is-frosted-overlay{padding:10px 12px 4px}.s-header.is-floating .s-header-in,.s-header.is-frosted-overlay .s-header-in{padding:6px 14px;border-radius:28px;min-height:54px}.s-logo img{height:34px;max-width:136px}.s-ns-stamp,.s-cl-sun{display:none}.s-polaroid-stage{min-height:280px}.s-cl-stage{padding:0 0 24px 12px}.s-cl-pol{width:132px}.s-min-hcard{flex-direction:column}.s-min-hcard-thumb{width:100%;height:auto;flex:none;aspect-ratio:4/3}.s-cols-3,.s-cols-4,.s-grid-3,.s-grid-4,.s-footer-grid{grid-template-columns:1fr}.s-cal-day-rest,.s-cal-pill,.s-cal-more{display:none}.s-cal-dots{display:flex}.s-cal-cell{min-height:48px;align-items:center;justify-content:flex-start;text-align:center;padding:6px 2px}.s-embed-iframe{max-height:70dvh !important}}
@@ -6553,6 +7199,76 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
           }
         });
       }
+
+      // Audience Filter Chips (Ministries Accent Cards)
+      document.querySelectorAll('[data-vbc-filter-wrap]').forEach(function(wrap){
+        var pills = Array.from(wrap.querySelectorAll('[data-vbc-filter]'));
+        var cards = Array.from(wrap.querySelectorAll('[data-vbc-cat]'));
+        var status = wrap.querySelector('[data-vbc-filter-status]');
+        var total = Number(wrap.getAttribute('data-total')) || cards.length;
+        pills.forEach(function(btn){
+          btn.addEventListener('click', function(){
+            var val = btn.getAttribute('data-vbc-filter') || 'all';
+            pills.forEach(function(p){
+              var on = p === btn;
+              p.classList.toggle('is-active', on);
+              p.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            var shown = 0;
+            cards.forEach(function(card){
+              var match = val === 'all' || (card.getAttribute('data-vbc-cat') || '') === val;
+              card.hidden = !match;
+              if (match) shown++;
+            });
+            if (status) {
+              status.textContent = 'Showing ' + shown + ' of ' + total + (total === 1 ? ' ministry' : ' ministries') + (val !== 'all' ? ' for ' + btn.textContent.trim() : '');
+            }
+          });
+        });
+      });
+
+      // Horizontal Snap Carousels & Flip-Tile Toggle Buttons
+      document.querySelectorAll('[data-vbc-carousel]').forEach(function(sec){
+        var track = sec.querySelector('.s-vbc-track');
+        var status = sec.querySelector('[data-vbc-carousel-status]');
+        if (!track) return;
+        var slides = Array.from(track.children);
+        sec.querySelectorAll('[data-vbc-dir]').forEach(function(btn){
+          btn.addEventListener('click', function(){
+            var dir = Number(btn.getAttribute('data-vbc-dir')) || 1;
+            var first = slides[0];
+            var step = (first ? first.offsetWidth : 300) + 20;
+            var maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+            if (slides.length >= 3) {
+              if (dir > 0 && track.scrollLeft >= maxScroll - 8) {
+                track.scrollTo({ left: 0 });
+                if (status) status.textContent = 'Slide 1 of ' + slides.length;
+                return;
+              }
+              if (dir < 0 && track.scrollLeft <= 8) {
+                track.scrollTo({ left: maxScroll });
+                if (status) status.textContent = 'Slide ' + slides.length + ' of ' + slides.length;
+                return;
+              }
+            }
+            var target = Math.max(0, Math.min(maxScroll, track.scrollLeft + dir * step));
+            track.scrollTo({ left: target });
+            var idx = Math.min(slides.length, Math.max(1, Math.round(target / step) + 1));
+            if (status) status.textContent = 'Slide ' + idx + ' of ' + slides.length;
+          });
+        });
+        sec.querySelectorAll('[data-vbc-flip-btn]').forEach(function(btn){
+          btn.addEventListener('click', function(ev){
+            ev.stopPropagation();
+            var tile = btn.closest('.s-vbc-fliptile');
+            if (!tile) return;
+            var flipped = tile.classList.toggle('is-flipped');
+            tile.querySelectorAll('[data-vbc-flip-btn]').forEach(function(b){
+              if (b.hasAttribute('aria-expanded')) b.setAttribute('aria-expanded', flipped ? 'true' : 'false');
+            });
+          });
+        });
+      });
     })();
   </script>
 
@@ -6748,7 +7464,7 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
 
                 if (!isRegs && cfg.allowViewSwitch) {
                   html += '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-bottom:16px">' +
-                    [['poster','Poster'],['cards','Tiles'],['list','List'],['table','Table'],['month','Month']].map(function(v){
+                    [['featured_strip','Featured'],['poster','Poster'],['cards','Tiles'],['list','List'],['table','Table'],['month','Month']].map(function(v){
                       return '<button type="button" data-ev-view="'+v[0]+'" class="s-yt-pill'+(activeLayout===v[0]?' is-active':'')+'">'+v[1]+'</button>';
                     }).join('') + '</div>';
                 }
@@ -6805,6 +7521,33 @@ function renderSiteHtml(snapshot: any, page: any, hostname: string, basePrefix =
                   html += '<div class="s-card" style="padding:0;overflow:hidden"><div style="padding:14px 16px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(label)+'</strong><div style="display:flex;gap:6px"><button type="button" class="s-dialog-btn" data-cal-nav="-1" aria-label="Previous month">&lsaquo;</button><button type="button" class="s-dialog-btn" data-cal-today="1">Today</button><button type="button" class="s-dialog-btn" data-cal-nav="1" aria-label="Next month">&rsaquo;</button></div></div><div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:.7rem;font-weight:700;padding:8px 0;color:var(--muted)"><div>S<span class="s-cal-day-rest">un</span></div><div>M<span class="s-cal-day-rest">on</span></div><div>T<span class="s-cal-day-rest">ue</span></div><div>W<span class="s-cal-day-rest">ed</span></div><div>T<span class="s-cal-day-rest">hu</span></div><div>F<span class="s-cal-day-rest">ri</span></div><div>S<span class="s-cal-day-rest">at</span></div></div><div class="s-cal-grid">'+cells+'</div></div>'+det;
                 } else if (!items.length) {
                   html += '<div class="s-card">No upcoming '+(isRegs?'registrations':'events')+' match your criteria.</div>';
+                } else if (activeLayout === 'featured_strip') {
+                  var lead = items.find(function(x){return x.featured;}) || items[0];
+                  var strip = items.filter(function(x){return x !== lead;}).slice(0, 3);
+                  var lf = fmtDt(lead.startsAt||lead.starts_at||lead.date), limg = getImg(lead), llnk = getLink(lead);
+                  var ldesc = lead.description ? String(lead.description).replace(/<[^>]+>/g,'').trim().slice(0, 220) : '';
+                  var lFit = cfg.imageFit === 'contain' ? 'contain' : 'cover';
+                  html += '<article class="s-card s-ev-feat-split">' +
+                    '<div class="s-ev-feat-media" style="'+(limg?'':'background:linear-gradient(135deg,var(--primary),#0f172a)')+'">' +
+                      (limg ? '<img loading="lazy" src="'+esc(safeHref(limg))+'" alt="'+esc(lead.name||lead.title||'')+'" style="width:100%;height:100%;object-fit:'+lFit+';display:block" />' : '<div style="padding:28px;text-align:center;color:#fff"><div style="font-size:.75rem;font-weight:800;letter-spacing:.16em;opacity:.8">'+esc(lf.m)+' '+esc(lf.d)+'</div><div style="font-family:var(--font-h);font-size:1.5rem;font-weight:700;margin-top:4px">'+esc(lead.name||lead.title||'')+'</div></div>') +
+                    '</div>' +
+                    '<div class="s-ev-feat-body">' +
+                      '<div style="font-size:.82rem;font-weight:700;color:var(--primary)">'+esc(lf.full)+(lf.t?' · '+esc(lf.t):'')+'</div>' +
+                      '<h3 class="s-h3" style="font-family:var(--font-h);font-size:1.65rem;margin:0">'+esc(lead.name||lead.title)+'</h3>' +
+                      (ldesc ? '<p class="s-muted" style="margin:0;line-height:1.6">'+esc(ldesc)+'</p>' : '') +
+                      (lead.location ? '<div class="s-muted" style="font-size:.82rem">&#128205; '+esc(lead.location)+'</div>' : '') +
+                      (llnk!=='#' ? '<div style="margin-top:8px"><a class="s-btn s-btn-primary" target="_blank" rel="noopener noreferrer" href="'+esc(llnk)+'">'+esc(cfg.ctaText||'Learn More')+' &rarr;</a></div>' : '') +
+                    '</div></article>';
+                  if (strip.length) {
+                    html += '<div class="s-card s-ev-strip-3">' + strip.map(function(ev){
+                      var ef = fmtDt(ev.startsAt||ev.starts_at||ev.date), elnk = getLink(ev);
+                      var shortMo = ef.m ? (ef.m.charAt(0) + ef.m.slice(1).toLowerCase()) : '';
+                      var inner = '<div style="font-size:.78rem;font-weight:700;color:var(--primary)">'+esc(shortMo)+' '+esc(ef.d)+(ef.t?' · '+esc(ef.t):'')+'</div>' +
+                        '<div style="font-weight:700;font-size:.95rem;line-height:1.35">'+esc(ev.name||ev.title)+'</div>' +
+                        (ev.location ? '<div class="s-muted" style="font-size:.76rem">'+esc(ev.location)+'</div>' : '');
+                      return elnk!=='#' ? '<a class="s-ev-strip-item" target="_blank" rel="noopener noreferrer" href="'+esc(elnk)+'">'+inner+'</a>' : '<div class="s-ev-strip-item">'+inner+'</div>';
+                    }).join('') + '</div>';
+                  }
                 } else if (activeLayout === 'simplified_list') {
                   html += '<div class="s-stack">' + items.map(function(ev){
                     var f=fmtDt(ev.startsAt||ev.starts_at||ev.date), lnk=getLink(ev);

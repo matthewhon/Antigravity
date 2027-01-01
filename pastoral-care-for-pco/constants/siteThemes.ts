@@ -13,6 +13,8 @@ import type {
   GivingSectionLayout,
   HistoryTimelineLayout,
   MinistriesListLayout,
+  NextStepsLayout,
+  PhotoCardsLayout,
   ServiceTimesMapLayout,
   SiteBlock,
   SiteBlockType,
@@ -142,6 +144,79 @@ export const MINISTRIES_LIST_LAYOUTS: MinistriesListLayoutOption[] = [
     id: 'tabbed_showcase',
     label: 'Interactive Tabs',
     description: 'Clickable list with focused detail view',
+  },
+  {
+    id: 'accent_cards',
+    label: 'Accent Cards',
+    description: 'Colored top bar, age pill & filter chips',
+  },
+  {
+    id: 'portrait_tiles',
+    label: 'Portrait Tiles',
+    description: '3:4 photo overlay tiles, icons & banner',
+  },
+  {
+    id: 'flip_carousel',
+    label: 'Flip Carousel',
+    description: 'Scrolling 2:3 flip-cards with arrows',
+  },
+];
+
+export interface PhotoCardsLayoutOption {
+  id: PhotoCardsLayout;
+  label: string;
+  description: string;
+}
+
+export const PHOTO_CARDS_LAYOUTS: PhotoCardsLayoutOption[] = [
+  {
+    id: 'bento_mosaic',
+    label: 'Bento Photo Mosaic',
+    description: 'Asymmetric tall + short photo & accent cards',
+  },
+  {
+    id: 'portrait_overlay',
+    label: 'Portrait Photo Tiles',
+    description: '3:4 overlay cards with icon badges & banner',
+  },
+  {
+    id: 'flip_rail',
+    label: 'Flip-Tile Carousel',
+    description: 'Scrolling 2:3 flip-cards with prev/next arrows',
+  },
+  {
+    id: 'numbered_split',
+    label: 'Numbered Photo Steps',
+    description: '50/50 split with numbered photo thumbnails',
+  },
+  {
+    id: 'photo_strip',
+    label: 'Community Photo Strip',
+    description: 'Horizontal scrolling strip of rounded photos',
+  },
+];
+
+export interface NextStepsLayoutOption {
+  id: NextStepsLayout;
+  label: string;
+  description: string;
+}
+
+export const NEXT_STEPS_LAYOUTS: NextStepsLayoutOption[] = [
+  {
+    id: 'cards',
+    label: 'Classic Step Cards',
+    description: 'Clean numbered grid or editorial rows',
+  },
+  {
+    id: 'bento_mosaic',
+    label: 'Bento Photo Mosaic',
+    description: 'Asymmetric tall & short photo + highlight cards',
+  },
+  {
+    id: 'numbered_split',
+    label: 'Numbered Photo Steps',
+    description: '50/50 split with large numerals & photo chips',
   },
 ];
 
@@ -1698,7 +1773,7 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
     type: 'next_steps',
     category: 'content',
     label: 'Next Steps Pathway',
-    description: 'Numbered cards guiding guests toward visiting, groups, and serving.',
+    description: 'Numbered cards, Bento photo mosaic, or First Sunday photo steps.',
     createDefault: () => ({
       id: makeId('steps'),
       type: 'next_steps',
@@ -1707,10 +1782,98 @@ export const SITE_BLOCK_CATALOG: SiteBlockCatalogItem[] = [
       heading: 'Find Your Next Step',
       variant: 'alt',
       data: {
+        layout: 'cards',
         steps: [
           { id: makeId('st'), stepNumber: '01', title: 'Plan a Sunday Visit', description: 'Let us know you are coming so we can welcome you.', ctaLabel: 'Plan a Visit', ctaHref: '/visit' },
           { id: makeId('st'), stepNumber: '02', title: 'Join a Group', description: 'Connect in a Bible class or small group during the week.', ctaLabel: 'Browse Groups', ctaHref: '/groups' },
           { id: makeId('st'), stepNumber: '03', title: 'Watch Recent Messages', description: 'Catch up on Sunday sermons anytime online.', ctaLabel: 'Watch Sermons', ctaHref: '/sermons' },
+        ],
+      },
+    }),
+  },
+  {
+    type: 'photo_cards',
+    category: 'content',
+    label: 'Image Cards & Bento',
+    description: 'Bento photo mosaic, 3:4 portrait overlay tiles, 2:3 flip-card carousel, numbered photo steps, or scrolling photo strip.',
+    createDefault: () => ({
+      id: makeId('cards'),
+      type: 'photo_cards',
+      visible: true,
+      eyebrow: 'Explore',
+      heading: 'Not Sure Where to Start? Take Your Next Step.',
+      subheading: 'Discover community, purpose, and ways to get connected at your own pace.',
+      variant: 'alt',
+      data: {
+        layout: 'bento_mosaic',
+        columns: '3',
+        items: [
+          {
+            id: makeId('pc'),
+            title: 'Get Baptized',
+            subtitle: 'Take your next step of faith.',
+            description: 'Publicly declare your faith in Jesus surrounded by your church family.',
+            ctaLabel: 'I’m Ready',
+            ctaHref: '/visit',
+            cardStyle: 'tall_photo',
+            icon: 'sparkles',
+            accentColor: '#38BDF8',
+          },
+          {
+            id: makeId('pc'),
+            title: 'I’m New',
+            subtitle: 'First time? Start here.',
+            description: 'Plan your visit, meet our team, and see what to expect this Sunday.',
+            ctaLabel: 'Plan Your Visit',
+            ctaHref: '/visit',
+            cardStyle: 'tinted_card',
+            icon: 'compass',
+            accentColor: '#DC2626',
+          },
+          {
+            id: makeId('pc'),
+            title: 'Get in a Group',
+            subtitle: 'Find real community.',
+            description: 'Life happens best in circles. Browse small groups meeting this week.',
+            ctaLabel: 'Find a Group',
+            ctaHref: '/groups',
+            cardStyle: 'short_photo',
+            icon: 'users',
+            accentColor: '#0D9488',
+          },
+          {
+            id: makeId('pc'),
+            title: 'Serve on a Team',
+            subtitle: 'Use your gifts to make a difference.',
+            description: 'Join hospitality, kids, worship, or outreach teams serving every weekend.',
+            ctaLabel: 'Join a Team',
+            ctaHref: '/ministries',
+            cardStyle: 'clean_card',
+            icon: 'heart',
+            accentColor: '#F97316',
+          },
+          {
+            id: makeId('pc'),
+            title: 'Growth Track',
+            subtitle: 'Discover your purpose.',
+            description: 'A welcoming class designed to help you grow in faith and find your calling.',
+            ctaLabel: 'Start the Track',
+            ctaHref: '/about',
+            cardStyle: 'tall_photo',
+            icon: 'zap',
+            accentColor: '#4F46E5',
+          },
+          {
+            id: makeId('pc'),
+            title: 'Give Generously',
+            subtitle: 'Be part of what God is doing.',
+            description: 'Support local ministry, outreach, and global missions safely online.',
+            ctaLabel: 'Give Online',
+            ctaHref: '/give',
+            cardStyle: 'clean_card',
+            icon: 'star',
+            accentColor: '#CA8A04',
+          },
         ],
       },
     }),

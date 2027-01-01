@@ -31,6 +31,7 @@ export type ContentBlockType =
   | 'split_feature'
   | 'service_times_map'
   | 'ministries_grid'
+  | 'photo_cards'
   | 'staff_grid'
   | 'history_timeline'
   | 'social_links'
@@ -97,10 +98,59 @@ export type MinistriesListLayout =
   | 'spotlight_grid'
   | 'horizontal_cards'
   | 'editorial_list'
-  | 'tabbed_showcase';
+  | 'tabbed_showcase'
+  | 'accent_cards'
+  | 'portrait_tiles'
+  | 'flip_carousel';
 
 export type MinistriesGridColumns = 'auto' | '2' | '3' | '4';
 export type MinistriesImageRatio = '16:9' | '4:3' | '1:1';
+
+export type SiteBadgeIconKey =
+  | 'baby'
+  | 'crown'
+  | 'zap'
+  | 'send'
+  | 'users'
+  | 'heart'
+  | 'music'
+  | 'book'
+  | 'compass'
+  | 'sparkles'
+  | 'star'
+  | 'globe';
+
+export type PhotoCardsLayout =
+  | 'bento_mosaic'
+  | 'portrait_overlay'
+  | 'flip_rail'
+  | 'numbered_split'
+  | 'photo_strip';
+
+export type PhotoCardStyle =
+  | 'auto'
+  | 'tall_photo'
+  | 'short_photo'
+  | 'tinted_card'
+  | 'clean_card';
+
+export type NextStepsLayout = 'cards' | 'bento_mosaic' | 'numbered_split';
+
+export interface SitePhotoCardItem {
+  id: string;
+  title: string;
+  eyebrow?: string;
+  subtitle?: string;
+  description?: string;
+  imageUrl?: string;
+  imageFocus?: SiteImageFocus;
+  ctaLabel?: string;
+  ctaHref?: string;
+  openInNewTab?: boolean;
+  accentColor?: string;
+  icon?: SiteBadgeIconKey;
+  cardStyle?: PhotoCardStyle;
+}
 
 export type StaffGridLayout =
   | 'avatar_cards'
@@ -291,6 +341,9 @@ export interface SiteMinistryItem {
   imageFocus?: SiteImageFocus;
   ctaLabel?: string;
   ctaHref?: string;
+  accentColor?: string;
+  icon?: SiteBadgeIconKey;
+  category?: string;
 }
 
 export interface SiteStaffItem {
@@ -318,6 +371,10 @@ export interface SiteNextStepItem {
   ctaLabel: string;
   ctaHref: string;
   openInNewTab?: boolean;
+  imageUrl?: string;
+  imageFocus?: SiteImageFocus;
+  cardStyle?: PhotoCardStyle;
+  accentColor?: string;
 }
 
 export interface SiteBlock {

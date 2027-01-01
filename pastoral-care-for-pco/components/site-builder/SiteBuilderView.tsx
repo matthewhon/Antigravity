@@ -1159,6 +1159,12 @@ export const SiteBuilderView: React.FC<SiteBuilderViewProps> = ({ churchId, chur
           const items = Array.isArray(nextData.items) ? [...nextData.items] : [];
           if (items[idx]) items[idx] = { ...items[idx], [key || 'imageUrl']: cleanUrl };
           nextData.items = items;
+        } else if (targetPath.startsWith('steps.')) {
+          const [, idxStr, key] = targetPath.split('.');
+          const idx = Number(idxStr);
+          const steps = Array.isArray(nextData.steps) ? [...nextData.steps] : [];
+          if (steps[idx]) steps[idx] = { ...steps[idx], [key || 'imageUrl']: cleanUrl };
+          nextData.steps = steps;
         } else if (targetPath) {
           nextData[targetPath] = cleanUrl;
         }

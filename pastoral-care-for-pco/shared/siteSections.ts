@@ -74,6 +74,10 @@ export function getBlockContentSummary(block: SiteBlock): string {
     const count = items?.length ?? 0;
     return count === 0 ? 'No items yet' : `${count} ${count === 1 ? 'ministry' : 'ministries'}`;
   }
+  if (block.type === 'photo_cards') {
+    const count = items?.length ?? 0;
+    return count === 0 ? 'No cards yet' : `${count} ${count === 1 ? 'card' : 'cards'}`;
+  }
   if (block.type === 'history_timeline') {
     const count = items?.length ?? 0;
     return count === 0 ? 'No milestones yet' : `${count} ${count === 1 ? 'milestone' : 'milestones'}`;

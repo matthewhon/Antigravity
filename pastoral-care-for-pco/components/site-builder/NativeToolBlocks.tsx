@@ -658,6 +658,7 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
       {!isRegs && block.data?.allowViewSwitch && (
         <div className="flex flex-wrap items-center justify-end gap-1.5 mb-5">
           {[
+            { id: 'featured_strip', label: 'Featured' },
             { id: 'poster', label: 'Poster' },
             { id: 'cards', label: 'Tiles' },
             { id: 'list', label: 'List' },
@@ -784,6 +785,137 @@ export const NativeEventsBlock: React.FC<ToolBlockProps> = ({
             Events published in Planning Center will appear here automatically.
           </p>
         </div>
+      ) : activeLayout === 'featured_strip' ? (
+        (() => {
+          const leadEvent = filtered.find((x: any) => x.featured) || filtered[0];
+          const stripEvents = filtered.filter((x: any) => x !== leadEvent).slice(0, 3);
+          const leadDt = formatEventDate(leadEvent.starts_at || leadEvent.startTime || leadEvent.date || leadEvent.startsAt);
+          const leadImg = getImg(leadEvent);
+          const leadHref = getHref(leadEvent);
+          const leadDesc = leadEvent.description ? String(leadEvent.description).replace(/<[^>]+>/g, '').trim() : '';
+
+          return (
+            <div className="space-y-4">
+              {/* Top 50/50 Split Featured Event Card */}
+              <article
+                onClick={() => setSelectedEvent(leadEvent)}
+                className="overflow-hidden border grid @site-md/site:grid-cols-2 shadow-sm hover:shadow-md transition cursor-pointer"
+                style={cardStyle}
+              >
+                <div
+                  className="relative min-h-[240px] @site-md/site:min-h-[320px] flex items-center justify-center overflow-hidden"
+                  style={{
+                    background: leadImg
+                      ? 'var(--site-surface-alt)'
+                      : 'linear-gradient(135deg, var(--site-primary), #0f172a)',
+                  }}
+                >
+                  {leadImg ? (
+                    <img
+                      src={leadImg}
+                      alt={leadEvent.name || leadEvent.title || 'Featured event'}
+                      className={`w-full h-full ${block.data?.imageFit === 'contain' ? 'object-contain' : 'object-cover'}`}
+                    />
+                  ) : (
+                    <div className="p-8 text-center text-white space-y-1">
+                      <div className="text-xs font-extrabold uppercase tracking-[0.18em] opacity-80">
+                        {leadDt.month} {leadDt.day}
+                      </div>
+                      <div className="text-2xl font-bold leading-tight">
+                        {leadEvent.name || leadEvent.title || 'Upcoming Event'}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-6 @site-md/site:p-9 flex flex-col justify-center gap-3">
+                  <div className="text-xs font-bold tracking-wide" style={{ color: 'var(--site-primary)' }}>
+                    {leadDt.full}
+                    {leadDt.time ? ` · ${leadDt.time}` : ''}
+                  </div>
+                  <h3
+                    className="text-2xl @site-md/site:text-3xl font-bold leading-tight"
+                    style={{ fontFamily: 'var(--site-font-heading)' }}
+                  >
+                    {leadEvent.name || leadEvent.title || 'Upcoming Event'}
+                  </h3>
+                  {leadDesc && (
+                    <p className="text-sm leading-relaxed line-clamp-3" style={{ color: 'var(--site-muted)' }}>
+                      {leadDesc}
+                    </p>
+                  )}
+                  {leadEvent.location && (
+                    <p className="text-xs font-medium inline-flex items-center gap-1.5" style={{ color: 'var(--site-muted)' }}>
+                      <MapPin size={13} aria-hidden="true" />
+                      {leadEvent.location}
+                    </p>
+                  )}
+                  <div className="pt-2">
+                    {leadHref ? (
+                      <a
+                        href={leadHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={e => e.stopPropagation()}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold shadow-xs hover:opacity-90 transition"
+                        style={primaryBtnStyle}
+                      >
+                        {block.data?.ctaText || 'Learn More'} <ArrowRight size={14} aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          setSelectedEvent(leadEvent);
+                        }}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold shadow-xs hover:opacity-90 transition"
+                        style={primaryBtnStyle}
+                      >
+                        {block.data?.ctaText || 'View Details'} <ArrowRight size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+
+              {/* Unified 3-Column Upcoming Events Strip */}
+              {stripEvents.length > 0 && (
+                <div
+                  className="border overflow-hidden shadow-xs grid @site-md/site:grid-cols-3 divide-y @site-md/site:divide-y-0 @site-md/site:divide-x"
+                  style={{ ...cardStyle, borderColor: 'var(--site-border)' }}
+                >
+                  {stripEvents.map((ev: any, idx: number) => {
+                    const dt = formatEventDate(ev.starts_at || ev.startTime || ev.date || ev.startsAt);
+                    const compactDate = `${dt.month.slice(0, 1)}${dt.month.slice(1).toLowerCase()} ${dt.day}`;
+                    return (
+                      <button
+                        key={ev.id || idx}
+                        type="button"
+                        onClick={() => setSelectedEvent(ev)}
+                        className="p-5 text-left hover:bg-black/[0.025] dark:hover:bg-white/[0.03] transition space-y-1.5"
+                        style={{ borderColor: 'var(--site-border)' }}
+                      >
+                        <div className="text-xs font-bold" style={{ color: 'var(--site-primary)' }}>
+                          {compactDate}
+                          {dt.time ? ` · ${dt.time}` : ''}
+                        </div>
+                        <div className="text-sm @site-sm/site:text-[15px] font-bold leading-snug line-clamp-2">
+                          {ev.name || ev.title || 'Church Event'}
+                        </div>
+                        {ev.location && (
+                          <div className="text-[11px] truncate" style={{ color: 'var(--site-muted)' }}>
+                            {ev.location}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()
       ) : activeLayout === 'simplified_list' ? (
         <div className="space-y-3">
           {filtered.map((ev: any, idx: number) => {

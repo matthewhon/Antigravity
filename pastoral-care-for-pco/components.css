@@ -337,3 +337,78 @@ dialog.site-studio-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+
+/* Website Studio Horizontal Carousels, Flip-Tiles & Photo Card Zoom */
+.site-carousel-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  touch-action: manipulation;
+  scrollbar-width: none;
+}
+.site-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-carousel-track {
+    scroll-behavior: smooth;
+  }
+  .site-card-media-zoom {
+    transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .group\/card:hover .site-card-media-zoom {
+    transform: scale(1.045);
+  }
+}
+
+.site-fliptile {
+  perspective: 1200px;
+}
+.site-fliptile-inner {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.site-fliptile.is-flipped .site-fliptile-inner {
+  transform: rotateY(180deg);
+}
+@media (hover: hover) {
+  .site-fliptile[data-editable="false"]:hover .site-fliptile-inner,
+  .site-fliptile[data-editable="false"]:focus-within .site-fliptile-inner {
+    transform: rotateY(180deg);
+  }
+}
+.site-fliptile-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+.site-fliptile-back {
+  transform: rotateY(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-fliptile-inner {
+    transition: none;
+    transform-style: flat;
+  }
+  .site-fliptile.is-flipped .site-fliptile-inner,
+  .site-fliptile[data-editable="false"]:hover .site-fliptile-inner,
+  .site-fliptile[data-editable="false"]:focus-within .site-fliptile-inner {
+    transform: none;
+  }
+  .site-fliptile-back {
+    transform: none;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease;
+  }
+  .site-fliptile.is-flipped .site-fliptile-back,
+  .site-fliptile[data-editable="false"]:hover .site-fliptile-back,
+  .site-fliptile[data-editable="false"]:focus-within .site-fliptile-back {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

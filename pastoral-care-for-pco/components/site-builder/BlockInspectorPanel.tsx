@@ -32,6 +32,8 @@ import {
   GIVING_SECTION_LAYOUTS,
   HISTORY_TIMELINE_LAYOUTS,
   MINISTRIES_LIST_LAYOUTS,
+  NEXT_STEPS_LAYOUTS,
+  PHOTO_CARDS_LAYOUTS,
   SERVICE_TIMES_MAP_LAYOUTS,
   SOCIAL_LINKS_LAYOUTS,
   STAFF_GRID_LAYOUTS,
@@ -40,6 +42,7 @@ import { MAX_CUSTOM_HTML_LENGTH } from '../../shared/siteValidation';
 import {
   DEFAULT_GIVING_HIGHLIGHTS,
   DEFAULT_GIVING_SCRIPTURE,
+  DEFAULT_MINISTRY_ACCENT_PALETTE,
   getBlockImageFocus,
   getBlockVideoConfig,
   isBannerBackgroundBlock,
@@ -50,6 +53,7 @@ import {
   resolveChurchSocialLinks,
   resolveHeroPills,
   sanitizeYoutubeChannelInput,
+  SITE_BADGE_ICONS,
   SOCIAL_PLATFORM_CATALOG,
   supportsBlockBackgroundImage,
   supportsSectionCta,
@@ -64,12 +68,15 @@ import type {
   ButtonLinksStyle,
   ButtonLinksTextPosition,
   ButtonLinksWidth,
+  PhotoCardStyle,
+  SiteBadgeIconKey,
   SiteBlock,
   SiteButtonLinkItem,
   SiteChurchInfo,
   SiteImageFocus,
   SiteNextStepItem,
   SitePage,
+  SitePhotoCardItem,
   SiteSectionCta,
   SiteSectionCtaAlign,
   SiteSectionCtaStyle,
@@ -234,12 +241,14 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [activeItemFocusIdx, setActiveItemFocusIdx] = useState<number | null>(null);
+  const [activeExtraFocus, setActiveExtraFocus] = useState<'banner' | 'feature' | null>(null);
   const [liveCheckStatus, setLiveCheckStatus] = useState<SiteYoutubeLiveStatus | null>(null);
   const [checkingLiveNow, setCheckingLiveNow] = useState(false);
 
   useEffect(() => {
     setActivePhotoIdx(0);
     setActiveItemFocusIdx(null);
+    setActiveExtraFocus(null);
     setLiveCheckStatus(null);
   }, [block.id]);
 
@@ -1707,6 +1716,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           const steps: SiteNextStepItem[] = Array.isArray(block.data?.steps)
             ? block.data.steps
             : [];
+          const activeStepsLayout = String(block.data?.layout || 'cards');
           const enabledPages = pages.filter(p => p.enabled !== false);
 
           const updateStepsList = (next: SiteNextStepItem[]) => updateData('steps', next);
@@ -1753,7 +1763,122 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           };
 
           return (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
+              {/* Next Steps Display Layout */}
+              <div className="pb-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
+                <label className={labelCls}>Display Layout</label>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {NEXT_STEPS_LAYOUTS.map(opt => {
+                    const active = activeStepsLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('layout', opt.id)}
+                        className={`p-2 rounded-xl border text-left transition ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-1 ring-indigo-500/30'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                        <div className="text-[9.5px] text-slate-500 leading-tight mt-0.5">{opt.description}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activeStepsLayout === 'numbered_split' && (
+                  <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                        Side Feature Photo
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenMediaPicker('featureImageUrl')}
+                          className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                          {block.data?.featureImageUrl ? 'Swap Photo' : 'Add Photo'}
+                        </button>
+                        {block.data?.featureImageUrl && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveExtraFocus(prev => (prev === 'feature' ? null : 'feature'))
+                              }
+                              className="px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-300 dark:border-slate-600"
+                            >
+                              {activeExtraFocus === 'feature' ? 'Done' : 'Move'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChange({
+                                  ...block,
+                                  data: { ...(block.data || {}), featureImageUrl: '', featureImageFocus: undefined },
+                                })
+                              }
+                              className="text-slate-400 hover:text-red-500"
+                              title="Remove feature photo"
+                            >
+                              <X size={11} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    {block.data?.featureImageUrl && activeExtraFocus === 'feature' && (
+                      <ImagePositionEditor
+                        imageUrl={block.data.featureImageUrl}
+                        focus={block.data.featureImageFocus}
+                        aspectClass="aspect-[4/5]"
+                        compact
+                        label="Drag to frame side photo"
+                        onChange={nextFocus => updateData('featureImageFocus', nextFocus)}
+                      />
+                    )}
+                    <label className="flex items-center justify-between gap-2 text-[11px] font-semibold cursor-pointer">
+                      <span>Put Feature Photo on Left</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(block.data?.reverseColumns)}
+                        onChange={e => updateData('reverseColumns', e.target.checked)}
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-200 dark:border-slate-700">
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={block.data?.primaryCta?.label || ''}
+                        onChange={e =>
+                          updateData('primaryCta', {
+                            ...(block.data?.primaryCta || {}),
+                            label: e.target.value,
+                          })
+                        }
+                        placeholder="Bottom button (e.g. Plan Your Visit)"
+                        className={inputCls}
+                      />
+                      <input
+                        type="text"
+                        value={block.data?.primaryCta?.href || ''}
+                        onChange={e =>
+                          updateData('primaryCta', {
+                            ...(block.data?.primaryCta || {}),
+                            href: e.target.value,
+                          })
+                        }
+                        placeholder="/visit or https://..."
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                   Steps ({steps.length})
@@ -1965,11 +2090,739 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                             Open link in new tab
                           </label>
                         </div>
+
+                        {(activeStepsLayout === 'bento_mosaic' || activeStepsLayout === 'numbered_split') && (
+                          <div className="pt-2 border-t border-slate-200 dark:border-slate-700/80 space-y-2">
+                            {activeStepsLayout === 'bento_mosaic' && (
+                              <div className="grid grid-cols-[1fr_auto] gap-1.5 items-end">
+                                <div>
+                                  <label htmlFor={`${baseId}-style`} className={labelCls}>
+                                    Bento Card Style
+                                  </label>
+                                  <select
+                                    id={`${baseId}-style`}
+                                    value={step.cardStyle || 'auto'}
+                                    onChange={e =>
+                                      updateStepAt(idx, { cardStyle: e.target.value as PhotoCardStyle })
+                                    }
+                                    className={inputCls}
+                                  >
+                                    <option value="auto">Auto Pattern</option>
+                                    <option value="tall_photo">Tall Photo (2×)</option>
+                                    <option value="short_photo">Short Photo</option>
+                                    <option value="tinted_card">Tinted Highlight</option>
+                                    <option value="clean_card">Clean White Card</option>
+                                  </select>
+                                </div>
+                                <div className="flex items-center gap-1 pb-0.5">
+                                  <input
+                                    type="color"
+                                    aria-label={`Step ${idx + 1} accent color`}
+                                    value={step.accentColor || '#4F46E5'}
+                                    onChange={e => updateStepAt(idx, { accentColor: e.target.value.toUpperCase() })}
+                                    className="w-7 h-7 rounded-md border border-slate-300 dark:border-slate-700 cursor-pointer bg-transparent p-0.5"
+                                  />
+                                  {step.accentColor && (
+                                    <button
+                                      type="button"
+                                      onClick={() => updateStepAt(idx, { accentColor: undefined })}
+                                      title="Reset to theme primary"
+                                      className="p-1 text-slate-400 hover:text-indigo-600"
+                                    >
+                                      <X size={11} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {step.imageUrl ? (
+                                  <img
+                                    src={step.imageUrl}
+                                    alt=""
+                                    className="w-8 h-8 rounded-md object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                                    style={{
+                                      objectPosition: step.imageFocus
+                                        ? `${normalizeImageFocus(step.imageFocus).x}% ${normalizeImageFocus(step.imageFocus).y}%`
+                                        : '50% 50%',
+                                    }}
+                                  />
+                                ) : (
+                                  <span className="w-8 h-8 rounded-md bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-400 shrink-0">
+                                    <ImageIcon size={12} />
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenMediaPicker(`steps.${idx}.imageUrl`)}
+                                  className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline truncate"
+                                >
+                                  {step.imageUrl ? 'Swap Photo' : 'Add Step Photo'}
+                                </button>
+                              </div>
+                              {step.imageUrl && (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveItemFocusIdx(prev => (prev === idx ? null : idx))
+                                    }
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border border-slate-200 dark:border-slate-700"
+                                  >
+                                    <Move size={10} /> {activeItemFocusIdx === idx ? 'Done' : 'Move'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      updateStepAt(idx, { imageUrl: undefined, imageFocus: undefined });
+                                      if (activeItemFocusIdx === idx) setActiveItemFocusIdx(null);
+                                    }}
+                                    title="Remove step photo"
+                                    className="p-1 text-slate-400 hover:text-red-500"
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {step.imageUrl && activeItemFocusIdx === idx && (
+                              <ImagePositionEditor
+                                imageUrl={step.imageUrl}
+                                focus={step.imageFocus}
+                                aspectClass={activeStepsLayout === 'numbered_split' ? 'aspect-square' : 'aspect-[4/3]'}
+                                compact
+                                label="Drag to frame photo"
+                                onChange={nextFocus => updateStepAt(idx, { imageFocus: nextFocus })}
+                              />
+                            )}
+                          </div>
+                        )}
                       </fieldset>
                     );
                   })}
                 </div>
               )}
+            </div>
+          );
+        })()}
+
+        {/* ── Image Cards & Bento Widget Inspector ────────────────── */}
+        {block.type === 'photo_cards' && (() => {
+          const activeLayout = String(block.data?.layout || 'bento_mosaic');
+          const columns = String(block.data?.columns || '3');
+          const cards: SitePhotoCardItem[] = Array.isArray(block.data?.items) ? block.data.items : [];
+          const enabledPages = pages.filter(p => p.enabled !== false);
+
+          const updateCards = (next: SitePhotoCardItem[]) => updateData('items', next);
+          const updateCardAt = (idx: number, patch: Partial<SitePhotoCardItem>) => {
+            updateCards(cards.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
+          };
+          const moveCardAt = (idx: number, delta: -1 | 1) => {
+            const target = idx + delta;
+            if (target < 0 || target >= cards.length) return;
+            const next = [...cards];
+            const [moved] = next.splice(idx, 1);
+            next.splice(target, 0, moved);
+            updateCards(next);
+          };
+          const addCard = () => {
+            if (cards.length >= 24) return;
+            const defaultPage = enabledPages.find(p => p.slug !== '/') || enabledPages[0];
+            updateCards([
+              ...cards,
+              {
+                id: `pc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                title: 'New Card',
+                subtitle: 'Add a short tagline or schedule.',
+                description: 'Share a brief description and link visitors to learn more.',
+                ctaLabel: 'Learn More',
+                ctaHref: defaultPage?.slug || '/visit',
+                cardStyle: 'auto',
+                accentColor: DEFAULT_MINISTRY_ACCENT_PALETTE[cards.length % DEFAULT_MINISTRY_ACCENT_PALETTE.length],
+              },
+            ]);
+          };
+
+          const renderPhotoCardsMini = (id: string) => {
+            if (id === 'bento_mosaic') {
+              return (
+                <div className="w-full h-8 grid grid-cols-2 grid-rows-2 gap-1">
+                  <div className="row-span-2 rounded-xs bg-indigo-500/55" />
+                  <div className="rounded-xs bg-rose-400/40" />
+                  <div className="rounded-xs bg-indigo-400/45" />
+                </div>
+              );
+            }
+            if (id === 'portrait_overlay') {
+              return (
+                <div className="w-full h-8 grid grid-cols-3 gap-1">
+                  {[0, 1, 2].map(n => (
+                    <div key={n} className="rounded-xs bg-gradient-to-b from-indigo-400/45 to-slate-800/80 flex items-end p-0.5">
+                      <div className="w-2 h-2 rounded-full bg-amber-400" />
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            if (id === 'flip_rail') {
+              return (
+                <div className="w-full h-8 flex gap-1 overflow-hidden">
+                  <div className="w-6 rounded-xs bg-indigo-500/60 shrink-0" />
+                  <div className="w-6 rounded-xs bg-emerald-500/55 shrink-0" />
+                  <div className="w-6 rounded-xs bg-rose-500/55 shrink-0" />
+                  <div className="flex-1 rounded-xs bg-slate-300 dark:bg-slate-600" />
+                </div>
+              );
+            }
+            if (id === 'numbered_split') {
+              return (
+                <div className="w-full h-8 grid grid-cols-12 gap-1">
+                  <div className="col-span-7 flex flex-col justify-between py-0.5">
+                    <div className="flex items-center gap-1">
+                      <div className="w-2.5 h-2 rounded-xs bg-indigo-500/55" />
+                      <div className="flex-1 h-1.5 rounded-xs bg-slate-300 dark:bg-slate-600" />
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <div className="w-2.5 h-2 rounded-xs bg-indigo-500/55" />
+                      <div className="flex-1 h-1.5 rounded-xs bg-slate-300 dark:bg-slate-600" />
+                    </div>
+                  </div>
+                  <div className="col-span-5 rounded-xs bg-indigo-500/45" />
+                </div>
+              );
+            }
+            return (
+              <div className="w-full h-8 flex items-stretch gap-1 overflow-hidden">
+                <div className="w-9 rounded-xs bg-indigo-500/50 shrink-0" />
+                <div className="w-5 rounded-xs bg-slate-400/60 shrink-0" />
+                <div className="flex-1 rounded-xs bg-indigo-400/45" />
+              </div>
+            );
+          };
+
+          return (
+            <div className="space-y-3">
+              {/* Layout Picker */}
+              <div className="space-y-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <label className={labelCls}>Card Widget Layout</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PHOTO_CARDS_LAYOUTS.map(opt => {
+                    const active = activeLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateData('layout', opt.id)}
+                        className={`p-2 rounded-xl border text-left transition space-y-1.5 ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 ring-1 ring-indigo-500/30'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {renderPhotoCardsMini(opt.id)}
+                        <div>
+                          <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                          <div className="text-[9px] text-slate-500 leading-tight mt-0.5">{opt.description}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Layout-Specific Settings */}
+                <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                  {activeLayout === 'portrait_overlay' && (
+                    <>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Desktop Columns
+                        </label>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(['2', '3', '4'] as const).map(col => (
+                            <button
+                              key={col}
+                              type="button"
+                              onClick={() => updateData('columns', col)}
+                              className={`py-1 rounded-md text-[11px] font-bold border transition ${
+                                columns === col
+                                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {col} col
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                        <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                          <span>Wide Bottom Banner Tile</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(block.data?.showBannerTile)}
+                            onChange={e => updateData('showBannerTile', e.target.checked)}
+                          />
+                        </label>
+                        {block.data?.showBannerTile && (
+                          <div className="space-y-1.5">
+                            <input
+                              type="text"
+                              value={block.data?.bannerTitle || ''}
+                              onChange={e => updateData('bannerTitle', e.target.value)}
+                              placeholder="Banner Title (e.g. All Ministries)"
+                              className={inputCls}
+                            />
+                            <input
+                              type="text"
+                              value={block.data?.bannerSubtitle || ''}
+                              onChange={e => updateData('bannerSubtitle', e.target.value)}
+                              placeholder="Banner Subtitle (e.g. Every age and stage)"
+                              className={inputCls}
+                            />
+                            <input
+                              type="text"
+                              value={block.data?.bannerHref || ''}
+                              onChange={e => updateData('bannerHref', e.target.value)}
+                              placeholder="Banner Link (e.g. /ministries)"
+                              className={inputCls}
+                            />
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => onOpenMediaPicker('bannerImageUrl')}
+                                className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                              >
+                                {block.data?.bannerImageUrl ? 'Swap Banner Photo' : 'Add Banner Photo'}
+                              </button>
+                              {block.data?.bannerImageUrl && (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveExtraFocus(prev => (prev === 'banner' ? null : 'banner'))
+                                    }
+                                    className="px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-300 dark:border-slate-600"
+                                  >
+                                    {activeExtraFocus === 'banner' ? 'Done' : 'Move'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onChange({
+                                        ...block,
+                                        data: { ...(block.data || {}), bannerImageUrl: '', bannerImageFocus: undefined },
+                                      })
+                                    }
+                                    className="text-slate-400 hover:text-red-500"
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            {block.data?.bannerImageUrl && activeExtraFocus === 'banner' && (
+                              <ImagePositionEditor
+                                imageUrl={block.data.bannerImageUrl}
+                                focus={block.data.bannerImageFocus}
+                                aspectClass="aspect-[3/1]"
+                                compact
+                                label="Drag to frame banner photo"
+                                onChange={nextFocus => updateData('bannerImageFocus', nextFocus)}
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {activeLayout === 'numbered_split' && (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                          Side Feature Photo
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenMediaPicker('featureImageUrl')}
+                            className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                          >
+                            {block.data?.featureImageUrl ? 'Swap Photo' : 'Add Photo'}
+                          </button>
+                          {block.data?.featureImageUrl && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActiveExtraFocus(prev => (prev === 'feature' ? null : 'feature'))
+                                }
+                                className="px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-300 dark:border-slate-600"
+                              >
+                                {activeExtraFocus === 'feature' ? 'Done' : 'Move'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChange({
+                                    ...block,
+                                    data: { ...(block.data || {}), featureImageUrl: '', featureImageFocus: undefined },
+                                  })
+                                }
+                                className="text-slate-400 hover:text-red-500"
+                              >
+                                <X size={11} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {block.data?.featureImageUrl && activeExtraFocus === 'feature' && (
+                        <ImagePositionEditor
+                          imageUrl={block.data.featureImageUrl}
+                          focus={block.data.featureImageFocus}
+                          aspectClass="aspect-[4/5]"
+                          compact
+                          label="Drag to frame feature photo"
+                          onChange={nextFocus => updateData('featureImageFocus', nextFocus)}
+                        />
+                      )}
+                      <label className="flex items-center justify-between gap-2 text-[11px] font-semibold cursor-pointer">
+                        <span>Put Feature Photo on Left</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(block.data?.reverseColumns)}
+                          onChange={e => updateData('reverseColumns', e.target.checked)}
+                        />
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-200 dark:border-slate-700">
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={block.data?.primaryCta?.label || ''}
+                          onChange={e =>
+                            updateData('primaryCta', {
+                              ...(block.data?.primaryCta || {}),
+                              label: e.target.value,
+                            })
+                          }
+                          placeholder="Bottom CTA (e.g. Plan Your Visit)"
+                          className={inputCls}
+                        />
+                        <input
+                          type="text"
+                          value={block.data?.primaryCta?.href || ''}
+                          onChange={e =>
+                            updateData('primaryCta', {
+                              ...(block.data?.primaryCta || {}),
+                              href: e.target.value,
+                            })
+                          }
+                          placeholder="/visit or https://..."
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {activeLayout !== 'numbered_split' && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={block.data?.viewAllLabel || ''}
+                        onChange={e => updateData('viewAllLabel', e.target.value)}
+                        placeholder="Header link label (optional)"
+                        className={inputCls}
+                      />
+                      <input
+                        type="text"
+                        value={block.data?.viewAllHref || ''}
+                        onChange={e => updateData('viewAllHref', e.target.value)}
+                        placeholder="Header link URL (/ministries)"
+                        className={inputCls}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Cards Editor */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Cards ({cards.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={addCard}
+                  disabled={cards.length >= 24}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-bold transition"
+                >
+                  <Plus size={12} aria-hidden="true" /> Add Card
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                {cards.map((card, idx) => {
+                  const matchedPage = card.ctaHref
+                    ? enabledPages.find(p => p.slug === card.ctaHref)
+                    : undefined;
+                  return (
+                    <div
+                      key={card.id || idx}
+                      className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                          Card {idx + 1}
+                        </span>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveCardAt(idx, -1)}
+                            title="Move up"
+                            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 text-slate-500"
+                          >
+                            <ArrowUp size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === cards.length - 1}
+                            onClick={() => moveCardAt(idx, 1)}
+                            title="Move down"
+                            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 text-slate-500"
+                          >
+                            <ArrowDown size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateCards(cards.filter((_, i) => i !== idx))}
+                            title="Delete card"
+                            className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-500"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        maxLength={140}
+                        value={card.title || ''}
+                        onChange={e => updateCardAt(idx, { title: e.target.value })}
+                        placeholder="Card Title (e.g. Get Baptized)"
+                        className={`${inputCls} font-semibold`}
+                      />
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={card.eyebrow || ''}
+                          onChange={e => updateCardAt(idx, { eyebrow: e.target.value })}
+                          placeholder="Badge / Eyebrow (opt.)"
+                          className={inputCls}
+                        />
+                        <input
+                          type="text"
+                          maxLength={220}
+                          value={card.subtitle || ''}
+                          onChange={e => updateCardAt(idx, { subtitle: e.target.value })}
+                          placeholder="Subtitle / Schedule"
+                          className={inputCls}
+                        />
+                      </div>
+
+                      {(activeLayout === 'flip_rail' || activeLayout === 'numbered_split') && (
+                        <textarea
+                          rows={2}
+                          maxLength={800}
+                          value={card.description || ''}
+                          onChange={e => updateCardAt(idx, { description: e.target.value })}
+                          placeholder={
+                            activeLayout === 'flip_rail'
+                              ? 'Back-of-card description...'
+                              : 'Step description...'
+                          }
+                          className={inputCls}
+                        />
+                      )}
+
+                      {activeLayout === 'bento_mosaic' && (
+                        <select
+                          value={card.cardStyle || 'auto'}
+                          onChange={e =>
+                            updateCardAt(idx, { cardStyle: e.target.value as PhotoCardStyle })
+                          }
+                          aria-label={`Card ${idx + 1} bento style`}
+                          className={inputCls}
+                        >
+                          <option value="auto">Bento Style: Auto Pattern</option>
+                          <option value="tall_photo">Tall Photo Card (2× Height)</option>
+                          <option value="short_photo">Short Photo Card</option>
+                          <option value="tinted_card">Soft-Tinted Highlight Card</option>
+                          <option value="clean_card">Clean White Accent Card</option>
+                        </select>
+                      )}
+
+                      <div className="grid grid-cols-[1fr_auto] gap-1.5 items-center">
+                        <select
+                          value={card.icon || ''}
+                          onChange={e =>
+                            updateCardAt(idx, {
+                              icon: (e.target.value || undefined) as SiteBadgeIconKey | undefined,
+                            })
+                          }
+                          aria-label={`Card ${idx + 1} badge icon`}
+                          className={inputCls}
+                        >
+                          <option value="">No Circle Icon Badge</option>
+                          {SITE_BADGE_ICONS.map(ic => (
+                            <option key={ic.key} value={ic.key}>
+                              Icon: {ic.label}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="color"
+                            aria-label={`Card ${idx + 1} accent color`}
+                            value={
+                              card.accentColor ||
+                              DEFAULT_MINISTRY_ACCENT_PALETTE[idx % DEFAULT_MINISTRY_ACCENT_PALETTE.length]
+                            }
+                            onChange={e => updateCardAt(idx, { accentColor: e.target.value.toUpperCase() })}
+                            className="w-7 h-7 rounded-md border border-slate-300 dark:border-slate-700 cursor-pointer bg-transparent p-0.5"
+                          />
+                          {card.accentColor && (
+                            <button
+                              type="button"
+                              onClick={() => updateCardAt(idx, { accentColor: undefined })}
+                              title="Use automatic accent color"
+                              className="p-0.5 text-slate-400 hover:text-indigo-600"
+                            >
+                              <X size={11} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {enabledPages.length > 0 && (
+                        <select
+                          value={matchedPage ? matchedPage.slug : '__custom__'}
+                          onChange={e => {
+                            if (e.target.value === '__custom__') return;
+                            updateCardAt(idx, { ctaHref: e.target.value, openInNewTab: false });
+                          }}
+                          aria-label={`Card ${idx + 1} link page`}
+                          className={inputCls}
+                        >
+                          <option value="__custom__">Link to custom URL or choose page...</option>
+                          {enabledPages.map(p => (
+                            <option key={p.id} value={p.slug}>
+                              Page: {p.navLabel || p.title} ({p.slug})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={card.ctaLabel || ''}
+                          onChange={e => updateCardAt(idx, { ctaLabel: e.target.value })}
+                          placeholder="CTA Label (optional)"
+                          className={inputCls}
+                        />
+                        <input
+                          type="text"
+                          value={card.ctaHref || ''}
+                          onChange={e => updateCardAt(idx, { ctaHref: e.target.value })}
+                          placeholder="/visit or https://..."
+                          className={inputCls}
+                        />
+                      </div>
+
+                      {/* Card Photo Picker & Framing */}
+                      <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/80 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {card.imageUrl ? (
+                              <img
+                                src={card.imageUrl}
+                                alt=""
+                                className="w-8 h-8 rounded-md object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                                style={{
+                                  objectPosition: card.imageFocus
+                                    ? `${normalizeImageFocus(card.imageFocus).x}% ${normalizeImageFocus(card.imageFocus).y}%`
+                                    : '50% 50%',
+                                }}
+                              />
+                            ) : (
+                              <span className="w-8 h-8 rounded-md bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-400 shrink-0">
+                                <ImageIcon size={12} />
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onOpenMediaPicker(`items.${idx}.imageUrl`)}
+                              className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline truncate"
+                            >
+                              {card.imageUrl ? 'Swap Photo' : 'Add Photo'}
+                            </button>
+                          </div>
+                          {card.imageUrl && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActiveItemFocusIdx(prev => (prev === idx ? null : idx))
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border border-slate-200 dark:border-slate-700"
+                              >
+                                <Move size={10} /> {activeItemFocusIdx === idx ? 'Done' : 'Move'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateCardAt(idx, { imageUrl: undefined, imageFocus: undefined });
+                                  if (activeItemFocusIdx === idx) setActiveItemFocusIdx(null);
+                                }}
+                                title="Remove photo"
+                                className="p-1 text-slate-400 hover:text-red-500"
+                              >
+                                <X size={11} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {card.imageUrl && activeItemFocusIdx === idx && (
+                          <ImagePositionEditor
+                            imageUrl={card.imageUrl}
+                            focus={card.imageFocus}
+                            aspectClass={
+                              activeLayout === 'portrait_overlay'
+                                ? 'aspect-[3/4]'
+                                : activeLayout === 'flip_rail'
+                                ? 'aspect-[2/3]'
+                                : activeLayout === 'numbered_split'
+                                ? 'aspect-square'
+                                : 'aspect-[4/3]'
+                            }
+                            compact
+                            label="Drag to frame photo"
+                            onChange={nextFocus => updateCardAt(idx, { imageFocus: nextFocus })}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           );
         })()}
@@ -2629,6 +3482,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                 onChange={e => updateData('layout', e.target.value)}
                 className={inputCls}
               >
+                <option value="featured_strip">Featured Split + 3-Col Strip</option>
                 <option value="cards">Tiles / Event Cards Grid</option>
                 <option value="poster">Poster Gallery (Date &amp; Register Pills)</option>
                 <option value="list">Detailed Horizontal List</option>
@@ -2659,7 +3513,7 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
               </div>
             )}
 
-            {(block.data?.layout === 'cards' || block.data?.layout === 'poster' || block.data?.layout === 'list' || !block.data?.layout) && (
+            {(block.data?.layout === 'cards' || block.data?.layout === 'poster' || block.data?.layout === 'list' || block.data?.layout === 'featured_strip' || !block.data?.layout) && (
               <div className="space-y-2.5">
                 <div>
                   <label className={labelCls}>Image Fit</label>
@@ -5621,9 +6475,15 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
           const supportsCols =
             (activeLayout === 'theme_auto' && !isThemeAutoTextOnly && !isThemeAutoCircular) ||
             activeLayout === 'cards_grid' ||
-            activeLayout === 'spotlight_grid';
+            activeLayout === 'spotlight_grid' ||
+            activeLayout === 'accent_cards' ||
+            activeLayout === 'portrait_tiles';
           const supportsRatio =
-            showImages && !isThemeAutoTextOnly && !isThemeAutoCircular;
+            showImages &&
+            !isThemeAutoTextOnly &&
+            !isThemeAutoCircular &&
+            activeLayout !== 'portrait_tiles' &&
+            activeLayout !== 'flip_carousel';
 
           const renderMiniLayout = (id: string) => {
             if (id === 'alternating_rows') {
@@ -5701,6 +6561,48 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                     <div className="col-span-5 bg-indigo-500/40" />
                     <div className="col-span-7 bg-white dark:bg-slate-800" />
                   </div>
+                </div>
+              );
+            }
+            if (id === 'accent_cards') {
+              return (
+                <div className="w-full h-8 grid grid-cols-2 gap-1">
+                  <div className="rounded-xs border border-slate-300 dark:border-slate-600 border-t-2 border-t-sky-500 overflow-hidden flex flex-col">
+                    <div className="h-3.5 bg-sky-500/35" />
+                    <div className="flex-1 bg-white dark:bg-slate-800 p-0.5">
+                      <div className="w-4 h-1 rounded-full bg-sky-500" />
+                    </div>
+                  </div>
+                  <div className="rounded-xs border border-slate-300 dark:border-slate-600 border-t-2 border-t-orange-500 overflow-hidden flex flex-col">
+                    <div className="h-3.5 bg-orange-500/35" />
+                    <div className="flex-1 bg-white dark:bg-slate-800 p-0.5">
+                      <div className="w-4 h-1 rounded-full bg-orange-500" />
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            if (id === 'portrait_tiles') {
+              return (
+                <div className="w-full h-8 grid grid-cols-3 gap-1">
+                  {[0, 1, 2].map(n => (
+                    <div
+                      key={n}
+                      className="rounded-xs bg-gradient-to-b from-indigo-400/45 to-slate-800/85 flex items-end p-0.5"
+                    >
+                      <div className="w-2 h-2 rounded-full bg-amber-400" />
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            if (id === 'flip_carousel') {
+              return (
+                <div className="w-full h-8 flex gap-1 overflow-hidden">
+                  <div className="w-6 rounded-xs bg-rose-500/65 shrink-0" />
+                  <div className="w-6 rounded-xs bg-sky-500/60 shrink-0" />
+                  <div className="w-6 rounded-xs bg-amber-500/60 shrink-0" />
+                  <div className="flex-1 rounded-xs bg-slate-300 dark:bg-slate-600" />
                 </div>
               );
             }
@@ -5839,6 +6741,113 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                       onChange={e => updateData('alternateSides', e.target.checked)}
                     />
                   </label>
+                )}
+
+                {activeLayout === 'accent_cards' && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                      <span>Show Audience Filter Chips</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(block.data?.showFilterChips)}
+                        onChange={e => updateData('showFilterChips', e.target.checked)}
+                      />
+                    </label>
+                    {block.data?.showFilterChips && (
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={block.data?.filterPrompt || ''}
+                        onChange={e => updateData('filterPrompt', e.target.value)}
+                        placeholder="Prompt (e.g. Who are you looking for a place for?)"
+                        className={inputCls}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {activeLayout === 'portrait_tiles' && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer">
+                      <span>Show Wide Bottom Banner Tile</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(block.data?.showBannerTile)}
+                        onChange={e => updateData('showBannerTile', e.target.checked)}
+                      />
+                    </label>
+                    {block.data?.showBannerTile && (
+                      <div className="space-y-1.5">
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={block.data?.bannerTitle || ''}
+                          onChange={e => updateData('bannerTitle', e.target.value)}
+                          placeholder="Banner Title (e.g. All Ministries)"
+                          className={inputCls}
+                        />
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={block.data?.bannerSubtitle || ''}
+                          onChange={e => updateData('bannerSubtitle', e.target.value)}
+                          placeholder="Banner Subtitle (e.g. Every age and stage)"
+                          className={inputCls}
+                        />
+                        <input
+                          type="text"
+                          value={block.data?.bannerHref || ''}
+                          onChange={e => updateData('bannerHref', e.target.value)}
+                          placeholder="Banner Link (e.g. /ministries)"
+                          className={inputCls}
+                        />
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenMediaPicker('bannerImageUrl')}
+                            className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                          >
+                            {block.data?.bannerImageUrl ? 'Swap Banner Photo' : 'Add Banner Photo'}
+                          </button>
+                          {block.data?.bannerImageUrl && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActiveExtraFocus(prev => (prev === 'banner' ? null : 'banner'))
+                                }
+                                className="px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-300 dark:border-slate-600"
+                              >
+                                {activeExtraFocus === 'banner' ? 'Done' : 'Move'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChange({
+                                    ...block,
+                                    data: { ...(block.data || {}), bannerImageUrl: '', bannerImageFocus: undefined },
+                                  })
+                                }
+                                className="text-slate-400 hover:text-red-500"
+                              >
+                                <X size={11} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {block.data?.bannerImageUrl && activeExtraFocus === 'banner' && (
+                          <ImagePositionEditor
+                            imageUrl={block.data.bannerImageUrl}
+                            focus={block.data.bannerImageFocus}
+                            aspectClass="aspect-[3/1]"
+                            compact
+                            label="Drag to frame banner photo"
+                            onChange={nextFocus => updateData('bannerImageFocus', nextFocus)}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 <div>
@@ -7180,30 +8189,97 @@ export const BlockInspectorPanel: React.FC<BlockInspectorPanelProps> = ({
                   className={inputCls}
                 />
                 {block.type === 'ministries_grid' && (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      type="text"
-                      value={item.ctaLabel || ''}
-                      onChange={e => {
-                        const next = [...allItems];
-                        next[idx] = { ...item, ctaLabel: e.target.value };
-                        updateData('items', next);
-                      }}
-                      placeholder="Button label (optional)"
-                      className={inputCls}
-                    />
-                    <input
-                      type="text"
-                      value={item.ctaHref || ''}
-                      onChange={e => {
-                        const next = [...allItems];
-                        next[idx] = { ...item, ctaHref: e.target.value };
-                        updateData('items', next);
-                      }}
-                      placeholder="Link (/contact or https://...)"
-                      className={inputCls}
-                    />
-                  </div>
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={item.ctaLabel || ''}
+                        onChange={e => {
+                          const next = [...allItems];
+                          next[idx] = { ...item, ctaLabel: e.target.value };
+                          updateData('items', next);
+                        }}
+                        placeholder="Button label (optional)"
+                        className={inputCls}
+                      />
+                      <input
+                        type="text"
+                        value={item.ctaHref || ''}
+                        onChange={e => {
+                          const next = [...allItems];
+                          next[idx] = { ...item, ctaHref: e.target.value };
+                          updateData('items', next);
+                        }}
+                        placeholder="Link (/contact or https://...)"
+                        className={inputCls}
+                      />
+                    </div>
+                    {(block.data?.layout === 'accent_cards' ||
+                      block.data?.layout === 'portrait_tiles' ||
+                      block.data?.layout === 'flip_carousel') && (
+                      <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5 items-center pt-1">
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={item.category || ''}
+                          onChange={e => {
+                            const next = [...allItems];
+                            next[idx] = { ...item, category: e.target.value };
+                            updateData('items', next);
+                          }}
+                          placeholder="Filter tag (e.g. Kids)"
+                          className={inputCls}
+                        />
+                        <select
+                          value={item.icon || ''}
+                          onChange={e => {
+                            const next = [...allItems];
+                            next[idx] = { ...item, icon: e.target.value || undefined };
+                            updateData('items', next);
+                          }}
+                          aria-label={`Ministry ${idx + 1} badge icon`}
+                          className={inputCls}
+                        >
+                          <option value="">No Icon</option>
+                          {SITE_BADGE_ICONS.map(ic => (
+                            <option key={ic.key} value={ic.key}>
+                              {ic.label}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-0.5">
+                          <input
+                            type="color"
+                            aria-label={`Ministry ${idx + 1} accent color`}
+                            value={
+                              item.accentColor ||
+                              DEFAULT_MINISTRY_ACCENT_PALETTE[idx % DEFAULT_MINISTRY_ACCENT_PALETTE.length]
+                            }
+                            onChange={e => {
+                              const next = [...allItems];
+                              next[idx] = { ...item, accentColor: e.target.value.toUpperCase() };
+                              updateData('items', next);
+                            }}
+                            className="w-7 h-7 rounded-md border border-slate-300 dark:border-slate-700 cursor-pointer bg-transparent p-0.5"
+                          />
+                          {item.accentColor && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = [...allItems];
+                                next[idx] = { ...item, accentColor: undefined };
+                                updateData('items', next);
+                              }}
+                              title="Reset to auto accent color"
+                              className="p-0.5 text-slate-400 hover:text-indigo-600"
+                            >
+                              <X size={10} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
                 {(block.type === 'ministries_grid' || block.type === 'staff_grid') && (
                   <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/80 space-y-2">
